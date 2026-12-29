@@ -84,17 +84,87 @@ class Skin {
   }
 }
 
+/// Reads the parts of a mesh in the order the model tool writes them.
+class MeshFile {
+  MeshFile(ByteData data)
+    : _bytes = Uint8List.fromList(
+        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+      ).buffer {
+    final counts = _bytes.asUint32List(0, 4);
+    corners = counts[0];
+    triangles = counts[1];
+    nodes = counts[2];
+    faces = counts[3];
+  }
+
+  final ByteBuffer _bytes;
+  int _at = 16;
+
+  late final int corners;
+  late final int triangles;
+  late final int nodes;
+  late final int faces;
+
+  Float32List floats(int count) {
+    final list = _bytes.asFloat32List(_at, count);
+    _at += count * 4;
+    return list;
+  }
+
+  Int32List ints(int count) {
+    final list = _bytes.asInt32List(_at, count);
+    _at += count * 4;
+    return list;
+  }
+}
+
+/// Triangles cut by planes, so that from any side it is known which of them
+/// can hide which.
+class CutTree {
+  const CutTree(this._planes, this._nodes);
+
+  final Float32List _planes;
+  final Int32List _nodes;
+
+  /// Hands out runs of triangles from the farthest to the nearest, without the
+  /// ones that turn their back to [eye].
+  void walk(V3 eye, void Function(int from, int count) emit) {
+    if (_nodes.isEmpty) return;
+    final V3(x: ex, y: ey, z: ez) = eye;
+    final waiting = <int>[0];
+    while (waiting.isNotEmpty) {
+      final next = waiting.removeLast();
+      final node = next.abs() - (next < 0 ? 1 : 0);
+      final p = node * 4;
+      final n = node * 6;
+      final side =
+          _planes[p] * ex +
+          _planes[p + 1] * ey +
+          _planes[p + 2] * ez +
+          _planes[p + 3];
+      if (next < 0) {
+        final from = _nodes[n + 2];
+        final facing = _nodes[n + 3];
+        final away = _nodes[n + 4];
+        if (side > 0) emit(from, facing);
+        if (side < 0) emit(from + facing, away);
+        emit(from + facing + away, _nodes[n + 5]);
+        continue;
+      }
+      final near = side >= 0 ? _nodes[n] : _nodes[n + 1];
+      final far = side >= 0 ? _nodes[n + 1] : _nodes[n];
+      if (near >= 0) waiting.add(near);
+      waiting.add(-node - 1);
+      if (far >= 0) waiting.add(far);
+    }
+  }
+}
+
 /// A solid with its light baked in, cut so it can be drawn back to front from
 /// any side.
 class Solid {
-  Solid._(
-    this._corners,
-    this._planes,
-    this._nodes,
-    this._index,
-    this._across,
-    this._faces,
-  ) : _count = _corners.length ~/ _stride,
+  Solid._(this._corners, this._tree, this._index, this._across, this._faces)
+    : _count = _corners.length ~/ _stride,
       _x = Float32List(_corners.length ~/ _stride),
       _y = Float32List(_corners.length ~/ _stride),
       _depth = Float32List(_corners.length ~/ _stride),
@@ -109,30 +179,13 @@ class Solid {
   }
 
   factory Solid.read(ByteData data) {
-    final bytes = Uint8List.fromList(
-      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-    ).buffer;
-    final [corners, triangles, nodes, faces] = bytes.asUint32List(0, 4);
-    var at = 16;
-    Float32List floats(int count) {
-      final list = bytes.asFloat32List(at, count);
-      at += count * 4;
-      return list;
-    }
-
-    Int32List ints(int count) {
-      final list = bytes.asInt32List(at, count);
-      at += count * 4;
-      return list;
-    }
-
+    final mesh = MeshFile(data);
     return Solid._(
-      floats(corners * _stride),
-      floats(nodes * 4),
-      ints(nodes * 6),
-      ints(triangles * 3),
-      ints(triangles * 3),
-      floats(faces * 4),
+      mesh.floats(mesh.corners * _stride),
+      CutTree(mesh.floats(mesh.nodes * 4), mesh.ints(mesh.nodes * 6)),
+      mesh.ints(mesh.triangles * 3),
+      mesh.ints(mesh.triangles * 3),
+      mesh.floats(mesh.faces * 4),
     );
   }
 
@@ -142,8 +195,7 @@ class Solid {
   static final _propeller = Finish.propeller.index;
 
   final Float32List _corners;
-  final Float32List _planes;
-  final Int32List _nodes;
+  final CutTree _tree;
   final Int32List _index;
   final Int32List _across;
   final Float32List _faces;
@@ -187,91 +239,8 @@ class Solid {
     _place(lens);
     _rays = _Rays(this, lens.eye, stance, light, spin, blur);
     final sheet = _Sheet(colours, white);
-    _walk(lens, sheet);
+    _tree.walk(lens.eye, (from, count) => _emit(sheet, from, count));
     sheet.draw(canvas);
-  }
-
-  /// The shadow it throws away from the [sun], on the sea below or on the flat
-  /// of [on], which is the ground of that stance.
-  void shadow(
-    ui.Canvas canvas,
-    Lens lens, {
-    required Stance stance,
-    required V3 sun,
-    required ui.Color color,
-    double soft = 0,
-    Stance on = const Stance(V3.zero),
-    ui.BlendMode blend = ui.BlendMode.srcOver,
-    double nearest = 1,
-  }) {
-    final c = _corners;
-    final own = lens.inside(stance);
-    final V3(x: ex, y: ey, z: ez) = own.eye;
-    final V3(x: ax, y: ay, z: az) = own.ahead;
-    final V3(x: rx, y: ry, z: rz) = own.right;
-    final V3(x: ux, y: uy, z: uz) = own.up;
-    final V3(x: gx, y: gy, z: gz) = stance.wayInside(on.up);
-    final V3(x: sx, y: sy, z: sz) =
-        stance.wayInside(sun) * (1 / sun.dot(on.up));
-    final ground = stance.inside(on.place);
-    final level = ground.x * gx + ground.y * gy + ground.z * gz;
-    for (var i = 0, o = 0; i < _count; i++, o += _stride) {
-      final x = c[o];
-      final y = c[o + 1];
-      final z = c[o + 2];
-      final fall = x * gx + y * gy + z * gz - level;
-      final dx = x - sx * fall - ex;
-      final dy = y - sy * fall - ey;
-      final dz = z - sz * fall - ez;
-      final depth = dx * ax + dy * ay + dz * az;
-      _depth[i] = depth;
-      final scale = lens.focal / (depth > _near ? depth : _near);
-      _x[i] = 960 + (dx * rx + dy * ry + dz * rz) * scale;
-      _y[i] = 540 - (dx * ux + dy * uy + dz * uz) * scale;
-    }
-    final places = Float32List(_index.length * 2);
-    var used = 0;
-    for (var t = 0; t < _index.length; t += 3) {
-      final a = _index[t];
-      final b = _index[t + 1];
-      final d = _index[t + 2];
-      if (_depth[a] < nearest || _depth[b] < nearest || _depth[d] < nearest) {
-        continue;
-      }
-      if (_finish[a] >= Finish.glass.index) continue;
-      final turn =
-          (_x[b] - _x[a]) * (_y[d] - _y[a]) - (_y[b] - _y[a]) * (_x[d] - _x[a]);
-      if (turn <= 0) continue;
-      places[used] = _x[a];
-      places[used + 1] = _y[a];
-      places[used + 2] = _x[b];
-      places[used + 3] = _y[b];
-      places[used + 4] = _x[d];
-      places[used + 5] = _y[d];
-      used += 6;
-    }
-    if (used == 0) return;
-    final mesh = ui.Vertices.raw(
-      ui.VertexMode.triangles,
-      Float32List.sublistView(places, 0, used),
-    );
-    canvas
-      ..saveLayer(
-        null,
-        ui.Paint()
-          ..color = ui.Color.fromRGBO(0, 0, 0, color.a)
-          ..blendMode = blend
-          ..imageFilter = soft > 0
-              ? ui.ImageFilter.blur(sigmaX: soft, sigmaY: soft)
-              : null,
-      )
-      ..drawVertices(
-        mesh,
-        ui.BlendMode.dst,
-        ui.Paint()..color = color.withValues(alpha: 1),
-      )
-      ..restore();
-    mesh.dispose();
   }
 
   void _place(Lens lens) {
@@ -299,7 +268,9 @@ class Solid {
     }
   }
 
-  static int _blade(
+  /// The veil of a propeller [turn] of the way around and [out] of the way to
+  /// its tip.
+  static int blade(
     double turn,
     double out,
     double spin,
@@ -317,39 +288,6 @@ class Solid {
         _channel(glow * 1.05) << 16 |
         _channel(glow * (tip ? .85 : 1)) << 8 |
         _channel(glow * (tip ? .4 : 1.05));
-  }
-
-  void _walk(Lens lens, _Sheet sheet) {
-    if (_nodes.isEmpty) return;
-    final eye = lens.eye;
-    final waiting = <int>[0];
-    while (waiting.isNotEmpty) {
-      final next = waiting.removeLast();
-      final node = next.abs() - (next < 0 ? 1 : 0);
-      final p = node * 4;
-      final n = node * 6;
-      final side =
-          _planes[p] * eye.x +
-          _planes[p + 1] * eye.y +
-          _planes[p + 2] * eye.z +
-          _planes[p + 3];
-      if (next < 0) {
-        final from = _nodes[n + 2];
-        final facing = _nodes[n + 3];
-        final away = _nodes[n + 4];
-        if (side > 0) _emit(sheet, from, facing);
-        if (side < 0) _emit(sheet, from + facing, away);
-        _emit(sheet, from + facing + away, _nodes[n + 5]);
-        continue;
-      }
-      final front = _nodes[n];
-      final back = _nodes[n + 1];
-      final near = side >= 0 ? front : back;
-      final far = side >= 0 ? back : front;
-      if (near >= 0) waiting.add(near);
-      waiting.add(-node - 1);
-      if (far >= 0) waiting.add(far);
-    }
   }
 
   void _emit(_Sheet sheet, int from, int count) {
@@ -607,7 +545,7 @@ class _Rays {
     final finish = _solid._finish[i];
     if (finish == Solid._propeller) {
       _solid._color[i] = 0;
-      _solid._shine[i] = Solid._blade(c[o + 6], c[o + 7], _spin, _light, _blur);
+      _solid._shine[i] = Solid.blade(c[o + 6], c[o + 7], _spin, _light, _blur);
       return;
     }
     var nx = c[o + 3];

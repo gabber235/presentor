@@ -4,6 +4,7 @@ import "dart:ui" as ui;
 import "package:flutter/services.dart";
 import "package:flutter/widgets.dart";
 
+import "airframe.dart";
 import "knee.dart";
 import "ocean.dart";
 import "plate.dart";
@@ -16,14 +17,7 @@ const planeWhite = Offset((900 + 9 * 80 + 40) / 2048, 1560 / 2048);
 /// The white dot in the colours of the cockpit.
 const cockpitWhite = Offset(4.5 / 8, .5 / 8);
 
-const _solids = [
-  "plane",
-  "plane_light",
-  "plane_far",
-  "short_strut",
-  "nose",
-  "cockpit",
-];
+const _solids = ["short_strut", "nose", "cockpit"];
 
 /// Everything that was traced: the pilot's seat from the seat, from over the
 /// chart and from close to the dial, and the wing from above.
@@ -60,13 +54,15 @@ class Stock {
   const Stock._({
     required this.ocean,
     required this.plane,
-    required this.planeLight,
     required this.planeFar,
     required this.shortStrut,
     required this.nose,
     required this.cockpit,
     required this.first,
     required this.second,
+    required this.lone,
+    required this.dark,
+    required this.paint,
     required this.metal,
     required this.graphite,
     required this.seat,
@@ -78,12 +74,19 @@ class Stock {
   });
 
   final Ocean ocean;
-  final Solid plane;
 
-  /// The same plane in fewer pieces, and in as few as it can do with from far
-  /// away and for its shadow.
-  final Solid planeLight;
-  final Solid planeFar;
+  /// The whole plane, and in fewer pieces for from far away and its shadow.
+  final Airframe plane;
+  final Airframe planeFar;
+
+  /// The two that come in together, and the first of them once it flies on
+  /// alone and has the sun on its other side.
+  final Coat first;
+  final Coat second;
+  final Coat lone;
+
+  /// The colours of the first before the sun is up.
+  final Coat dark;
 
   /// The one between the wing and its long strut, for close by.
   final Solid shortStrut;
@@ -103,8 +106,9 @@ class Stock {
 
   /// The left wing from close by, and the strut over it.
   final Map<String, Plate> wing;
-  final Skin first;
-  final Skin second;
+
+  /// The colours of the plane without any light.
+  final Skin paint;
   final Skin metal;
 
   /// What a pencil leaves on the paper.
@@ -112,13 +116,6 @@ class Stock {
 
   /// The chart on the knee.
   final Print sheet;
-
-  /// The plane to draw when it is [depth] metres away.
-  Solid planeAt(double depth) => switch (depth) {
-    <= 9 => plane,
-    <= 30 => planeLight,
-    _ => planeFar,
-  };
 
   /// Draws a dot with every large picture. The first time one is used takes
   /// long, and this does it while nothing moves and where nobody sees it.
@@ -128,15 +125,16 @@ class Stock {
         plate.touch(canvas);
       }
     }
-    for (final skin in [first, second, metal, graphite]) {
-      for (final size in skin.sizes) {
-        canvas.drawImageRect(
-          size,
-          Offset.zero & Size(size.width * 1.0, size.height * 1.0),
-          const Rect.fromLTWH(0, 0, 2, 2),
-          Paint()..filterQuality = FilterQuality.low,
-        );
-      }
+    for (final picture in [
+      for (final skin in [paint, metal, graphite]) ...skin.sizes,
+      for (final coat in [first, second, lone, dark]) ...coat.pictures,
+    ]) {
+      canvas.drawImageRect(
+        picture,
+        Offset.zero & Size(picture.width * 1.0, picture.height * 1.0),
+        const Rect.fromLTWH(0, 0, 2, 2),
+        Paint()..filterQuality = FilterQuality.low,
+      );
     }
   }
 
@@ -151,16 +149,24 @@ class Stock {
     final solids = Future.wait([
       for (final name in _solids) _found("assets/$name.mesh", rootBundle.load),
     ]);
+    final shapes = Future.wait([
+      for (final name in ["airframe", "airframe_far"])
+        _found("assets/$name.mesh", rootBundle.load),
+    ]);
     final skins = Future.wait([
-      for (final name in ["plane", "plane_two", "cockpit", "graphite"])
+      for (final name in ["plane", "cockpit", "graphite"])
         _picture(name).then(Skin.of),
     ]);
     final tiles = Future.wait([_picture("waves"), _picture("paper")]);
     final program = await _program("ocean");
     final [waves, grain] = await tiles;
     final read = [for (final data in await solids) Solid.read(data)];
-    final [first, second, metal, graphite] = await skins;
-    final [plane, planeLight, planeFar, shortStrut, nose, cockpit] = read;
+    final [paint, metal, graphite] = await skins;
+    final [shortStrut, nose, cockpit] = read;
+    final [plane, planeFar] = [
+      for (final data in await shapes) Airframe.read(data),
+    ];
+    final [first, second, lone, dark] = await _coats();
     final lantern = Lantern(await _program("plate"));
     final light = _picture("sheet_shade", "webp");
     final [seat, dial, wing, lap, night] = await Future.wait([
@@ -170,7 +176,6 @@ class Stock {
     return ready.value = Stock._(
       ocean: Ocean(program, _wrapped(waves), _wrapped(grain)),
       plane: plane,
-      planeLight: planeLight,
       planeFar: planeFar,
       shortStrut: shortStrut,
       nose: nose,
@@ -182,10 +187,24 @@ class Stock {
       night: night,
       first: first,
       second: second,
+      lone: lone,
+      dark: dark,
+      paint: paint,
       metal: metal,
       graphite: graphite,
       sheet: await Knee.print(grain, await light, lantern),
     );
+  }
+
+  static Future<List<Coat>> _coats() async {
+    final program = await _program("coat");
+    final [ways, places, ...paints] = await Future.wait([
+      for (final name in ["ways", "places", "first", "second", "lone", "night"])
+        _picture("airframe_$name", "webp"),
+    ]);
+    return [
+      for (final paint in paints) await Coat.of(paint, ways, places, program),
+    ];
   }
 
   /// The tiles repeat, and a sampler does not, so a copy carries one dot of

@@ -163,7 +163,7 @@ class Night {
       seen,
       stance: plane,
       light: cabinNight,
-      colours: stock.first.at(900, 240),
+      colours: stock.paint.at(900, 240),
       white: planeWhite,
       spin: at.clock * 41,
       blur: wake,

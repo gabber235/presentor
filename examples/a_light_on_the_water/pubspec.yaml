@@ -24,6 +24,7 @@ flutter:
   shaders:
     - shaders/ocean.frag
     - shaders/plate.frag
+    - shaders/coat.frag
   assets:
     - assets/
   fonts:

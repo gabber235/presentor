@@ -4,10 +4,12 @@ import "dart:ui";
 import "package:flutter/animation.dart";
 import "package:presentor/presentor.dart";
 
+import "airframe.dart";
 import "chart.dart";
 import "film.dart";
 import "night.dart";
 import "ocean.dart";
+import "plate.dart";
 import "score.dart";
 import "solid.dart";
 import "space.dart";
@@ -57,6 +59,7 @@ final _norfolkName = Move("norfolk island", 6.9, 1.1, Curves.easeInOut);
 final _plan = Move("the course ahead", 6.2, 3.4, Curves.easeInOutSine);
 final _behind = Move("behind him", 8.6, 4.4, Curves.easeInOutSine);
 final _openSea = Move("one stretch of sea", 9, 4, Curves.easeInOutSine);
+final _runsIn = Move("the sea runs in", 9.5, 2.6, Curves.easeInOutSine);
 
 /// The sea starts to pass below the plane, and never stops again.
 Script _passes(AnimationRef ref) => ref.beat(
@@ -83,6 +86,7 @@ final alone = Stretch(
     _plan,
     _behind,
     _openSea,
+    _runsIn,
   ],
   clocks: [_passes],
 );
@@ -174,8 +178,8 @@ class Day {
 
   static bool started(Moment at) => at(_outside) > 0;
 
-  /// Until the top of the nose has left the picture it is the one the pilot
-  /// sees, so that nothing on it changes in view.
+  /// Up to here the nose is the one the pilot sees, and then that of the whole
+  /// plane.
   static const _noseLeaves = .86;
 
   /// The colour of the sea once it is a chart.
@@ -303,34 +307,51 @@ class Day {
     );
   }
 
-  double get _chart => .93 * at(_paperIn) * (1 - .72 * at(_openSea));
+  double get _chart =>
+      at(_runsIn) == 1 ? 0 : (.93 + .07 * at(_follow)) * at(_paperIn);
+
+  /// The chart ends at the horizon, and then closer and closer until all of it
+  /// is sea.
+  double get _edge => switch (at(_runsIn)) {
+    0 || 1 => Ocean.beyondAll,
+    final share => 3.6 - 4.6 * share,
+  };
+
+  /// What is printed on the chart is gone before the sea gets there.
+  double get _print => (1 - 2.6 * at(_runsIn)).clamp(0, 1);
 
   void draw(Canvas canvas, Stock stock) {
     final seen = lens;
+    final light = cabinNight.towards(dayLight, at(_dawn));
     if (!_light) {
-      Night(at).sea(canvas, stock, seen);
-    } else {
-      _sea(canvas, stock, seen);
-    }
-    if (at(_outside) < _noseLeaves) {
-      Night(at).cabin(
-        canvas,
-        stock,
-        seen,
-        out: (at(_outside) / .08).clamp(0, 1),
-        wake: .3 + .7 * at(_outside) / _noseLeaves,
+      final night = Night(at)..sea(canvas, stock, seen);
+      canvas.over(
+        ((at(_outside) - _noseLeaves) / .08).clamp(0, 1),
+        () => night.cabin(
+          canvas,
+          stock,
+          seen,
+          out: (at(_outside) / .08).clamp(0, 1),
+          wake: min(.3 + .7 * at(_outside) / _noseLeaves, 1),
+        ),
+        () => canvas.over(
+          (at(_dawn) / .15).clamp(0, 1),
+          () => _plane(canvas, stock, seen, _first, stock.dark, 0),
+          () => _plane(canvas, stock, seen, _first, stock.first, 0),
+        ),
       );
+      _wing(canvas, stock, seen, light);
       return;
     }
-    final light = cabinNight.towards(dayLight, at(_dawn));
-    if (_light) _shadows(canvas, stock, seen);
+    _sea(canvas, stock, seen);
+    _shadows(canvas, stock, seen);
     if (at(_date) == 0 && at(_arrive) < 1) {
-      if (_light) _plane(canvas, stock, seen, _second, stock.second, light, 3);
-      _plane(canvas, stock, seen, _first, stock.first, light, 0);
+      _plane(canvas, stock, seen, _second, stock.second, 3);
+      _plane(canvas, stock, seen, _first, stock.first, 0);
       _wing(canvas, stock, seen, light);
     }
     if (at(_alone) > 0) {
-      _plane(canvas, stock, seen, _lone, stock.first, light, 0);
+      _plane(canvas, stock, seen, _lone, stock.lone, 0);
     }
   }
 
@@ -342,17 +363,9 @@ class Day {
     final shown =
         between(at(_overWing), .15, .5) * (1 - between(at(_round), .20, .44));
     if (shown == 0) return;
-    int dimmed(double Function(V3) part) {
-      double bright(Light l) => part(l.sky) + .74 * part(l.sunTint);
-      return (pow(bright(light) / bright(dayLight), 1 / 2.2) * 255).round();
-    }
-
-    final tint = Color.fromARGB(
-      255,
-      dimmed((v) => v.x),
-      dimmed((v) => v.y),
-      dimmed((v) => v.z),
-    );
+    int dimmed(double share) => (pow(share, 1 / 2.2) * 255).round();
+    final V3(:x, :y, :z) = _shareOfDay(light);
+    final tint = Color.fromARGB(255, dimmed(x), dimmed(y), dimmed(z));
     for (final part in const ["boom", "wing", "strut"]) {
       if (part == "strut") _shortStrut(canvas, stock, seen, light, shown);
       stock.wing[part]!.draw(
@@ -363,6 +376,14 @@ class Day {
         tint: tint,
       );
     }
+  }
+
+  /// How bright [light] is next to that of the day, for every colour.
+  static V3 _shareOfDay(Light light) {
+    V3 bright(Light l) => l.sky + l.sunTint * .74;
+    final V3(:x, :y, :z) = bright(light);
+    final day = bright(dayLight);
+    return V3(x / day.x, y / day.y, z / day.z);
   }
 
   void _shortStrut(
@@ -378,7 +399,7 @@ class Day {
       seen,
       stance: _first,
       light: light,
-      colours: stock.first.sizes.first,
+      colours: stock.paint.sizes.first,
       white: planeWhite,
     );
     canvas.restore();
@@ -401,7 +422,7 @@ class Day {
       ahead: gone.ahead,
       up: gone.up,
     );
-    _plane(canvas, stock, seen, stance, stock.first, dayLight, 0);
+    _plane(canvas, stock, seen, stance, stock.lone, 0);
   }
 
   /// Only sea, as it passes below a plane.
@@ -433,23 +454,27 @@ class Day {
     Stock stock,
     Lens seen,
     Stance stance,
-    Skin colours,
-    Light light,
+    Coat coat,
     double phase,
   ) {
     final depth = seen.depth(stance.place);
     if (depth < -9) return;
-    stock
-        .planeAt(depth)
-        .draw(
-          canvas,
-          seen,
-          stance: stance,
-          light: light,
-          colours: colours.at(seen.focal / max(depth, 1), 240),
-          white: planeWhite,
-          spin: (at.clock + phase) * 41,
-        );
+    final light = cabinNight.towards(dayLight, at(_dawn));
+    const propeller = Propeller();
+    void spin() =>
+        propeller.draw(canvas, seen, stance, light, (at.clock + phase) * 41);
+    final behind = Propeller.isBehind(seen, stance);
+    if (behind) spin();
+    (depth < 18 ? stock.plane : stock.planeFar).draw(
+      canvas,
+      seen,
+      stance: stance,
+      coat: coat,
+      hour: morning,
+      tint: coat == stock.dark ? const V3(1, 1, 1) : _shareOfDay(light),
+      shine: at(_dawn),
+    );
+    if (!behind) spin();
   }
 
   void _sea(Canvas canvas, Stock stock, Lens seen, {double more = 0}) {
@@ -461,11 +486,12 @@ class Day {
       seconds: at.clock,
       chart: chart,
       paper: paper,
-      printed: 1 - at(_openSea) * (1 - more),
+      waves: 1 - at(_follow) * (1 - more),
+      edge: _edge,
       drift: _drift,
     );
     final drawn = at(_paperIn);
-    final printed = drawn * (1 - at(_openSea));
+    final printed = drawn * _print;
     canvas
       ..depths(seen, printed)
       ..coasts(seen, printed);
@@ -485,7 +511,7 @@ class Day {
           const V3(-31, -6.5, 0),
           tall: 4.4,
           bearing: 80,
-          shown: at(_samoaName) * (1 - at(_openSea)),
+          shown: at(_samoaName) * _print,
         )
         ..chartName(
           seen,
@@ -493,7 +519,7 @@ class Day {
           norfolk - _out * 420 - _outSide * 340,
           tall: 170,
           bearing: course + 104,
-          shown: at(_norfolkName) * (1 - at(_openSea)),
+          shown: at(_norfolkName) * _print,
         );
     }
     _lines(canvas, stock, seen, drawn);
@@ -502,7 +528,7 @@ class Day {
   void _lines(Canvas canvas, Stock stock, Lens seen, double drawn) {
     final strength = .92 * drawn;
     if (strength <= 0) return;
-    final after = 1 - at(_openSea);
+    final after = _print;
     double reached(PencilLine line) =>
         ((-600 + 790 * at(_arrive) + 640) / 640).clamp(0, 1);
     if (after > 0) {
