@@ -57,9 +57,10 @@ class Camera {
 
   static const _still = View(seat, -19.2, 5.7, 40);
   static const _searching = View(V3(-.05, -.985, 1.055), -13.5, 1.6, 38);
-  static const _gauge = View(V3(.20, -.88, .83), 12, -34, 23);
-  static const _overSide = View(V3(-.34, -.93, 1.13), -40, -15, 44);
-  static const _onePoint = View(V3(-.08, -.60, 1.22), -11.5, .9, 32);
+  static const _gauge = View(V3(.17, -.86, .84), 15.5, -31.5, 21);
+  static const _overSide = View(V3(-.30, -.76, .92), -20, -33, 46);
+  static const _alongWing = View(V3(-.34, -.79, .91), -33, -20, 50);
+  static const _onePoint = View(V3(-.07, -.94, 1.00), -11.5, .9, 32);
   static const _stars = View(V3(-.02, -.96, 1.06), -9, 5.4, 45);
   static const _towardsIt = View(V3(0, -.97, 1.05), -5.5, 1.5, 43);
   static const _besideSeat = View(V3(-1.75, -1.7, 1.28), -3, -13, 47);
@@ -84,14 +85,15 @@ class Camera {
       37,
     ).outside(Flight(now).together),
   );
-  static final beside = Leg(56, 5.6, _withHim(30, 26, -33, 42));
+  static final beside = Leg(58.3, 5.5, _withHim(30, 26, -33, 42));
 
   static final path = CameraPath(_inCabin(_still, 1.6), [
     Leg(3.2, 6.6, _inCabin(_searching, 1.6)),
-    Leg(8.2, 5, _inCabin(_gauge, .62)),
-    Leg(12.8, 6.2, _inCabin(_overSide, 1.4)),
-    Leg(18.8, 6, _inCabin(_onePoint, 1.6)),
-    Leg(24, 7, _inCabin(_stars, 1.6)),
+    Leg(7.5, 5.6, _inCabin(_gauge, .58)),
+    Leg(11.6, 6.2, _inCabin(_overSide, 1.4)),
+    Leg(14.6, 5.4, _inCabin(_alongWing, 1.4)),
+    Leg(16.6, 7.2, _inCabin(_onePoint, 1.6)),
+    Leg(23.4, 7.6, _inCabin(_stars, 1.6)),
     Leg(29.6, 6.2, _inCabin(_towardsIt, 1.8)),
     Leg(34.7, 4.4, _inCabin(_besideSeat, 1.8)),
     toWing,
@@ -99,14 +101,14 @@ class Camera {
     Leg(44.2, 10, _overChart(Aim.from(const V3(-1, -4, 0), 150, 345, -50, 38))),
     Leg(
       49.4,
-      8,
+      9.6,
       _overChart(Aim.from(const V3(-7, -11.5, 0), 68, 345, -54, 38)),
     ),
     beside,
-    Leg(59.8, 8.8, _withHim(25, .4, -13, 40, above: 1.4)),
+    Leg(60.9, 7.6, _withHim(25, .4, -15, 40, above: 3.1)),
     Leg(
-      68.2,
-      9.4,
+      68,
+      10.6,
       _overChart(
         Aim.from(
           sheetSea.at(const V3(Sheet.line + .03, lineStart + .005, 0)),

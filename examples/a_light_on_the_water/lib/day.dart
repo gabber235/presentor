@@ -40,7 +40,7 @@ final alone = Stretch(
   "When he set out again, he went alone, with fuel for twenty-two hours. He "
       "expected to reach Norfolk Island in fourteen.",
   marks: const {
-    "leaves the island": 58.4,
+    "leaves the island": 59,
     "the course ahead": 62,
     "the sea runs in": 66,
   },
@@ -52,12 +52,14 @@ const _paperIn = Move(43.2, 7.2);
 const _together = Move(47.6, 3.4, Reaching());
 const _turnsBack = Move(51.7, 3.6, Reaching());
 
-const _date = Move(56.3, 1.4);
-const _dateGoes = Move(58.4, 1.6);
-const _samoaName = Move(58, 1.6);
-const _norfolkName = Move(61, 1.6);
+const _date = Move(56.1, .9);
+const _dateGoes = Move(59.1, 1);
+const _samoaName = Move(48, 1.2);
+const _samoaGoes = Move(52.2, 1.4);
+const _norfolkName = Move(62.5, .8);
+const _norfolkGoes = Move(65.5, .9);
 const _plan = Move(60.4, 4.6);
-const _runsIn = Move(64.6, 4.6);
+const _runsIn = Move(65.9, 4.3);
 
 const _daySun = V3(.60, -.30, .74);
 
@@ -337,34 +339,52 @@ class Day {
     canvas
       ..depths(seen, printed)
       ..coasts(seen, printed);
-    if (_single) {
-      canvas
-        ..chartName(
-          seen,
-          "December 1978",
-          const V3(-4, -25.5, 0),
-          tall: 5,
-          bearing: 80,
-          shown: at(_date) * (1 - at(_dateGoes)),
-        )
-        ..chartName(
-          seen,
-          "American Samoa",
-          const V3(-31, -6.5, 0),
-          tall: 4.4,
-          bearing: 80,
-          shown: at(_samoaName) * _print,
-        )
-        ..chartName(
-          seen,
-          "Norfolk Island",
-          norfolk - _out * 420 - _outSide * 340,
-          tall: 170,
-          bearing: course + 104,
-          shown: at(_norfolkName) * _print,
-        );
-    }
+    if (printed > 0) _names(canvas, seen, printed);
     _lines(canvas, stock, seen, drawn);
+  }
+
+  /// Every name lies the right way up for the camera that comes to read it,
+  /// where no plane passes over it, and is gone before the next one is there.
+  void _names(Canvas canvas, Lens seen, double printed) {
+    void name(
+      String text,
+      V3 place, {
+      required double tall,
+      required double bearing,
+      required Move comes,
+      required Move goes,
+    }) => canvas.chartName(
+      seen,
+      text,
+      place,
+      tall: tall,
+      bearing: bearing,
+      shown: at(comes) * (1 - at(goes)) * printed,
+    );
+    name(
+      "American Samoa",
+      const V3(-39, -8.1, 0),
+      tall: 5.6,
+      bearing: 77,
+      comes: _samoaName,
+      goes: _samoaGoes,
+    );
+    name(
+      "December 1978",
+      const V3(-4, -25.5, 0),
+      tall: 5,
+      bearing: 77,
+      comes: _date,
+      goes: _dateGoes,
+    );
+    name(
+      "Norfolk Island",
+      norfolk - _out * 420 - _outSide * 340,
+      tall: 170,
+      bearing: course + 100,
+      comes: _norfolkName,
+      goes: _norfolkGoes,
+    );
   }
 
   void _lines(Canvas canvas, Stock stock, Lens seen, double drawn) {

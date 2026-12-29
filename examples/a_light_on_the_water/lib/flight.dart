@@ -24,18 +24,18 @@ final _inSide = V3(-_in.y, _in.x, 0);
 final _out = along(course);
 
 const _single = 70 * _knots;
-const _leaves = 58.4;
-const _climbs = Move(58.6, 6.4);
-const _sinks = Move(63.8, 7.2);
+const _leaves = 59;
+const _climbs = Move(59.4, 6.4);
+const _sinks = Move(64.6, 8);
 final _top = log(590 / 13);
-final _down = log(590 / 84);
+final _down = log(590 / 250);
 
 const _nightSpeed = 86 * _knots;
 const _leansIn = Move(26.4, 3.2);
 const _leansOut = Move(30.4, 3.8);
 const _lean = -.225;
-const _towardsSea = Move(13, 6.5);
-const _awayAgain = Move(20, 7.5);
+const _towardsSea = Move(8, 9);
+const _awayAgain = Move(18, 12);
 
 /// Where the planes are at the second [now] of the story, without the air they
 /// fly through. They fly at a speed they keep, and lean before they turn. The
@@ -72,8 +72,10 @@ class Flight {
   /// The one plane.
   V3 get alone => port + _out * _outward + V3(0, 0, _height);
 
-  double get _overDark =>
-      64 - 27 * _towardsSea.at(now) + 27 * _awayAgain.at(now);
+  /// How close the plane is to the dark sea, from 0 to 1 at its lowest.
+  double get low => _towardsSea.at(now) - _awayAgain.at(now);
+
+  double get _overDark => 64 - 48 * low;
 
   /// How fast [height] changes, in metres a second.
   double _rises(double Function(Flight) height) =>

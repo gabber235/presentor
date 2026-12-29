@@ -38,7 +38,7 @@ final needle = Stretch(
   marks: const {"the needle turns": 91},
 );
 
-const _allPaper = Move(69.8, 4);
+const _allPaper = Move(68.9, 3.8);
 const _onPaper = Move(73.7, .8);
 const _buckles = Move(74.5, 4.6);
 const _comes = Move(78.7, 2.5);
