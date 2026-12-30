@@ -354,6 +354,7 @@ class KnobGrip<T extends Object> extends StatefulWidget {
     this.area,
     this.anchor = Alignment.topLeft,
     this.shape = BoxShape.circle,
+    this.icon,
     this.cursor = SystemMouseCursors.move,
     this.step = 1,
     super.key,
@@ -382,6 +383,11 @@ class KnobGrip<T extends Object> extends StatefulWidget {
   /// Whether the dot is round, with a tip at its place, or square.
   final BoxShape shape;
 
+  /// What a dot shows, for one that stands for something that is not to be
+  /// seen at its place, such as a sun or a camera. It is larger then, and
+  /// covers its place.
+  final IconData? icon;
+
   /// The pointer over it.
   final MouseCursor cursor;
 
@@ -399,7 +405,10 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
   bool _hovered = false;
   (T, Offset)? _taken;
 
-  static const _reach = 26.0;
+  double get _reach => widget.icon == null ? 26 : 34;
+
+  double get _radius =>
+      widget.icon == null ? _GripPainter.radius : _GripPainter.iconRadius;
 
   @override
   KnobEdit<T> get edit => widget.edit;
@@ -413,12 +422,10 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
   /// Where the middle of the dot of [place] is, beside it and on [slide].
   Offset _dotAt(Offset place, double unit, Rect? slide) {
     final side = Offset(widget.anchor.x, widget.anchor.y);
-    final beside = side == Offset.zero
+    final beside = side == Offset.zero || widget.icon != null
         ? place
         : place + side / side.distance * _away * unit;
-    final inside = slide?.deflate(
-      min(_GripPainter.radius * unit, slide.shortestSide / 2),
-    );
+    final inside = slide?.deflate(min(_radius * unit, slide.shortestSide / 2));
     if (inside == null) return beside;
     return Offset(
       beside.dx.clamp(inside.left, inside.right),
@@ -496,9 +503,18 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
                       shape: widget.shape,
                       place: at - dot,
                       isRing: widget.anchor == Alignment.center,
+                      isBadge: widget.icon != null,
                       strong: strong,
                       unit: unit,
                     ),
+                    child: switch (widget.icon) {
+                      null => null,
+                      final icon => Icon(
+                        icon,
+                        size: 17 * unit,
+                        color: const Color(0xFFFFFFFF),
+                      ),
+                    },
                   ),
                 ),
               ),
@@ -515,7 +531,10 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
                 child: Transform.scale(
                   scale: unit,
                   alignment: below ? Alignment.topLeft : Alignment.bottomLeft,
-                  child: _GripName(edit.label, left: area == null ? 13 : 0),
+                  child: _GripName(
+                    edit.label,
+                    left: area == null ? _radius + 3.5 : 0,
+                  ),
                 ),
               ),
             ),
@@ -553,6 +572,7 @@ class _GripPainter extends CustomPainter {
     required this.shape,
     required this.place,
     required this.isRing,
+    required this.isBadge,
     required this.strong,
     required this.unit,
   });
@@ -560,12 +580,18 @@ class _GripPainter extends CustomPainter {
   /// How far the largest dot reaches from its middle, on the screen.
   static const radius = 9.5;
 
+  /// How far one with an icon reaches.
+  static const iconRadius = 16.0;
+
   final bool area;
   final BoxShape shape;
 
   /// The place, from the middle of the dot.
   final Offset place;
   final bool isRing;
+
+  /// Whether an icon stands in the dot.
+  final bool isBadge;
   final bool strong;
   final double unit;
 
@@ -590,6 +616,17 @@ class _GripPainter extends CustomPainter {
     const dark = Color(0x99191C23);
     const light = Color(0xFFFFFFFF);
     final ink = strong ? const Color(0xFF7C6BE8) : const Color(0xFF9C8DF2);
+    if (isBadge) {
+      final inner = strong ? 13.5 : 12.5;
+      for (final (grown, color) in [(2.5, dark), (1.5, light), (0.0, ink)]) {
+        canvas.drawCircle(
+          box.center,
+          (inner + grown) * unit,
+          Paint()..color = color,
+        );
+      }
+      return;
+    }
     if (isRing) {
       for (final (width, color) in [(5.0, dark), (3.5, light), (2.0, ink)]) {
         canvas.drawCircle(
@@ -637,6 +674,7 @@ class _GripPainter extends CustomPainter {
       old.shape != shape ||
       old.place != place ||
       old.isRing != isRing ||
+      old.isBadge != isBadge ||
       old.strong != strong ||
       old.unit != unit;
 }

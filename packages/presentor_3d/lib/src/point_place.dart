@@ -3,7 +3,6 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/render/space_view.dart";
 import "package:presentor_3d/src/solid.dart";
-import "package:presentor_3d/src/space.dart";
 import "package:vector_math/vector_math.dart" show Vector3;
 
 /// Places for ordinary actors at a point of a solid.
@@ -26,18 +25,7 @@ extension SolidPointPlaces on Solid {
     Alignment pivot = Alignment.bottomCenter,
     Offset gap = Offset.zero,
     bool over = false,
-  }) => SolidPoint(this, x, y, z, pivot, gap, over: over).inside(_space);
-
-  Space get _space {
-    var solid = this;
-    while (solid.whole != null) {
-      solid = solid.whole!;
-    }
-    return solid.space ??
-        (throw FlutterError(
-          'The solid "$name" stands in no space, so it has no points.',
-        ));
-  }
+  }) => SolidPoint(this, x, y, z, pivot, gap, over: over).inside(room);
 }
 
 /// A point of a solid, see [SolidPointPlaces.point].

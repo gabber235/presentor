@@ -80,6 +80,32 @@ sealed class Shot {
   /// axes.
   @internal
   Sight resolve(Size size, (Vector3, double)? Function(Solid solid) around);
+
+  /// What there is to change in it, by name.
+  @internal
+  Map<String, double> get numbers;
+
+  /// This shot with other [numbers], all of them.
+  @internal
+  Shot having(Map<String, double> numbers);
+
+  /// This shot from [turn] degrees further around what it shows and [tilt]
+  /// degrees further from straight above, or null when it has one way to look.
+  @internal
+  Shot? orbited(double turn, double tilt) => null;
+
+  /// This shot with what it shows [factor] times as large.
+  @internal
+  Shot closer(double factor);
+
+  /// The point of the space in its middle, in pixels, or null when it follows
+  /// a solid or shows all of the page.
+  @internal
+  (double, double, double)? get middle => null;
+
+  /// This shot with the point [x], [y] in its [middle].
+  @internal
+  Shot around(double x, double y) => this;
 }
 
 /// A [Shot] worked out for one picture, in the engine's axes: the point it
@@ -136,6 +162,41 @@ class Sight {
     );
   }
 
+  /// Where [point] is in a picture of [size] and how far from the camera, or
+  /// null when it is behind the camera.
+  (Offset, double)? project(Vector3 point, Size size) {
+    final at = toCamera.transformed3(point);
+    if (at.z > -1e-3) return null;
+    final scale = size.height * distance / height;
+    return (
+      Offset(
+        size.width / 2 + at.x / -at.z * scale,
+        size.height / 2 - at.y / -at.z * scale,
+      ),
+      -at.z,
+    );
+  }
+
+  /// The point that is seen at [at] in a picture of [size], on the plane
+  /// through [through] that faces along [facing], or null when the plane is
+  /// not to be seen there.
+  Vector3? meet(
+    Offset at,
+    Size size, {
+    required Vector3 through,
+    required Vector3 facing,
+  }) {
+    final scale = size.height * distance / height;
+    final way =
+        up.cross(back).scaled((at.dx - size.width / 2) / scale) +
+        up.scaled((size.height / 2 - at.dy) / scale) -
+        back;
+    final along = way.dot(facing);
+    if (along.abs() < 1e-3 * way.length) return null;
+    final far = (through - eye).dot(facing) / along;
+    return far <= 0 ? null : eye + way.scaled(far);
+  }
+
   /// From the engine's axes to those of the camera, which looks along -z.
   Matrix4 get toCamera {
     final z = back;
@@ -163,6 +224,10 @@ class Sight {
   }
 }
 
+/// The camera goes no lower than nearly level with the page, and not over the
+/// top to the other side.
+double _tilted(double tilt) => tilt.clamp(0, 89);
+
 class _PageShot extends Shot {
   const _PageShot({this.part, this.lens = Shot.usualLens});
 
@@ -181,6 +246,52 @@ class _PageShot extends Shot {
       lens: lens,
     );
   }
+
+  @override
+  Map<String, double> get numbers => {
+    if (part case final part?) ...{
+      "x": part.center.dx,
+      "y": part.center.dy,
+      "width": part.width,
+      "height": part.height,
+    },
+    "lens": lens,
+  };
+
+  @override
+  Shot having(Map<String, double> numbers) => _PageShot(
+    part: part == null
+        ? null
+        : Rect.fromCenter(
+            center: Offset(numbers["x"]!, numbers["y"]!),
+            width: numbers["width"]!,
+            height: numbers["height"]!,
+          ),
+    lens: numbers["lens"]!,
+  );
+
+  @override
+  Shot closer(double factor) => switch (part) {
+    null => this,
+    final part => _PageShot(
+      part: Rect.fromCenter(
+        center: part.center,
+        width: part.width / factor,
+        height: part.height / factor,
+      ),
+      lens: lens,
+    ),
+  };
+
+  @override
+  (double, double, double)? get middle => switch (part?.center) {
+    null => null,
+    final center => (center.dx, center.dy, 0),
+  };
+
+  @override
+  Shot around(double x, double y) =>
+      _PageShot(part: part?.shift(Offset(x, y) - part!.center), lens: lens);
 
   @override
   bool operator ==(Object other) =>
@@ -222,6 +333,39 @@ class _SubjectShot extends Shot {
       lens: lens,
     );
   }
+
+  _SubjectShot _with({double? turn, double? tilt, double? fill}) =>
+      _SubjectShot(
+        subject,
+        turn: turn ?? this.turn,
+        tilt: tilt ?? this.tilt,
+        fill: fill ?? this.fill,
+        lens: lens,
+      );
+
+  @override
+  Map<String, double> get numbers => {
+    "turn": turn,
+    "tilt": tilt,
+    "fill": fill,
+    "lens": lens,
+  };
+
+  @override
+  Shot having(Map<String, double> numbers) => _SubjectShot(
+    subject,
+    turn: numbers["turn"]!,
+    tilt: numbers["tilt"]!,
+    fill: numbers["fill"]!,
+    lens: numbers["lens"]!,
+  );
+
+  @override
+  Shot orbited(double turn, double tilt) =>
+      _with(turn: this.turn + turn, tilt: _tilted(this.tilt + tilt));
+
+  @override
+  Shot closer(double factor) => _with(fill: fill * factor);
 
   @override
   bool operator ==(Object other) =>
@@ -269,6 +413,44 @@ class _PointShot extends Shot {
         lens: lens,
       );
 
+  @override
+  Map<String, double> get numbers => {
+    "x": x,
+    "y": y,
+    "z": z,
+    "turn": turn,
+    "tilt": tilt,
+    "height": height,
+    "lens": lens,
+  };
+
+  @override
+  Shot having(Map<String, double> numbers) => _PointShot(
+    numbers["x"]!,
+    numbers["y"]!,
+    z: numbers["z"]!,
+    turn: numbers["turn"]!,
+    tilt: numbers["tilt"]!,
+    height: numbers["height"]!,
+    lens: numbers["lens"]!,
+  );
+
+  @override
+  Shot orbited(double turn, double tilt) => having({
+    ...numbers,
+    "turn": this.turn + turn,
+    "tilt": _tilted(this.tilt + tilt),
+  });
+
+  @override
+  Shot closer(double factor) => having({...numbers, "height": height / factor});
+
+  @override
+  (double, double, double) get middle => (x, y, z);
+
+  @override
+  Shot around(double x, double y) => having({...numbers, "x": x, "y": y});
+
   List<double> get _values => [x, y, z, height, turn, tilt, lens];
 
   @override
@@ -306,6 +488,60 @@ class _ExactShot extends Shot {
   }
 
   @override
+  Map<String, double> get numbers => {
+    "x": from.$1,
+    "y": from.$2,
+    "z": from.$3,
+    "to x": to.$1,
+    "to y": to.$2,
+    "to z": to.$3,
+    "lens": lens,
+  };
+
+  @override
+  Shot having(Map<String, double> numbers) => _ExactShot(
+    (numbers["x"]!, numbers["y"]!, numbers["z"]!),
+    to: (numbers["to x"]!, numbers["to y"]!, numbers["to z"]!),
+    lens: numbers["lens"]!,
+  );
+
+  /// This shot with the camera [way] from what it looks at.
+  Shot _at(Vector3 way) {
+    final eye = enginePoint(to.$1, to.$2, to.$3) + way;
+    return _ExactShot(
+      (eye.x / unitsPerPixel, eye.z / unitsPerPixel, eye.y / unitsPerPixel),
+      to: to,
+      lens: lens,
+    );
+  }
+
+  Vector3 get _way =>
+      enginePoint(from.$1, from.$2, from.$3) - enginePoint(to.$1, to.$2, to.$3);
+
+  @override
+  Shot orbited(double turn, double tilt) {
+    final way = _way;
+    final now = atan2(way.x, way.z) / degrees2Radians;
+    final high = acos((way.y / way.length).clamp(-1.0, 1.0)) / degrees2Radians;
+    return _at(
+      engineWayAt(now + turn, _tilted(high + tilt)).scaled(way.length),
+    );
+  }
+
+  @override
+  Shot closer(double factor) => _at(_way.scaled(1 / factor));
+
+  @override
+  (double, double, double) get middle => to;
+
+  @override
+  Shot around(double x, double y) => _ExactShot(
+    (from.$1 + x - to.$1, from.$2 + y - to.$2, from.$3),
+    to: (x, y, to.$3),
+    lens: lens,
+  );
+
+  @override
   bool operator ==(Object other) =>
       other is _ExactShot &&
       other.from == from &&
@@ -329,6 +565,18 @@ class _BetweenShots extends Shot {
   @override
   Sight resolve(Size size, (Vector3, double)? Function(Solid solid) around) =>
       a.resolve(size, around).towards(b.resolve(size, around), t);
+
+  @override
+  Map<String, double> get numbers => throw _unnamed;
+
+  @override
+  Shot having(Map<String, double> numbers) => throw _unnamed;
+
+  @override
+  Shot closer(double factor) => throw _unnamed;
+
+  static StateError get _unnamed =>
+      StateError("A shot halfway a move has no numbers of its own");
 
   @override
   bool operator ==(Object other) =>

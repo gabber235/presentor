@@ -56,6 +56,36 @@ class _ZoomedState extends State<_Zoomed> {
   );
 }
 
+/// A place that stands for something unseen, so its dot shows an icon.
+class _LampKind extends KnobKind<Offset> {
+  const _LampKind();
+
+  @override
+  Offset load(Object saved) {
+    final [x as num, y as num] = saved as List<Object?>;
+    return Offset(x.toDouble(), y.toDouble());
+  }
+
+  @override
+  Object save(Offset value) => [value.dx, value.dy];
+
+  @override
+  Widget control(BuildContext context, KnobEdit<Offset> edit) =>
+      const SizedBox();
+
+  @override
+  Widget? handle(BuildContext context, KnobEdit<Offset> edit) => KnobGrips(
+    children: [
+      KnobGrip(
+        edit,
+        icon: const IconData(0x2600),
+        at: (value) => value,
+        move: (value, to) => to,
+      ),
+    ],
+  );
+}
+
 Finder get _dot => find.descendant(
   of: find.byType(KnobGrip<Offset>),
   matching: find.byType(CustomPaint),
@@ -125,6 +155,34 @@ void main() {
       const Offset(190, 120),
       reason: "the ring of something held by its middle lies around it",
     );
+  });
+
+  testWidgets("a dot with an icon covers its place and is whole on the slide", (
+    tester,
+  ) async {
+    for (final (name, at) in const [
+      ("in the middle", Offset(300, 200)),
+      ("in the corner", Offset.zero),
+    ]) {
+      final knob = Knob("lamp", at, kind: const _LampKind());
+      await tester.pumpWidget(
+        _Zoomed(key: ValueKey(name), knob: knob, offset: Offset.zero),
+      );
+      await tester.pump();
+      final middle = tester.getCenter(_dot);
+      expect(
+        middle,
+        at == Offset.zero ? const Offset(16, 16) : at,
+        reason: "the dot $name should cover its place as far as it fits",
+      );
+      await tester.dragFrom(middle + const Offset(12, 0), const Offset(30, 20));
+      await tester.pump();
+      expect(
+        tester.state<_ZoomedState>(find.byType(_Zoomed)).values.read(knob),
+        at + const Offset(30, 20),
+        reason: "the dot $name should be taken anywhere on it",
+      );
+    }
   });
 
   testWidgets("a dot can be taken at the edge of the slide and of a space", (

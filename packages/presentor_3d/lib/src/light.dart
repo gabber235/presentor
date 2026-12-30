@@ -25,6 +25,7 @@ class Light {
   /// The light [t] of the way from [a] to [b]. A drawing has no sun of its
   /// own, so from or to one the sun stays where the other light has it.
   factory Light.lerp(Light a, Light b, double t) {
+    if (t == 1) return b;
     double mix(double a, double b) => a + (b - a) * t;
     if (a.isFlat) return b.copyWith(flat: mix(a.flat, b.flat));
     if (b.isFlat) return a.copyWith(flat: mix(a.flat, b.flat));
@@ -41,8 +42,8 @@ class Light {
   /// does in a flat drawing, and nothing throws a shadow.
   static const page = Light(flat: 1);
 
-  /// Degrees the sun stands around the page, 0 at its lower edge and
-  /// clockwise from there.
+  /// Degrees the sun stands around the page, 0 at its lower edge and 90 at
+  /// its right.
   final double turn;
 
   /// Degrees from straight above the page: 0 is above it, 90 level with it.

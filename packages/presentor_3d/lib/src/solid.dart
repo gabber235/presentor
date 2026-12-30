@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/render/solid_view.dart";
@@ -77,6 +78,18 @@ class Solid extends PlacedActor<Spot> {
   /// The solid this one is a part of, or null when it stands in a space.
   Solid? get whole => _whole;
 
+  /// The space it stands in, on its own or with what it is a part of.
+  ///
+  /// Throws a [FlutterError] when it stands in none.
+  @internal
+  Space get room =>
+      _whole?.room ??
+      space ??
+      (throw FlutterError(
+        'The solid "$name" stands nowhere.\n'
+        "Give it a space, or name it in the parts of another solid.",
+      ));
+
   @override
   List<Actor> get members => [
     for (final part in parts) ...[part, ...part.members],
@@ -94,13 +107,7 @@ class Solid extends PlacedActor<Spot> {
         ].all();
 
   @override
-  Actor? standsIn(DerivedSignals signals) =>
-      _whole ??
-      space ??
-      (throw FlutterError(
-        'The solid "$name" stands nowhere.\n'
-        "Give it a space, or name it in the parts of another solid.",
-      ));
+  Actor? standsIn(DerivedSignals signals) => _whole ?? room;
 
   /// Moves it to [place] in [duration], out of the move it may still be in
   /// ([Signal.flow]).

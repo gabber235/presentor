@@ -30,8 +30,13 @@ Shape _cable(_Device device, Spot unit, double curl) {
   final halfway = device.x * .4 + outX * .6;
   return Shape.tube(
     [
-      (device.x, _row - 90, low(device.x) - 3 * _wire * unit.depth),
-      (device.x * .97 + outX * .03, _row - 150, low(device.x)),
+      (
+        device.x,
+        _row - 32 + 10 * unit.depth,
+        low(device.x) - 3 * _wire * unit.depth,
+      ),
+      (device.x * .995 + outX * .005, _row - 95, low(device.x)),
+      (device.x * .95 + outX * .05, _row - 155, low(device.x)),
       (halfway, outY * .45 + (_row - 150) * .55, low(halfway)),
       (outX, outY, max(low(outX), outZ * .8)),
       unit.carry(x, 106, 46),

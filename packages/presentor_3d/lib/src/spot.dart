@@ -25,6 +25,7 @@ class Spot {
 
   /// The spot [t] of the way from [a] to [b], each value on its own.
   factory Spot.lerp(Spot a, Spot b, double t) {
+    if (t == 1) return b;
     double mix(double a, double b) => a + (b - a) * t;
     return Spot(
       mix(a.x, b.x),

@@ -239,10 +239,6 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// The view of the space that [solid] stands in, in the world that shows
   /// [view].
   static RenderSpace? beside(RenderObject view, Solid solid) {
-    var top = solid;
-    while (top.whole != null) {
-      top = top.whole!;
-    }
     var world = view.parent;
     while (world != null && world is! RenderWorld) {
       world = world.parent;
@@ -250,7 +246,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     RenderSpace? found;
     world?.visitChildren((child) {
       final data = child.parentData;
-      if (data is WorldParentData && identical(data.actor, top.space)) {
+      if (data is WorldParentData && identical(data.actor, solid.room)) {
         found = of(child);
       }
     });
@@ -510,13 +506,21 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   (v.Vector3, double)? _around(Stance? stance) {
     if (stance == null) return null;
-    final (middle, reach) = _scene?.boundsOf(stance) ?? stance.shape.around;
+    final (middle, reach) = boundsOf(stance);
     final toSpace = stance.toSpace;
     return (toSpace.transformed3(middle), reach * toSpace.getMaxScaleOnAxis());
   }
 
   /// From where the space is seen now.
   Sight get sight => _now.view;
+
+  /// How [solid] stands now, or null when it is not there.
+  Stance? stanceOf(Solid solid) => _now.stances[solid];
+
+  /// The middle of what stands as [stance] says and how far it reaches from
+  /// there, in the engine's axes about the solid.
+  (v.Vector3, double) boundsOf(Stance stance) =>
+      _scene?.boundsOf(stance) ?? stance.shape.around;
 
   /// Whether the solids are ordinary drawings on the slide now.
   bool get isFlat => _now.isFlat || _drawn == null;
@@ -842,18 +846,11 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     final moment = _seen;
     final stance = moment.stances[solid];
     if (stance == null || stance.presence == 0) return null;
-    final at = moment.view.toCamera.transformed3(
+    final seen = moment.view.project(
       stance.toSpace.transformed3(enginePoint(point.x, point.y, point.z)),
+      size,
     );
-    if (at.z > -1e-3) return null;
-    final scale = size.height * moment.view.distance / moment.view.height;
-    return Projected(
-      Offset(
-        size.width / 2 + at.x / -at.z * scale,
-        size.height / 2 - at.y / -at.z * scale,
-      ),
-      -at.z,
-    );
+    return seen == null ? null : Projected(seen.$1, seen.$2);
   }
 
   /// Draws what stands nearer than [away] over [canvas] again.

@@ -17,7 +17,7 @@ Vector3 engineWay(double x, double y, double z) => Vector3(x, z, y);
 
 /// The direction with [turn] and [tilt] in degrees, in the engine's axes: out
 /// of the page without a tilt, along the page towards its lower edge with a
-/// tilt of 90, and from there clockwise around with a turn, seen from above.
+/// tilt of 90, and with a turn of 90 towards its right.
 Vector3 engineWayAt(double turn, double tilt) => Matrix3.rotationY(
   turn * degrees2Radians,
 ).transformed(Vector3(0, cosOf(tilt), sinOf(tilt)));

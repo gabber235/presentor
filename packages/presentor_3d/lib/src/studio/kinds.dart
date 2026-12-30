@@ -1,0 +1,282 @@
+import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_3d/src/light.dart";
+import "package:presentor_3d/src/shot.dart";
+import "package:presentor_3d/src/spot.dart";
+
+Map<String, double> _numbersIn(Object saved, Iterable<String> names) {
+  if (saved is Map) {
+    final numbers = {
+      for (final name in names)
+        if (saved[name] case final num number) name: number.toDouble(),
+    };
+    if (numbers.length == names.length) return numbers;
+  }
+  throw FormatException("It has no ${names.join(", ")}");
+}
+
+String _short(double value) =>
+    value.toStringAsFixed(1).replaceFirst(RegExp(r"\.0$"), "");
+
+extension<T extends Object> on KnobEdit<T> {
+  /// A line for one number of the value.
+  Widget line(
+    String label,
+    double Function(T value) read,
+    T Function(T value, double number) write,
+    KnobKind<double> kind,
+  ) => KnobControl(part(read, write, label: label, kind: kind), beside: true);
+}
+
+const _degrees = NumberKind(min: -180, max: 180, step: 1, unit: "°");
+const _allAround = NumberKind(step: 1, unit: "°");
+const _tilt = NumberKind(min: 0, max: 90, step: 1, unit: "°");
+const _share = NumberKind(min: 0, max: 1, step: .01);
+
+/// Degrees around the page, with a slider unless [now] is past its ends.
+KnobKind<double> _around(double now) =>
+    now.abs() <= 180 ? _degrees : _allAround;
+
+/// Where a solid stands, as a knob holds it.
+class SpotKind extends KnobKind<Spot> {
+  /// Creates the kind.
+  const SpotKind();
+
+  static const _names = [
+    "x",
+    "y",
+    "z",
+    "turn",
+    "tilt",
+    "roll",
+    "scale",
+    "depth",
+  ];
+
+  @override
+  Spot load(Object saved) {
+    final numbers = _numbersIn(saved, _names);
+    return Spot(
+      numbers["x"]!,
+      numbers["y"]!,
+      z: numbers["z"]!,
+      turn: numbers["turn"]!,
+      tilt: numbers["tilt"]!,
+      roll: numbers["roll"]!,
+      scale: numbers["scale"]!,
+      depth: numbers["depth"]!,
+    );
+  }
+
+  @override
+  Object save(Spot value) => {
+    "x": value.x,
+    "y": value.y,
+    "z": value.z,
+    "turn": value.turn,
+    "tilt": value.tilt,
+    "roll": value.roll,
+    "scale": value.scale,
+    "depth": value.depth,
+  };
+
+  @override
+  String show(Spot value) =>
+      "${_short(value.x)}, ${_short(value.y)}, ${_short(value.z)} high, "
+      "turned ${_short(value.turn)}°";
+
+  @override
+  Widget control(BuildContext context, KnobEdit<Spot> edit) {
+    KnobNumber number(
+      String lead,
+      double Function(Spot spot) read,
+      Spot Function(Spot spot, double to) write, {
+      String? label,
+      double step = 1,
+      double? min,
+    }) => KnobNumber(
+      edit.part(read, write, label: label ?? lead),
+      lead: lead,
+      min: min,
+      step: step,
+    );
+    Widget pair(Widget a, Widget b) => Row(
+      spacing: 6,
+      children: [
+        Expanded(child: a),
+        Expanded(child: b),
+      ],
+    );
+    return Column(
+      spacing: 6,
+      children: [
+        pair(
+          number("X", (it) => it.x, (it, x) => it.copyWith(x: x)),
+          number("Y", (it) => it.y, (it, y) => it.copyWith(y: y)),
+        ),
+        pair(
+          number(
+            "Z",
+            (it) => it.z,
+            (it, z) => it.copyWith(z: z),
+            label: "Height",
+          ),
+          number(
+            "×",
+            (it) => it.scale,
+            (it, scale) => it.copyWith(scale: scale),
+            label: "Size",
+            step: .01,
+            min: .01,
+          ),
+        ),
+        edit.line(
+          "Turn",
+          (it) => it.turn,
+          (it, turn) => it.copyWith(turn: turn),
+          _around(edit.value.turn),
+        ),
+        edit.line(
+          "Tilt",
+          (it) => it.tilt,
+          (it, tilt) => it.copyWith(tilt: tilt),
+          _around(edit.value.tilt),
+        ),
+        edit.line(
+          "Roll",
+          (it) => it.roll,
+          (it, roll) => it.copyWith(roll: roll),
+          _around(edit.value.roll),
+        ),
+        edit.line(
+          "Depth",
+          (it) => it.depth,
+          (it, depth) => it.copyWith(depth: depth),
+          edit.value.depth <= 1 ? _share : const NumberKind(min: 0),
+        ),
+      ],
+    );
+  }
+}
+
+/// The light in a space, as a knob holds it.
+class LightKind extends KnobKind<Light> {
+  /// Creates the kind.
+  const LightKind();
+
+  static const _color = ColorKind();
+
+  @override
+  Light load(Object saved) {
+    final numbers = _numbersIn(saved, const ["turn", "tilt", "sun", "flat"]);
+    return Light(
+      turn: numbers["turn"]!,
+      tilt: numbers["tilt"]!,
+      sun: numbers["sun"]!.clamp(0, 1),
+      flat: numbers["flat"]!.clamp(0, 1),
+      sunColor: _color.load((saved as Map)["color"] as Object? ?? ""),
+    );
+  }
+
+  @override
+  Object save(Light value) => {
+    "turn": value.turn,
+    "tilt": value.tilt,
+    "sun": value.sun,
+    "flat": value.flat,
+    "color": _color.save(value.sunColor),
+  };
+
+  @override
+  String show(Light value) => value.isFlat
+      ? "The light of a drawing"
+      : "Sun at ${_short(value.turn)}°, ${_short(value.tilt)}° down";
+
+  @override
+  Widget control(BuildContext context, KnobEdit<Light> edit) => Column(
+    spacing: 6,
+    children: [
+      edit.line(
+        "Turn",
+        (it) => it.turn,
+        (it, turn) => it.copyWith(turn: turn),
+        _around(edit.value.turn),
+      ),
+      edit.line(
+        "Tilt",
+        (it) => it.tilt,
+        (it, tilt) => it.copyWith(tilt: tilt),
+        _tilt,
+      ),
+      edit.line(
+        "Sun",
+        (it) => it.sun,
+        (it, sun) => it.copyWith(sun: sun),
+        _share,
+      ),
+      edit.line(
+        "Drawing",
+        (it) => it.flat,
+        (it, flat) => it.copyWith(flat: flat),
+        _share,
+      ),
+      KnobControl(
+        edit.part(
+          (it) => it.sunColor,
+          (it, color) => it.copyWith(sunColor: color),
+          label: "Colour",
+          kind: _color,
+        ),
+        beside: true,
+      ),
+    ],
+  );
+}
+
+/// What the camera shows, as a knob holds it: the numbers of the shot in the
+/// code. What the shot is of stays with the code.
+class ShotKind extends KnobKind<Shot> {
+  /// Creates the kind of shots like [code].
+  const ShotKind(this.code);
+
+  /// The shot in the code.
+  final Shot code;
+
+  @override
+  Shot load(Object saved) => code.having(_numbersIn(saved, code.numbers.keys));
+
+  @override
+  Object save(Shot value) => value.numbers;
+
+  @override
+  String show(Shot value) => [
+    for (final MapEntry(key: name, value: number) in value.numbers.entries)
+      "$name ${_short(number)}",
+  ].join(", ");
+
+  static KnobKind<double> _kindOf(String name, double now) => switch (name) {
+    "turn" => _around(now),
+    "tilt" => _tilt,
+    "fill" => const NumberKind(min: .05, max: 2, step: .01),
+    "lens" => const NumberKind(min: 5, max: 90, step: 1, unit: "°"),
+    "width" || "height" => const NumberKind(min: 1, step: 1),
+    _ => const NumberKind(step: 1),
+  };
+
+  static String _labelOf(String name) =>
+      name[0].toUpperCase() + name.substring(1);
+
+  @override
+  Widget control(BuildContext context, KnobEdit<Shot> edit) => Column(
+    spacing: 6,
+    children: [
+      for (final MapEntry(key: name, value: now) in edit.value.numbers.entries)
+        edit.line(
+          _labelOf(name),
+          (it) => it.numbers[name]!,
+          (it, to) => it.having({...it.numbers, name: to}),
+          _kindOf(name, now),
+        ),
+    ],
+  );
+}

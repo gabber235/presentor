@@ -55,6 +55,31 @@ final _desk = Solid(
   page: (context) => const _WoodDrawing(),
 );
 
+/// Where the switch hangs over the diagram, and the light it hangs in.
+final _lifted = _unit.spotKnob(
+  "lifted",
+  const Spot(960, 360, z: 210, turn: -20, tilt: -50),
+);
+final _sun = _room.lightKnob("sun", const Light(turn: -145, tilt: 40));
+
+/// Where the switch stands on the sheet, and from where it is seen.
+final _standing = _unit.spotKnob(
+  "standing",
+  const Spot(960, 350, z: 30, turn: -8),
+);
+final _low = _room.shotKnob(
+  "lowCamera",
+  Shot.of(_unit, turn: 24, tilt: 58, fill: .62),
+);
+final _past = _room.shotKnob(
+  "cameraAtThePorts",
+  Shot.of(_unit, turn: -38, tilt: 66, fill: .95),
+);
+final _over = _room.shotKnob(
+  "cameraOverTheDesk",
+  const Shot.at(1000, 600, height: 1400, turn: -14, tilt: 38),
+);
+
 /// The diagram gets its switch, and the switch gets its depth.
 class _Diagram extends Slide {
   const _Diagram();
@@ -64,6 +89,9 @@ class _Diagram extends Slide {
 
   @override
   bool get hasFooter => false;
+
+  @override
+  List<StudioControl> get controls => [_lifted, _sun];
 
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
@@ -80,8 +108,8 @@ class _Diagram extends Slide {
     yield ref.stage("rises", (ref) sync* {
       ref.set(_traffic.speed, 1.0);
       yield [
-        _room.shine(const Light(turn: -145, tilt: 40), 2600.ms),
-        _unit.to(const Spot(960, 360, z: 210, turn: -20, tilt: -50), 3200.ms),
+        _room.shine(ref.read(_sun), 2600.ms),
+        _unit.to(ref.read(_lifted), 3200.ms),
         [wait(900.ms), _portsName.enter()].sequence(),
         [wait(1800.ms), _chart.enter()].sequence(),
         [wait(2000.ms), _switchName.leave()].sequence(),
@@ -102,26 +130,26 @@ class _Room extends Slide {
   bool get hasFooter => false;
 
   @override
+  List<StudioControl> get controls => [_standing, _low, _past, _over, _sun];
+
+  @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("low", (ref) sync* {
       yield [
         _desk.fadeIn(duration: 0.ms),
         _curl(7, 3.seconds),
-        _unit.to(const Spot(960, 350, z: 30, turn: -8), 3400.ms),
-        _room.look(Shot.of(_unit, turn: 24, tilt: 58, fill: .62), 4.seconds),
+        _unit.to(ref.read(_standing), 3400.ms),
+        _room.look(ref.read(_low), 4.seconds),
       ].all();
     });
     yield ref.stage("past", (ref) sync* {
       yield [
-        _room.look(Shot.of(_unit, turn: -38, tilt: 66, fill: .95), 4.seconds),
+        _room.look(ref.read(_past), 4.seconds),
         _portsName.to(_portsSpot(80), 3.seconds),
       ].all();
     });
     yield ref.stage("over", (ref) sync* {
-      yield _room.look(
-        const Shot.at(1000, 600, height: 1400, turn: -14, tilt: 38),
-        3600.ms,
-      );
+      yield _room.look(ref.read(_over), 3600.ms);
     });
     yield ref.stage("flat", (ref) sync* {
       yield [
