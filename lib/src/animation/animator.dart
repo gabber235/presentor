@@ -676,8 +676,9 @@ class Animator {
     if (_main == null) {
       player.advance(_elapsed);
       root.presentor.host.follow(player);
-      player.listen(_noteSound);
-      player.land(_arriving);
+      player
+        ..listen(_noteSound)
+        ..land(_arriving);
       _arriving = const [];
       _main = player.play(steps(() => generator(root)), key: _root);
     } else {

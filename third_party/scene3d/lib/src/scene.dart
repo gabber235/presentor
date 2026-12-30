@@ -4996,18 +4996,14 @@ base class Scene implements SceneGraph {
     final enableMsaa = effectiveAa == AntiAliasingMode.msaa;
     final finish = enableMsaa ? LightTuning.edgeFinish : EdgeFinish.none;
     final enableFxaa =
-        (effectiveAa == AntiAliasingMode.fxaa ||
-            finish == EdgeFinish.fxaa) &&
+        (effectiveAa == AntiAliasingMode.fxaa || finish == EdgeFinish.fxaa) &&
         !debugActive;
     final wantsSmaa =
         effectiveAa == AntiAliasingMode.smaa || finish == EdgeFinish.smaa;
     if (wantsSmaa) {
       _repaintWhenLoaded(SmaaPass.request());
     }
-    final enableSmaa =
-        wantsSmaa &&
-        SmaaPass.isInitialized &&
-        !debugActive;
+    final enableSmaa = wantsSmaa && SmaaPass.isInitialized && !debugActive;
 
     final light = lightComponent?.light;
     final lightDirection = lightComponent?.worldDirection;

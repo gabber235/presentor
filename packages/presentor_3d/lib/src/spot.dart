@@ -23,6 +23,21 @@ class Spot {
     this.depth = 1,
   });
 
+  /// The spot [t] of the way from [a] to [b], each value on its own.
+  factory Spot.lerp(Spot a, Spot b, double t) {
+    double mix(double a, double b) => a + (b - a) * t;
+    return Spot(
+      mix(a.x, b.x),
+      mix(a.y, b.y),
+      z: mix(a.z, b.z),
+      turn: mix(a.turn, b.turn),
+      tilt: mix(a.tilt, b.tilt),
+      roll: mix(a.roll, b.roll),
+      scale: mix(a.scale, b.scale),
+      depth: mix(a.depth, b.depth),
+    );
+  }
+
   /// Pixels of the slide from the left.
   final double x;
 
@@ -69,21 +84,6 @@ class Spot {
     scale: scale ?? this.scale,
     depth: depth ?? this.depth,
   );
-
-  /// The spot [t] of the way from [a] to [b], each value on its own.
-  static Spot lerp(Spot a, Spot b, double t) {
-    double mix(double a, double b) => a + (b - a) * t;
-    return Spot(
-      mix(a.x, b.x),
-      mix(a.y, b.y),
-      z: mix(a.z, b.z),
-      turn: mix(a.turn, b.turn),
-      tilt: mix(a.tilt, b.tilt),
-      roll: mix(a.roll, b.roll),
-      scale: mix(a.scale, b.scale),
-      depth: mix(a.depth, b.depth),
-    );
-  }
 
   /// The tween of a move from [begin] to [end].
   static Tween<Spot> tween(Spot begin, Spot end) =>

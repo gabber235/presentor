@@ -90,8 +90,8 @@ void main() {
     for (final speed in [null, .8, 1.25]) {
       final how = speed == null ? "" : " in a stage at $speed times its speed";
       test("a press after $wait s$how flows on into the next move", () {
-        final show = _Show([tour], speeds: {"tour/first": ?speed});
-        show.play((wait * 1000).round().ms);
+        final show = _Show([tour], speeds: {"tour/first": ?speed})
+          ..play((wait * 1000).round().ms);
         final reached =
             const FlowCurve().transform(
               wait / 2 * (speed ?? 1) > 1 ? 1 : wait / 2 * (speed ?? 1),
@@ -137,16 +137,16 @@ void main() {
   });
 
   test("a next stage that starts its move later lets the first one land", () {
-    final show = _Show([
-      _Chapter("late", {
-        "first": () => [_camera.flow(100, 2.seconds)],
-        "second": () => [wait(300.ms), _camera.flow(300, 2.seconds)],
-      }),
-    ]);
-    show
-      ..play(900.ms)
-      ..press()
-      ..play(4.seconds);
+    final show =
+        _Show([
+            _Chapter("late", {
+              "first": () => [_camera.flow(100, 2.seconds)],
+              "second": () => [wait(300.ms), _camera.flow(300, 2.seconds)],
+            }),
+          ])
+          ..play(900.ms)
+          ..press()
+          ..play(4.seconds);
     expect(show.roughest, lessThan(smooth), reason: "Nothing should jump");
     expect(show.camera, closeTo(300, 1e-9), reason: "It should arrive");
   });
@@ -162,8 +162,7 @@ void main() {
         ],
         "second": () => [_camera.flow(300, 2.seconds)],
       }),
-    ]);
-    show.play(1.seconds);
+    ])..play(1.seconds);
     final before = show.presentor.signals.read(_label);
     show.press();
     final after = show.presentor.signals.read(_label);
@@ -178,32 +177,32 @@ void main() {
   });
 
   test("a move flows on into the next slide", () {
-    final show = _Show([
-      _Chapter("a", {
-        "only": () => [_camera.flow(100, 2.seconds)],
-      }),
-      _Chapter("b", {
-        "only": () => [_camera.flow(300, 2.seconds)],
-      }),
-    ]);
-    show
-      ..play(1.seconds)
-      ..press()
-      ..play(4.seconds);
+    final show =
+        _Show([
+            _Chapter("a", {
+              "only": () => [_camera.flow(100, 2.seconds)],
+            }),
+            _Chapter("b", {
+              "only": () => [_camera.flow(300, 2.seconds)],
+            }),
+          ])
+          ..play(1.seconds)
+          ..press()
+          ..play(4.seconds);
     expect(show.roughest, lessThan(smooth), reason: "Nothing should jump");
     expect(show.camera, closeTo(300, 1e-9), reason: "It should arrive");
   });
 
   test("a stage without a flowing move still ends on the first press", () {
-    final show = _Show([
-      _Chapter("plain", {
-        "first": () => [_camera(100, 2.seconds)],
-        "second": () => [_camera(300, 2.seconds)],
-      }),
-    ]);
-    show
-      ..play(1.seconds)
-      ..press();
+    final show =
+        _Show([
+            _Chapter("plain", {
+              "first": () => [_camera(100, 2.seconds)],
+              "second": () => [_camera(300, 2.seconds)],
+            }),
+          ])
+          ..play(1.seconds)
+          ..press();
     expect(show.camera, 100, reason: "The press should finish the stage");
     expect(
       show.presentor.animationRef.animator.stage,

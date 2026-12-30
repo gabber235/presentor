@@ -390,7 +390,6 @@ List<Piece> _pushedOut(Path path, double depth, double edge, Surface surface) {
   for (final ring in rings) {
     final normals = ring.sideNormals;
     final low = <(int, int)>[];
-    // From the page up the side and over the rounded edge.
     final steps = [
       (0.0, 0.0, 0.0),
       for (var step = 0; step <= (edge > 0 ? _edgeSteps : 0); step++)

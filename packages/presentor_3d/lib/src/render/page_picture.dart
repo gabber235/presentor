@@ -124,7 +124,6 @@ class PagePicture {
   /// are drawn the next time.
   void _take(gpu.Texture raw) {
     _raw = raw;
-    // Tells the garbage collector how much there is to win.
     statesExternalBytes(raw, gpuTextureBytes(raw));
     final kept = _kept;
     if (kept?.width == raw.width && kept?.height == raw.height) return;

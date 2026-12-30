@@ -75,6 +75,17 @@ void _show(GlobalKey picture) => runApp(
   ),
 );
 
+/// Something plain that keeps moving, as a list of talks may do.
+class _Moving extends StatelessWidget {
+  const _Moving();
+
+  @override
+  Widget build(BuildContext context) => const Directionality(
+    textDirection: TextDirection.ltr,
+    child: Center(child: CircularProgressIndicator()),
+  );
+}
+
 class _Words extends Slide {
   const _Words();
 
@@ -210,6 +221,7 @@ class _Play {
 
   /// Opens the talk and leaves it again a number of times.
   Future<Map<String, Object?>> rounds() async {
+    final views = <WeakReference<Object>>[];
     final seen = <Map<String, Object?>>[];
     Future<void> note(String when) async {
       await Future<void>.delayed(const Duration(seconds: 3));
@@ -217,9 +229,13 @@ class _Play {
         "when": when,
         "memory MB": (ProcessInfo.currentRss / 1e6).round(),
         "card MB": (_card["drm-total-vram MB"] as double? ?? 0).round(),
+        "views alive": views.where((it) => it.target != null).length,
       });
     }
 
+    runApp(const _Moving());
+    await note("before");
+    _show(_picture);
     for (var round = 1; round <= int.parse(_env("ROUNDS", "1")); round++) {
       if (round > 1) _show(_picture);
       await _binding.endOfFrame;
@@ -230,11 +246,31 @@ class _Play {
         _presentor.nextStage();
         await Future<void>.delayed(const Duration(seconds: 4));
       }
+      views.add(WeakReference(_space!));
       await note("open $round");
-      runApp(const SizedBox());
+      runApp(const _Moving());
       await note("left $round");
     }
+    for (var wait = 1; wait <= 3; wait++) {
+      await Future<void>.delayed(const Duration(seconds: 27));
+      await note("${wait * 30} s later");
+    }
+    for (var time = 1; time <= 3; time++) {
+      _fillMemory();
+      await note("Dart cleaned up by force, $time");
+    }
     return {"renderer": Platform.environment["RENDERER"], "rounds": seen};
+  }
+
+  /// Makes so much garbage that Dart has to clean up, to tell what is still
+  /// held from what only waits.
+  void _fillMemory() {
+    final kept = <List<int>>[];
+    for (var turn = 0; turn < 400; turn++) {
+      kept.add(List.filled(1 << 17, turn));
+      if (kept.length > 40) kept.removeAt(0);
+    }
+    stdout.writeln("kept ${kept.length}");
   }
 
   /// Plays at real speed and reports every frame.

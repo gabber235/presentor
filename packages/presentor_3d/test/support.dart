@@ -23,8 +23,8 @@ class Stage {
   final WidgetTester tester;
   final signals = Signals();
   final _key = GlobalKey();
-  ui.Image? _image;
-  ByteData? _dots;
+  late ui.Image _image;
+  late ByteData _dots;
 
   Future<void> show() => showAll(tester, [this]);
 
@@ -90,14 +90,14 @@ class Stage {
     final boundary =
         _key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     _image = await boundary.toImage();
-    _dots = await _image!.toByteData(
+    _dots = (await _image.toByteData(
       format: ui.ImageByteFormat.rawStraightRgba,
-    );
+    ))!;
   }
 
   Color at(double x, double y) {
     final i = (y.round() * size.width.toInt() + x.round()) * 4;
-    final dots = _dots!;
+    final dots = _dots;
     return Color.fromARGB(
       dots.getUint8(i + 3),
       dots.getUint8(i),
@@ -108,7 +108,7 @@ class Stage {
 
   Future<void> keep(String name) async {
     final bytes = await tester.runAsync(
-      () => _image!.toByteData(format: ui.ImageByteFormat.png),
+      () => _image.toByteData(format: ui.ImageByteFormat.png),
     );
     File("/src/out/$name.png")
       ..parent.createSync(recursive: true)

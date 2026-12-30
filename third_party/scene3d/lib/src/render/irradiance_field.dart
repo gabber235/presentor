@@ -89,7 +89,6 @@ abstract final class LightTuning {
 /// A filter over the finished picture, on top of multisampling.
 enum EdgeFinish { none, fxaa, smaa }
 
-
 /// Where each quantity lives in the single irradiance-field atlas, and how a
 /// probe index maps to its tile.
 ///

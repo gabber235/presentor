@@ -699,8 +699,8 @@ class EngineLightingUniforms {
   // whenever it clears the pass's bindings (on pipeline changes), keeping the
   // skip exactly as safe as re-binding.
   static gpu.RenderPass? _memoPass;
-  static final Map<gpu.Shader, (Lighting, EnvironmentMap, bool)>
-  _texturesMemo = {};
+  static final Map<gpu.Shader, (Lighting, EnvironmentMap, bool)> _texturesMemo =
+      {};
   static final Map<gpu.Shader, Lighting> _fogMemo = {};
   static final Map<gpu.Shader, Lighting> _viewInfoMemo = {};
 

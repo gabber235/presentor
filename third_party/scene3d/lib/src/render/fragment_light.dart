@@ -323,7 +323,12 @@ class FragmentLightPass extends RenderGraphPass {
       (Matrix4.identity()..setRotation(environmentTransform)).storage,
     );
     info
-      ..setAll(32, [spacing.x, spacing.y, spacing.z, placement.maxProbeDistance])
+      ..setAll(32, [
+        spacing.x,
+        spacing.y,
+        spacing.z,
+        placement.maxProbeDistance,
+      ])
       ..setAll(36, [anchor.x, anchor.y, anchor.z, 0])
       ..setAll(40, [
         counts.x,
@@ -347,7 +352,10 @@ class FragmentLightPass extends RenderGraphPass {
         .35,
       ])
       ..setAll(56, light._stillInfo.storage)
-      ..setAll(60, light._moving == null ? [0, 1, 0, 0] : light._movingInfo.storage)
+      ..setAll(
+        60,
+        light._moving == null ? [0, 1, 0, 0] : light._movingInfo.storage,
+      )
       ..setAll(64, [
         rowStart.toDouble(),
         rowEnd.toDouble(),
@@ -438,29 +446,33 @@ class FragmentLightPass extends RenderGraphPass {
     final slice = light._frames % slices;
     final depthRows = slices == 1
         ? (rowStart, rowEnd)
-        : (layout.tileRows * slice ~/ slices, layout.tileRows * (slice + 1) ~/ slices);
+        : (
+            layout.tileRows * slice ~/ slices,
+            layout.tileRows * (slice + 1) ~/ slices,
+          );
     field.depthRows = depthRows;
-    void gather(gpu.Texture target, int tile, int interior, bool depth) => _draw(
-      commands,
-      transients,
-      target,
-      'LightGatherFragment',
-      {
-        'LightGatherInfo': Float32List(12)
-          ..setAll(0, [
-            tile.toDouble(),
-            interior.toDouble(),
-            layout.tilesPerRow.toDouble(),
-            depth ? 1 : 0,
-            layout.probeCount.toDouble(),
-            placement.maxProbeDistance,
-            (depth ? depthRows.$1 : rowStart).toDouble(),
-            (depth ? depthRows.$2 : rowEnd).toDouble(),
-            edge.toDouble(),
-          ]),
-      },
-      {'rays': rays, 'directions': directions},
-    );
+    void gather(gpu.Texture target, int tile, int interior, bool depth) =>
+        _draw(
+          commands,
+          transients,
+          target,
+          'LightGatherFragment',
+          {
+            'LightGatherInfo': Float32List(12)
+              ..setAll(0, [
+                tile.toDouble(),
+                interior.toDouble(),
+                layout.tilesPerRow.toDouble(),
+                depth ? 1 : 0,
+                layout.probeCount.toDouble(),
+                placement.maxProbeDistance,
+                (depth ? depthRows.$1 : rowStart).toDouble(),
+                (depth ? depthRows.$2 : rowEnd).toDouble(),
+                edge.toDouble(),
+              ]),
+          },
+          {'rays': rays, 'directions': directions},
+        );
 
     gather(
       field.irradianceAccumulator!,

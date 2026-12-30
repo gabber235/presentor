@@ -101,8 +101,9 @@ class LightTree {
       final boxes = Float64List(_bins * 6);
       final counts = Int32List(_bins);
       for (var b = 0; b < _bins; b++) {
-        boxes.fillRange(b * 6, b * 6 + 3, double.infinity);
-        boxes.fillRange(b * 6 + 3, b * 6 + 6, double.negativeInfinity);
+        boxes
+          ..fillRange(b * 6, b * 6 + 3, double.infinity)
+          ..fillRange(b * 6 + 3, b * 6 + 6, double.negativeInfinity);
       }
       for (var i = from; i < to; i++) {
         final t = _order[i];

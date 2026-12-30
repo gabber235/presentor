@@ -125,8 +125,9 @@ void main() {
     tester,
   ) async {
     final view = await show(tester);
-    view.point = null;
-    view.markNeedsPaint();
+    view
+      ..point = null
+      ..markNeedsPaint();
     await tester.pump();
 
     expect(

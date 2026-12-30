@@ -22,6 +22,21 @@ class Light {
     this.flat = 0,
   });
 
+  /// The light [t] of the way from [a] to [b]. A drawing has no sun of its
+  /// own, so from or to one the sun stays where the other light has it.
+  factory Light.lerp(Light a, Light b, double t) {
+    double mix(double a, double b) => a + (b - a) * t;
+    if (a.isFlat) return b.copyWith(flat: mix(a.flat, b.flat));
+    if (b.isFlat) return a.copyWith(flat: mix(a.flat, b.flat));
+    return Light(
+      turn: mix(a.turn, b.turn),
+      tilt: mix(a.tilt, b.tilt),
+      sun: mix(a.sun, b.sun),
+      sunColor: Color.lerp(a.sunColor, b.sunColor, t)!,
+      flat: mix(a.flat, b.flat),
+    );
+  }
+
   /// No light at all, only the colours themselves: every surface looks as it
   /// does in a flat drawing, and nothing throws a shadow.
   static const page = Light(flat: 1);
@@ -61,21 +76,6 @@ class Light {
     sunColor: sunColor ?? this.sunColor,
     flat: flat ?? this.flat,
   );
-
-  /// The light [t] of the way from [a] to [b]. A drawing has no sun of its
-  /// own, so from or to one the sun stays where the other light has it.
-  static Light lerp(Light a, Light b, double t) {
-    double mix(double a, double b) => a + (b - a) * t;
-    if (a.isFlat) return b.copyWith(flat: mix(a.flat, b.flat));
-    if (b.isFlat) return a.copyWith(flat: mix(a.flat, b.flat));
-    return Light(
-      turn: mix(a.turn, b.turn),
-      tilt: mix(a.tilt, b.tilt),
-      sun: mix(a.sun, b.sun),
-      sunColor: Color.lerp(a.sunColor, b.sunColor, t)!,
-      flat: mix(a.flat, b.flat),
-    );
-  }
 
   /// The tween of a change from [begin] to [end].
   static Tween<Light> tween(Light begin, Light end) =>
