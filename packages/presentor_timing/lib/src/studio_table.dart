@@ -424,7 +424,11 @@ enum ConflictField with StudioColumn {
   ours("ours"),
 
   /// Their value.
-  theirs("theirs");
+  theirs("theirs"),
+
+  /// The versions later merges added, as a JSON list, or nothing without
+  /// any.
+  more("more");
 
   const ConflictField(this.columnName, {this.isKey = false});
 
@@ -502,7 +506,8 @@ class StudioTable<F extends StudioColumn> {
     commands: NounCommands("note", removal: "done"),
   );
 
-  /// What a git merge left in conflict: merge state, never merged itself.
+  /// What a git merge left in conflict: the versions still open of each
+  /// value or row, which a later merge merges as versions, not as rows.
   static const conflicts = StudioTable<ConflictField>(
     "conflicts",
     ConflictField.values,
@@ -545,6 +550,10 @@ class StudioTable<F extends StudioColumn> {
   /// audio file by its hash: every branch that has the row has the same
   /// one, so a merge keeps ours where the two differ.
   final bool facts;
+
+  /// Its one column that is not of the key, so that a row and its value are
+  /// one thing to choose, such as a setting, or null for a table with more.
+  F? get only => columns.where((column) => !column.isKey).singleOrNull;
 
   /// The columns of its primary key, in their order.
   List<F> get keys => [

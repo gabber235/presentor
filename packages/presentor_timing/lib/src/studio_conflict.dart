@@ -19,10 +19,14 @@ enum ConflictShape {
   row,
 }
 
-/// What a git merge of a studio file could not merge: a value or a row
-/// both sides changed differently. The file holds [ours], or what was written
-/// over it since ([StudioConflictSettling.heldIn]), until a write that settles
-/// it ([RowEdit.settles]).
+/// What git merges of a studio file could not merge: a value or a row the
+/// sides changed differently, with every version of it that is still open
+/// ([versions]). The file holds [ours], or what was written over it since
+/// ([StudioConflictSettling.heldIn]).
+///
+/// A version leaves it only because someone chose about it
+/// ([RowEdit.settles]), here or on a branch that is merged ([Versions.meet]):
+/// a plain edit and a later merge leave every version there is.
 ///
 /// It names its [table], the primary key of its row ([key]) and its
 /// [column], and holds the values of each side as the file stores them:
@@ -31,16 +35,30 @@ enum ConflictShape {
 @immutable
 class StudioConflict {
   /// Creates the conflict on [column] of the row [key] of [table], with the
-  /// [base], [ours] and [theirs] values, each null where that side has no
-  /// row; without a [column] the conflict is on the whole row.
+  /// [base], [ours] and [theirs] values and [more] of them from later merges,
+  /// each null where that side has no row; without a [column] the conflict is
+  /// on the whole row.
   const StudioConflict({
     required this.table,
     required this.key,
     required this.base,
     required this.ours,
     required this.theirs,
+    this.more = const [],
     this.column,
   });
+
+  /// The conflict between [versions], two or more that differ, of which the
+  /// file holds the first.
+  StudioConflict.between(
+    List<Object?> versions, {
+    required this.table,
+    required this.key,
+    required this.base,
+    this.column,
+  }) : ours = versions[0],
+       theirs = versions[1],
+       more = versions.sublist(2);
 
   /// The conflict a row of the conflicts table stores ([toRow]).
   ///
@@ -62,6 +80,10 @@ class StudioConflict {
       base: side(row[ConflictField.base.columnName]),
       ours: side(row[ConflictField.ours.columnName]),
       theirs: side(row[ConflictField.theirs.columnName]),
+      more: switch (row[ConflictField.more.columnName]) {
+        null => const [],
+        final stored => _decoded<List<Object?>>("$stored"),
+      },
     );
   }
 
@@ -98,6 +120,15 @@ class StudioConflict {
   /// Their value, or null without a row.
   final Object? theirs;
 
+  /// The versions later merges added to these.
+  final List<Object?> more;
+
+  /// Every version still open, [ours] first.
+  List<Object?> get versions => [ours, theirs, ...more];
+
+  /// Every version but [ours].
+  List<Object?> get others => [theirs, ...more];
+
   /// What the conflict is on.
   ConflictShape get shape =>
       column == null ? ConflictShape.row : ConflictShape.cell;
@@ -117,11 +148,15 @@ class StudioConflict {
       ConflictField.base.columnName: stored(base),
       ConflictField.ours.columnName: stored(ours),
       ConflictField.theirs.columnName: stored(theirs),
+      ConflictField.more.columnName: more.isEmpty
+          ? null
+          : jsonEncode(_jsonable(more)),
     };
   }
 
   /// The conflict as JSON: its table, row key and column, and the value of
-  /// each side, a row as an object by column.
+  /// each side, a row as an object by column, with those of later merges as
+  /// `more`.
   Map<String, Object?> toJson() => {
     "table": table,
     "key": _jsonable(key),
@@ -129,6 +164,7 @@ class StudioConflict {
     "base": _jsonable(base),
     "ours": _jsonable(ours),
     "theirs": _jsonable(theirs),
+    if (more.isNotEmpty) "more": _jsonable(more),
   };
 
   static Object? _jsonable(Object? value) => switch (value) {
@@ -150,7 +186,8 @@ class StudioConflict {
       other.column == column &&
       _equality.equals(other.base, base) &&
       _equality.equals(other.ours, ours) &&
-      _equality.equals(other.theirs, theirs);
+      _equality.equals(other.theirs, theirs) &&
+      _equality.equals(other.more, more);
 
   @override
   int get hashCode => Object.hash(
@@ -160,12 +197,14 @@ class StudioConflict {
     _equality.hash(base),
     _equality.hash(ours),
     _equality.hash(theirs),
+    _equality.hash(more),
   );
 
   @override
   String toString() =>
       "StudioConflict($table $key ${column ?? "(row)"}: base "
-      "$base, ours $ours, theirs $theirs)";
+      "$base, ours $ours, theirs $theirs"
+      "${more.isEmpty ? "" : ", more $more"})";
 }
 
 /// How a [StudioConflict] reads to people, from the description of the
@@ -198,11 +237,23 @@ extension StudioConflictView on StudioConflict {
   }
 }
 
-/// Settling a [StudioConflict]: the one rule of what taking a version of it
+/// Settling a [StudioConflict]: the one rule of what choosing a version of it
 /// writes, for Studio and for `presentor studio`.
 extension StudioConflictSettling on StudioConflict {
   /// The key of its row in the conflicts table.
-  List<Object?> get _spot => StudioTable.conflicts.keyOf(toRow());
+  List<Object?> get spot => StudioTable.conflicts.keyOf(toRow());
+
+  /// Whether it is on the same value or row as [other].
+  bool isWith(StudioConflict other) =>
+      table == other.table && column == other.column && _same(key, other.key);
+
+  /// The sounds its versions name, which stay while one can be chosen.
+  Set<String> get sounds => {
+    for (final hash in StudioRows({
+      StudioTable.conflicts.name: [toRow()],
+    }).named(StudioTable.sounds))
+      if (hash is String) hash,
+  };
 
   /// What [rows], those of the file it is in, hold where it is: a value, or a
   /// row by column, or null without one.
@@ -213,63 +264,193 @@ extension StudioConflictSettling on StudioConflict {
     return column == null ? row : row?[column];
   }
 
-  /// The change that keeps what the file holds, whatever that is by now.
-  StudioChange get keeping =>
-      StudioChange([RowEdit(StudioTable.conflicts, _spot, null)]);
+  /// The change that keeps what [rows] hold and settles it, where the file
+  /// still holds that.
+  StudioChange keepingIn(StudioRows rows) {
+    final table = described;
+    final held = table == null ? null : rows.held(table, key);
+    if (table == null || held == null && rows.holds(table, key)) {
+      return StudioChange([
+        RowEdit(StudioTable.conflicts, spot, null, were: (row: toRow())),
+      ]);
+    }
+    if (held == null || column == null) {
+      return StudioChange([
+        RowEdit(table, key, held, were: (row: held), settles: [this]),
+      ]);
+    }
+    final value = {column!: held[column]};
+    return StudioChange([
+      RowEdit.patch(table, key, value, were: (row: value), settles: [this]),
+    ]);
+  }
 
-  /// The change that has the file with [rows] hold [side], one of the values
-  /// of it, and settles it. A clip that goes leaves those that follow it
-  /// where they are ([StudioChange.removeClips]).
+  /// The change that has the file with [rows] hold [side], one of the versions
+  /// of it, and settles it, where the file still holds what [rows] do. A clip
+  /// that goes leaves those that follow it where they are
+  /// ([StudioChange.removeClips]), and settles what else is open on it
+  /// ([StudioRows.endedBy]).
   ///
   /// Throws a [FormatException] when the file cannot hold [side], such as a
-  /// clip whose sound it no longer has.
+  /// value of a clip that was removed since.
   StudioChange taking(Object? side, {required StudioRows rows}) {
-    final change = StudioChange(_edits(side, rows));
-    final applied = rows.apply(change);
-    if (applied.skipped.isEmpty) return change;
+    final change = StudioChange(_edits(side, rows), whole: true);
+    if (rows.apply(change).skipped.isEmpty) return change;
     throw const FormatException("It does not fit what the file holds");
   }
 
   List<RowEdit> _edits(Object? side, StudioRows rows) {
     final table = described;
     if (table == null) throw FormatException("There is no table ${this.table}");
+    final held = rows.held(table, key);
     if (column case final column?) {
-      if (rows.holds(table, key)) {
+      if (held != null) {
         return [
-          RowEdit.patch(table, key, {column: side}).settling,
+          RowEdit.patch(
+            table,
+            key,
+            {column: side},
+            were: (row: {column: held[column]}),
+            settles: [this],
+          ),
         ];
       }
-      final row = {
-        for (final (index, field) in table.keys.indexed)
-          field.columnName: key[index],
-        column: side,
-      };
-      if (rows.unreadable(table, row) != null) {
-        throw const FormatException("What it belongs to was removed since");
-      }
-      return [RowEdit(table, key, row).settling];
+      return [_whole(rowWith(side), rows)];
     }
-    if (side is Map<String, Object?>) {
-      if (rows.unreadable(table, side) case final why?) {
-        throw FormatException(why);
-      }
-      return [RowEdit(table, key, side).settling];
-    }
-    if (table.name != StudioTable.clips.name) {
-      return [RowEdit(table, key, null).settling];
-    }
-    return StudioChange.removeClips(rows.layer.clips, {
-      "${key.first}",
-    }).edits.settlingRemovals;
+    if (side is Map<String, Object?>) return [_whole(side, rows)];
+    final removal = table.name == StudioTable.clips.name
+        ? StudioChange.removeClips(rows.layer.clips, {"${key.first}"})
+        : StudioChange([RowEdit(table, key, null)]);
+    return [
+      for (final edit in removal.edits)
+        if (edit.row != null)
+          edit
+        else
+          RowEdit(
+            table,
+            key,
+            null,
+            were: (row: held),
+            settles: rows.endedBy(edit),
+          ),
+    ];
   }
+
+  RowEdit _whole(Map<String, Object?> row, StudioRows rows) {
+    final table = described!;
+    if (rows.unreadable(table, row) case final why?) {
+      throw FormatException(
+        column == null ? why : "What it belongs to was removed since",
+      );
+    }
+    return RowEdit(
+      table,
+      key,
+      row,
+      were: (row: rows.held(table, key)),
+      settles: [this],
+    );
+  }
+
+  /// The row of its key with only [value] in its [column].
+  Map<String, Object?> rowWith(Object? value) => {
+    for (final (index, field) in described!.keys.indexed)
+      field.columnName: key[index],
+    ?column: value,
+  };
 }
 
-/// Settling the conflicts of what is removed.
-extension SettlingRemovals on List<RowEdit> {
-  /// These edits, of which those that remove a row settle the conflicts on
-  /// it, and the others leave theirs open.
-  List<RowEdit> get settlingRemovals => [
-    for (final edit in this)
-      if (edit.row == null) edit.settling else edit,
+/// What one side of a merge holds of a value or of a row: the [value] in use,
+/// and every version that is [open], none where it is settled.
+@immutable
+class Versions {
+  /// The [value] in use, with the versions that are [open].
+  const Versions(this.value, [this.open = const []]);
+
+  /// What [ours] and [theirs], both from [base], hold together: the one rule
+  /// of a merge of a value and of what is open on it.
+  ///
+  /// What only one side changed is taken from it. Otherwise it is what each
+  /// side set or chose, with every version open on a side, but for one that
+  /// was open in [base] and that the other side chose against. More than one
+  /// is left open, with ours in use where that is one of them. A version
+  /// [unknown] says is none, such as a mark in place of a value, is left out.
+  factory Versions.meet(
+    Versions base,
+    Versions ours,
+    Versions theirs, {
+    bool Function(Object? version) unknown = _isNever,
+  }) {
+    if (ours.sameAs(theirs) || theirs.sameAs(base)) return ours;
+    if (ours.sameAs(base)) return theirs;
+    final versions = [
+      for (final (side, other) in [(ours, theirs), (theirs, ours)]) ...[
+        if (side._isSetSince(base, unknown)) side.value,
+        ...side._openAgainst(other, base),
+      ],
+    ].distinct.where((version) => !unknown(version)).toList();
+    if (versions.isEmpty) return ours;
+    final value = versions.holds(ours.value) || !versions.holds(theirs.value)
+        ? ours.value
+        : theirs.value;
+    if (versions.length == 1) return Versions(versions.single);
+    final open = [value, ...versions].distinct;
+    return ours.sameAs(Versions(value, open)) ? ours : Versions(value, open);
+  }
+
+  /// The value in use.
+  final Object? value;
+
+  /// The versions to choose from, none where nothing is left to choose.
+  final List<Object?> open;
+
+  /// Whether it holds [version], in use or to choose.
+  bool has(Object? version) => _same(value, version) || open.holds(version);
+
+  /// Whether it holds the same as [other], in any order.
+  bool sameAs(Versions other) =>
+      _same(value, other.value) &&
+      open.length == other.open.length &&
+      open.every(other.open.holds);
+
+  /// The versions open on [ours] or [theirs], both from [base], that neither
+  /// chose against.
+  static List<Object?> openOn(Versions base, Versions ours, Versions theirs) =>
+      [
+        ...ours._openAgainst(theirs, base),
+        ...theirs._openAgainst(ours, base),
+      ].distinct;
+
+  static bool _isNever(Object? version) => false;
+
+  bool _isSetSince(Versions base, bool Function(Object? version) unknown) {
+    if (open.isEmpty && base.open.isNotEmpty) return true;
+    if (unknown(base.value)) return open.isEmpty || !base.open.holds(value);
+    return !_same(value, base.value);
+  }
+
+  List<Object?> _openAgainst(Versions other, Versions base) => [
+    for (final version in open)
+      if (other.has(version) || !base.open.holds(version)) version,
   ];
+
+  @override
+  String toString() => "Versions($value, open $open)";
+}
+
+bool _same(Object? a, Object? b) => StudioConflict._equality.equals(a, b);
+
+/// The versions of a value or a row in a list.
+extension DistinctVersions on List<Object?> {
+  /// Whether [version] is one of these.
+  bool holds(Object? version) => any((one) => _same(one, version));
+
+  /// These, each once.
+  List<Object?> get distinct {
+    final found = <Object?>[];
+    for (final version in this) {
+      if (!found.holds(version)) found.add(version);
+    }
+    return found;
+  }
 }

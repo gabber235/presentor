@@ -5,6 +5,7 @@ extension StudioTimingEdits on StudioController {
   /// Has the stage of [key] last [hold], playing its motion faster where
   /// that is shorter than it takes ([endEdit]).
   void setHold(String key, Duration hold) {
+    look(null);
     final stage = timeline.stages.where((s) => s.key == key).firstOrNull;
     if (stage == null) return _cell(StudioSetting.hold.on(key), _hold(hold));
     previewAll(endEdit(stage, hold));

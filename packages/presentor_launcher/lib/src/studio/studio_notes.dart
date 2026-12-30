@@ -204,6 +204,7 @@ extension StudioNoting on StudioController {
     final written = <String>[];
     var left = works;
     while (left.isNotEmpty) {
+      look(null);
       var id = int.parse(_shown.nextNoteId);
       final edits = <RowEdit, _NoteWork>{};
       for (final work in left) {
@@ -390,6 +391,7 @@ extension StudioNoting on StudioController {
     final note = _noteOf(id)?.note;
     if (note == null) return;
     final next = _nextToCheck(id);
+    look(null);
     unawaited(
       _edit(
         StudioChange([
@@ -468,6 +470,7 @@ extension StudioNoting on StudioController {
   /// Puts [sound], one of those offered for the note [id], in place, or what
   /// was there before where it is null, and plays it with the slide.
   Future<void> chooseForNote(String id, StudioSound? sound) async {
+    look(null);
     final placed = _noteOf(id);
     if (placed == null) return;
     if (chosenFor(placed) == sound) return playNote(id);

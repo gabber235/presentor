@@ -368,10 +368,10 @@ void main() {
     }
     store
       ..refresh()
-      ..apply(
-        StudioChange([
+      ..update(
+        (held) => StudioChange([
           RowEdit.clipFields(_tick.copyWith(gain: -6), {ClipField.gain}),
-        ]).settling,
+        ]).settlingIn(held.rows),
       );
 
     expect(
@@ -379,7 +379,10 @@ void main() {
       [ClipField.offset.columnName],
       reason: "only the conflict on the gain written should be resolved",
     );
-    store.apply(StudioChange([RowEdit.clip("tick", null)]).settling);
+    store.update(
+      (held) =>
+          StudioChange([RowEdit.clip("tick", null)]).settlingIn(held.rows),
+    );
     expect(
       store.conflicts,
       isEmpty,
@@ -411,7 +414,7 @@ void main() {
     expect(store.conflicts, [
       conflict,
     ], reason: "a whole row conflict should read back with its rows");
-    expect(store.apply(conflict.keeping).settled, [
+    expect(store.apply(conflict.keepingIn(store.rows)).settled, [
       conflict,
     ], reason: "keeping what the file holds should settle the conflict");
   });

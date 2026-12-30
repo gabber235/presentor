@@ -547,11 +547,17 @@ void main() {
         reason: "git diff should show the conflicts and the settings",
       );
 
-      store.apply(StudioChange([RowEdit.cell(hold("S/1"), 1200.ms)]).settling);
+      store.update(
+        (held) => StudioChange([
+          RowEdit.cell(hold("S/1"), 1200.ms),
+        ]).settlingIn(held.rows),
+      );
       expect(store.conflicts.map((conflict) => conflict.key.first), [
         "S/2",
       ], reason: "setting a cell should resolve its conflict");
-      store.apply(StudioChange([RowEdit.unset("S/2")]).settling);
+      store.update(
+        (held) => StudioChange([RowEdit.unset("S/2")]).settlingIn(held.rows),
+      );
       expect(store.conflicts, isEmpty, reason: "unset should resolve it too");
     });
 

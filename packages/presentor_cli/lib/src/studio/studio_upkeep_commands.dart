@@ -4,6 +4,7 @@ import "dart:io";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/studio/named_sounds.dart";
+import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -97,11 +98,18 @@ extension StudioUpkeepCommands on StudioFolder {
     final named = [table, key, ?column].join(" ");
     final store = writable(talk);
     try {
-      if (store.apply(StudioChange([RowEdit(conflicts, spot, null)])).count ==
-          0) {
+      final applied = store.update((held) {
+        final row = held.rows.held(conflicts, spot);
+        if (row != null) {
+          return StudioConflict.ofRow(row).keepingIn(held.rows);
+        }
+        if (held.rows.holds(conflicts, spot)) {
+          return StudioChange([RowEdit(conflicts, spot, null)]);
+        }
         throw FormatException("No conflict on $named");
-      }
+      });
       stdout.writeln("Kept what the file holds of $named.");
+      applied.saySettled();
     } finally {
       store.close();
     }

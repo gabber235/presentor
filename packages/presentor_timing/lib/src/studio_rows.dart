@@ -160,7 +160,9 @@ class StudioRows {
   ];
 
   /// What a git merge could not merge and nobody settled yet, that reads.
-  late final List<StudioConflict> conflicts = [
+  late final List<StudioConflict> conflicts = _readConflicts();
+
+  List<StudioConflict> _readConflicts() => [
     for (final row in rowsOf(StudioTable.conflicts))
       if (readable(StudioTable.conflicts, row) case final row?)
         StudioConflict.ofRow(row),
@@ -179,26 +181,68 @@ class StudioRows {
     return row == null ? null : StudioSound.ofRow(row);
   }
 
-  /// Whether a row of another table, one that reads or not, names the row
-  /// of [key] in [table] ([StudioColumn.referencesIn]), such as a clip that
-  /// plays a sound of its talk or a note that keeps one
-  /// ([StudioNote.keeps]).
+  /// Whether a row of another table, one that reads or not, or a version of
+  /// one that is still open to choose names the row of [key] in [table]
+  /// ([named]).
   bool referenced(StudioTable table, List<Object?> key) =>
-      _namedIn(table).contains(key.first);
+      named(table).contains(key.first);
 
-  Set<Object?> _namedIn(StudioTable table) => {
+  /// The key of every row of [table] something names
+  /// ([StudioColumn.referencesIn]), such as the sounds of the clips, of the
+  /// notes that keep one ([StudioNote.keeps]) and of every version of either
+  /// that is still open to choose ([StudioConflict.versions]).
+  Set<Object?> named(StudioTable table) => {
     for (final other in {...StudioTable.all, ...StudioTable.library})
-      for (final column in other.columns)
-        for (final row in rowsOf(other))
-          if (column.referencesIn(row) == table.name) row[column.columnName],
-    if (table.name == StudioTable.sounds.name)
-      for (final note in notes) ...note.keeps,
+      for (final row in [...rowsOf(other), ..._openRowsOf(other)]) ...{
+        for (final column in other.columns)
+          if (column.referencesIn(row) == table.name) ?row[column.columnName],
+        if (table.name == StudioTable.sounds.name &&
+            other.name == StudioTable.notes.name)
+          ..._keptBy(row),
+      },
   };
+
+  /// The rows of [table] as each version still open would have them.
+  Iterable<Map<String, Object?>> _openRowsOf(StudioTable table) sync* {
+    for (final conflict in _readConflicts()) {
+      if (conflict.table != table.name) continue;
+      final column = conflict.column;
+      final held = under(table, conflict.key).firstOrNull;
+      for (final version in conflict.versions) {
+        if (column != null) yield {...?held, column: version};
+        if (version is Map<String, Object?>) yield version;
+      }
+    }
+  }
+
+  static Set<String> _keptBy(Map<String, Object?> note) {
+    try {
+      return StudioNote.ofRow(note).keeps;
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  /// The conflicts [edit] ends by what it writes: of a patch those on its
+  /// columns, of a whole row the one on the row, and of a removal every one on
+  /// what it removes. A row that is one value ([StudioTable.only]) is that
+  /// value.
+  List<StudioConflict> endedBy(RowEdit edit) => [
+    for (final conflict in conflicts)
+      if (conflict.described case final table?
+          when edit.writes(table, conflict.key))
+        if (edit.row == null ||
+            table.only != null ||
+            (edit.patch
+                ? edit.row!.containsKey(conflict.column)
+                : conflict.column == null))
+          conflict,
+  ];
 
   /// The sounds that read and that no row names ([referenced]), which stay
   /// until a change removes them ([RowEdit.sound]).
   List<StudioSound> get unplayed {
-    final named = _namedIn(StudioTable.sounds);
+    final named = this.named(StudioTable.sounds);
     return [
       for (final sound in sounds.values)
         if (!named.contains(sound.hash)) sound,
@@ -239,9 +283,10 @@ class StudioRows {
   /// removal of a row another row names, such as a sound a clip plays, is
   /// skipped. A row that names a row of another table, such as a clip its
   /// sound, brings that row from [StudioChange.brings] where none is held.
-  /// An edit that settles ([RowEdit.settles]) takes the conflicts on what it
-  /// writes away with it, and not where it is skipped; the undo opens them
-  /// again.
+  /// What an edit settles and opens ([RowEdit.settles], [RowEdit.opens]) goes
+  /// with it: an edit is skipped where one of those is not as it expects, and
+  /// the undo does both the other way around. Of a change that is
+  /// [StudioChange.whole], one skipped edit skips all of it.
   ///
   /// Throws a [FormatException] for a setting its key cannot hold
   /// ([StudioSetting.check]) or a value it cannot hold, and for a whole row
@@ -272,26 +317,35 @@ class StudioRows {
       return under.length;
     }
 
-    void settle(RowEdit edit, {Set<String>? columns}) {
-      if (!edit.settles) return;
-      for (final row in rows.rowsOf(StudioTable.conflicts)) {
-        final key = StudioTable.conflicts.keyOf(row);
-        if (rows.held(StudioTable.conflicts, key) == null) continue;
-        final conflict = StudioConflict.ofRow(row);
-        final on = conflict.described;
-        if (on == null || !edit.writes(on, conflict.key)) continue;
-        final column = conflict.column;
-        if (columns != null && column != null && !columns.contains(column)) {
-          continue;
-        }
-        remove(StudioTable.conflicts, key);
-        touched.add(StudioTable.conflicts, key);
+    StudioConflict? openAt(StudioConflict conflict) =>
+        switch (rows.held(StudioTable.conflicts, conflict.spot)) {
+          final row? => StudioConflict.ofRow(row),
+          null => null,
+        };
+
+    void settle(RowEdit edit) {
+      for (final conflict in edit.settles) {
+        remove(StudioTable.conflicts, conflict.spot);
       }
+      for (final conflict in edit.opens) {
+        put(StudioTable.conflicts, conflict.toRow());
+        for (final hash in conflict.sounds) {
+          final sound = change.brings[hash];
+          if (sound == null || rows.holds(StudioTable.sounds, [hash])) continue;
+          put(StudioTable.sounds, sound.toRow());
+        }
+      }
+      touched.settle(edit);
     }
 
     final brings = change.brings;
     for (final edit in change.edits) {
       final table = edit.table;
+      if (edit.settles.any((conflict) => openAt(conflict) != conflict) ||
+          edit.opens.any((conflict) => openAt(conflict) != null)) {
+        skipped.add(edit);
+        continue;
+      }
       if (!edit.isRow) {
         for (final held in rows.under(table, edit.key)) {
           touched.add(table, table.keyOf(held));
@@ -331,7 +385,9 @@ class StudioRows {
       }
       final columns = edit.patch ? edit.row!.keys.toSet() : null;
       if (next != null && RowEdit.same(next, held)) {
-        settle(edit, columns: columns);
+        if (edit.settles.isEmpty && edit.opens.isEmpty) continue;
+        touched.add(table, edit.key, columns: columns);
+        settle(edit);
         continue;
       }
       if (next == null) {
@@ -348,10 +404,19 @@ class StudioRows {
         count++;
       }
       touched.add(table, edit.key, columns: columns);
-      settle(edit, columns: columns);
+      settle(edit);
+    }
+    if (change.whole && skipped.isNotEmpty) {
+      return (
+        rows: this,
+        writes: const [],
+        undo: StudioChange.nothing,
+        skipped: change,
+        count: 0,
+      );
     }
     return (
-      rows: rows,
+      rows: StudioRows._(rows._tables),
       writes: writes,
       undo: touched.undoFrom(rows),
       skipped: StudioChange(skipped, brings: brings),
@@ -441,7 +506,8 @@ class StudioRows {
 }
 
 /// The rows a change wrote on [_before], in the order it last wrote them, to
-/// give them back in one step, however often it wrote each.
+/// give them back in one step, however often it wrote each, with the
+/// conflicts it settled and opened on each.
 class _Touched {
   _Touched(this._before);
 
@@ -473,6 +539,30 @@ class _Touched {
     );
   }
 
+  final _settled = <StudioConflict>[];
+  final _opened = <StudioConflict>[];
+
+  /// Remembers what [edit] settled and opened.
+  void settle(RowEdit edit) {
+    for (final conflict in edit.settles) {
+      if (!_opened.remove(conflict)) _settled.add(conflict);
+    }
+    for (final conflict in edit.opens) {
+      if (!_settled.remove(conflict)) _opened.add(conflict);
+    }
+  }
+
+  static List<StudioConflict> _on(
+    List<StudioConflict> conflicts,
+    StudioTable table,
+    List<Object?> key,
+  ) => [
+    for (final conflict in conflicts)
+      if (conflict.table == table.name &&
+          StudioRows._keys.equals(conflict.key, key))
+        conflict,
+  ];
+
   /// The change that gives every row written what it held before, where the
   /// file still holds what [after] does: the row written last first, so what
   /// names a row goes before it.
@@ -483,14 +573,30 @@ class _Touched {
         in _rows.entries.toList().reversed) {
       final before = _before.held(table, key);
       final now = after.held(table, key);
-      if (before == null && !after.holds(table, key)) continue;
-      if (before != null && RowEdit.same(before, now)) continue;
+      final opens = _on(_settled, table, key);
+      final settles = _on(_opened, table, key);
+      if (opens.isEmpty && settles.isEmpty) {
+        if (before == null && !after.holds(table, key)) continue;
+        if (before != null && RowEdit.same(before, now)) continue;
+      }
       if (before != null && table.name == StudioTable.clips.name) {
         final sound = _before.sound("${before[ClipField.sound.columnName]}");
         if (sound != null) brings[sound.hash] = sound;
       }
+      for (final hash in opens.expand((conflict) => conflict.sounds)) {
+        if (_before.sound(hash) case final sound?) brings[hash] = sound;
+      }
       if (columns == null || before == null || now == null) {
-        edits.add(RowEdit(table, key, before, were: (row: now)));
+        edits.add(
+          RowEdit(
+            table,
+            key,
+            before,
+            were: (row: now),
+            settles: settles,
+            opens: opens,
+          ),
+        );
         continue;
       }
       edits.add(
@@ -499,6 +605,8 @@ class _Touched {
           key,
           {for (final column in columns) column: before[column]},
           were: (row: {for (final column in columns) column: now[column]}),
+          settles: settles,
+          opens: opens,
         ),
       );
     }

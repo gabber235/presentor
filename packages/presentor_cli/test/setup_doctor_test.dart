@@ -314,10 +314,10 @@ void main() {
         reason: "the fix should point at the command that lists them",
       );
 
-      store.apply(
-        StudioChange([
+      store.update(
+        (held) => StudioChange([
           RowEdit.cell(StudioSetting.hold.on("Intro/title"), 3.ms),
-        ]).settling,
+        ]).settlingIn(held.rows),
       );
       expect(
         conflicts().level,

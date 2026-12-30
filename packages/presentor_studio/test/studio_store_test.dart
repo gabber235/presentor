@@ -376,7 +376,11 @@ void main() {
     expect(studio.conflicts.map((conflict) => conflict.key.first), [
       "Intro/title/rise",
     ], reason: "taking a version should settle its conflict");
-    studio.apply(StudioChange([RowEdit.unset("Intro/title/rise")]).settling);
+    studio.update(
+      (held) => StudioChange([
+        RowEdit.unset("Intro/title/rise"),
+      ]).settlingIn(held.rows),
+    );
     expect(
       studio.conflicts,
       isEmpty,

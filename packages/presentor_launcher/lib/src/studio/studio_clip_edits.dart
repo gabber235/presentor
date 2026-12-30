@@ -65,6 +65,7 @@ extension StudioClipEdits on StudioController {
 
   /// Mutes the selected clips, or lets them be heard again.
   void mutePlacements({required bool muted}) {
+    look(null);
     final edits = [
       for (final clip in {for (final p in placements) p.clip.id: p.clip}.values)
         if (clip.muted != muted)
@@ -156,6 +157,7 @@ extension StudioClipEdits on StudioController {
 
   /// Changes the timing reference, preserving the audible position.
   void attach(StudioTarget target) {
+    look(null);
     final p = placement;
     if (p == null || p.clip.track.onePerKey) return;
     _occurrence = target.occurrence ?? target.key;

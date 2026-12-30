@@ -10,6 +10,7 @@ import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/code_sound.dart";
+import "package:presentor_launcher/src/studio/studio_as_saved.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
@@ -425,17 +426,20 @@ class _TimelineViewState extends State<StudioTimelineView>
         if (widget.visible || _studio.waveform != null)
           SizedBox(
             height: widget.height,
-            child: Listener(
-              onPointerDown: (_) => _takeKeys(),
-              child: switch (_studio.waveform) {
-                final p? => _SourceView(
-                  key: _source,
-                  studio: _studio,
-                  placed: p,
-                  peaks: _studio.waveformPeaks(p),
-                ),
-                null => _acceptAudio(_tracks()),
-              },
+            child: AsSaved(
+              studio: _studio,
+              child: Listener(
+                onPointerDown: (_) => _takeKeys(),
+                child: switch (_studio.waveform) {
+                  final p? => _SourceView(
+                    key: _source,
+                    studio: _studio,
+                    placed: p,
+                    peaks: _studio.waveformPeaks(p),
+                  ),
+                  null => _acceptAudio(_tracks()),
+                },
+              ),
             ),
           ),
       ],

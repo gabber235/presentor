@@ -14,6 +14,7 @@ import "package:presentor_launcher/src/playback_meter.dart";
 import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/file_size.dart";
 import "package:presentor_launcher/src/studio/sound_search.dart";
+import "package:presentor_launcher/src/studio/studio_as_saved.dart";
 import "package:presentor_launcher/src/studio/studio_audio_files.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_browser.dart";
@@ -591,7 +592,10 @@ class _StudioScreenState extends State<StudioScreen>
                   width: _browserWidth
                       .clamp(240, min(360, max(240, size.maxWidth * .42)))
                       .toDouble(),
-                  child: RepaintBoundary(child: _audioBrowser()),
+                  child: AsSaved(
+                    studio: _studio,
+                    child: RepaintBoundary(child: _audioBrowser()),
+                  ),
                 ),
                 _PanelDivider(
                   key: const ValueKey("resize_audio"),
@@ -604,9 +608,16 @@ class _StudioScreenState extends State<StudioScreen>
                 ),
               ],
               Expanded(
-                child: StudioWatch(
-                  shows: (_studio, _studio.picture, _SlideView.moment(_studio)),
-                  builder: () => _SlideView(studio: _studio),
+                child: AsSaved(
+                  studio: _studio,
+                  child: StudioWatch(
+                    shows: (
+                      _studio,
+                      _studio.picture,
+                      _SlideView.moment(_studio),
+                    ),
+                    builder: () => _SlideView(studio: _studio),
+                  ),
                 ),
               ),
               if (_inspectorVisible) ...[

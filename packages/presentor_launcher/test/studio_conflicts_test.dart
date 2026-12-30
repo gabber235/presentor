@@ -119,8 +119,8 @@ void _heightOnly(StudioStore store, double height) =>
 final _button = find.byKey(const ValueKey("studio_conflicts"));
 final _panel = find.byKey(const ValueKey("studio_conflict"));
 
-Finder _choice(VersionOrigin origin) =>
-    find.byKey(ValueKey(("choose", origin)));
+Finder _choice(Object name) =>
+    find.byKey(ValueKey<(String, Object)>(("choose", name)));
 
 void main() {
   late StudioGit git;
@@ -421,7 +421,7 @@ void main() {
 
     expect(
       (_button.evaluate().length, _panel.evaluate().length, studio.toast),
-      (1, 1, "A merge left two versions of 1 value"),
+      (1, 1, "A merge left more than one version of 1 value"),
       reason: "the choice should show without opening the talk again",
     );
     expect(
@@ -571,7 +571,9 @@ void main() {
         (VersionOrigin.other, -9.0),
         (VersionOrigin.inUse, -6.0),
       ]) {
-        final listen = find.byKey(ValueKey(("listen", origin)));
+        final listen = find.byKey(
+          ValueKey<(String, Object)>(("listen", origin)),
+        );
         await tester.ensureVisible(listen);
         await tester.tap(listen);
         await tester.pump(100.ms);

@@ -23,12 +23,12 @@ typedef RowWas = ({Map<String, Object?>? row});
 /// A patch leaves what another process changed in the other columns as it is.
 ///
 /// A conflict a git merge left on what it writes ([StudioConflict]) stays
-/// open, with both versions, unless the edit is there to settle it
-/// ([settles]).
+/// open, with every version, but for those the edit [settles].
 ///
 /// An edit that expects what the file holds ([were]) is written only where
 /// the file holds that, on a patch's columns, and skipped otherwise: what
-/// an undo does, so it never writes over another process.
+/// an undo does, so it never writes over another process. What it [settles]
+/// and [opens] is one step with what it writes: all of it, or none.
 @immutable
 class RowEdit {
   /// The edit that puts [row] whole under [key] in [table], or removes it
@@ -39,8 +39,9 @@ class RowEdit {
     this.row, {
     this.were,
     this.brings = const {},
-  }) : patch = false,
-       settles = false;
+    this.settles = const [],
+    this.opens = const [],
+  }) : patch = false;
 
   /// The edit of only the columns of [columns], by column as the file
   /// stores them, of the row of [key] in [table], written onto the row the
@@ -53,18 +54,19 @@ class RowEdit {
     Map<String, Object?> columns, {
     this.were,
     this.brings = const {},
+    this.settles = const [],
+    this.opens = const [],
   }) : row = columns,
-       patch = true,
-       settles = false;
+       patch = true;
 
-  RowEdit._settling(RowEdit edit)
+  RowEdit._settling(RowEdit edit, this.settles)
     : table = edit.table,
       key = edit.key,
       row = edit.row,
       patch = edit.patch,
       were = edit.were,
       brings = edit.brings,
-      settles = true;
+      opens = edit.opens;
 
   /// The edit of the setting [cell] to [value], or back to its code where
   /// [value] is null. Throws a [FormatException] for a [value] its setting
@@ -205,13 +207,23 @@ class RowEdit {
   /// holds.
   final bool patch;
 
-  /// Whether it settles the conflicts a merge left on what it writes, also
-  /// where the file already holds that: a patch those on its columns and on
-  /// the whole row, any other edit every one on its row.
-  final bool settles;
+  /// The conflicts on what it writes that it settles, also where the file
+  /// already holds what it writes. It is skipped where one of them is not open
+  /// as it is here, such as with a version more.
+  final List<StudioConflict> settles;
 
-  /// This edit, which [settles] what it writes.
-  RowEdit get settling => RowEdit._settling(this);
+  /// The conflicts it opens again, as the undo of what settled them. It is
+  /// skipped where another one is open there by then.
+  final List<StudioConflict> opens;
+
+  /// Whether it opens a conflict again.
+  bool get opensAny =>
+      opens.isNotEmpty ||
+      row != null && table.name == StudioTable.conflicts.name;
+
+  /// This edit, settling [conflicts].
+  RowEdit settling(List<StudioConflict> conflicts) =>
+      RowEdit._settling(this, conflicts);
 
   /// What the file must hold for it to be written, or null to write it
   /// whatever the file holds: the whole row, or for a [patch] the values of
@@ -259,7 +271,8 @@ class RowEdit {
       other is RowEdit &&
       other.table.name == table.name &&
       other.patch == patch &&
-      other.settles == settles &&
+      _equality.equals(other.settles, settles) &&
+      _equality.equals(other.opens, opens) &&
       _equality.equals(other.key, key) &&
       _equality.equals(other.row, row) &&
       _equality.equals(other.were?.row, were?.row) &&
@@ -269,7 +282,8 @@ class RowEdit {
   int get hashCode => Object.hash(
     table.name,
     patch,
-    settles,
+    _equality.hash(settles),
+    _equality.hash(opens),
     _equality.hash(key),
     _equality.hash(row),
     _equality.hash(were?.row),
@@ -278,7 +292,9 @@ class RowEdit {
   @override
   String toString() =>
       "RowEdit(${table.name} ${key.join(" ")}${patch ? " patch" : ""}: $row"
-      "${were == null ? "" : ", expects ${were!.row}"})";
+      "${were == null ? "" : ", expects ${were!.row}"}"
+      "${settles.isEmpty ? "" : ", settles $settles"}"
+      "${opens.isEmpty ? "" : ", opens $opens"})";
 }
 
 /// One edit of a talk's studio file, written in one transaction, the only
@@ -302,6 +318,8 @@ class StudioChange {
   const StudioChange(
     this.edits, {
     this.audio = const {},
+    this.whole = false,
+    this.file,
     Map<String, StudioSound> brings = const {},
   }) : _brings = brings;
 
@@ -350,6 +368,15 @@ class StudioChange {
   /// The audio file of each new sound, by its hash.
   final Map<String, String> audio;
 
+  /// Whether it is written only when every edit of it can be, as a choice is:
+  /// what someone saw when they made it, or nothing.
+  final bool whole;
+
+  /// Which file it undoes a write of, as the store that wrote it counts them,
+  /// or null for a change of any. Once git put another file in its place,
+  /// that store opens no conflict of it any more.
+  final int? file;
+
   final Map<String, StudioSound> _brings;
 
   /// The sounds the rows it writes or puts back play, by hash.
@@ -361,12 +388,46 @@ class StudioChange {
   /// Whether the change changes nothing.
   bool get isEmpty => edits.isEmpty;
 
-  /// This change with every edit settling the conflicts on what it writes
-  /// ([RowEdit.settles]): what someone does who names a value to write it.
-  StudioChange get settling => StudioChange(
-    [for (final edit in edits) edit.settling],
+  /// This change with every edit settling the conflicts in [rows] on what it
+  /// writes ([StudioRows.endedBy]): what someone does who names a value to
+  /// write it.
+  StudioChange settlingIn(StudioRows rows) {
+    final settled = <StudioConflict>{};
+    return StudioChange(
+      [
+        for (final edit in edits)
+          edit.settling([
+            for (final conflict in rows.endedBy(edit))
+              if (settled.add(conflict)) conflict,
+          ]),
+      ],
+      audio: audio,
+      whole: whole,
+      brings: _brings,
+    );
+  }
+
+  /// This change without [left].
+  StudioChange without(Set<RowEdit> left) => left.isEmpty
+      ? this
+      : StudioChange(
+          [
+            for (final edit in edits)
+              if (!left.contains(edit)) edit,
+          ],
+          audio: audio,
+          whole: whole,
+          brings: _brings,
+          file: file,
+        );
+
+  /// This change, made by the undo of a write of [file].
+  StudioChange of(int file) => StudioChange(
+    edits,
     audio: audio,
+    whole: whole,
     brings: _brings,
+    file: file,
   );
 
   /// The rows it puts whole into [table], by column as the file stores
@@ -422,6 +483,7 @@ class AppliedChange {
 
   /// The conflicts it settled, which [undo] opens again.
   List<StudioConflict> get settled => [
+    for (final edit in undo.edits) ...edit.opens,
     for (final row in undo.putsInto(StudioTable.conflicts))
       StudioConflict.ofRow(row),
   ];
@@ -484,7 +546,9 @@ extension StudioLayerPins on StudioLayer {
         ..._uncut,
       }, sound: const AutoSound());
       final removes = unpinned.isPlain && clips.coveringPickRowOf(key) == null;
-      return StudioChange([RowEdit.clip(key, removes ? null : unpinned)]);
+      return StudioChange([
+        removes ? RowEdit.clip(key, null) : _pinned(row, unpinned),
+      ]);
     }
     if (!library.sounds.containsKey(sound.hash)) {
       throw FormatException("${sound.name} is no sound of the library");
@@ -498,7 +562,22 @@ extension StudioLayerPins on StudioLayer {
         ClipField.muted: false,
       }, sound: pin),
     };
-    return StudioChange([RowEdit.clip(key, pinned)]);
+    return StudioChange([
+      row == null ? RowEdit.clip(key, pinned) : _pinned(row, pinned),
+    ]);
+  }
+
+  /// The edit that has the pick of [next] play its sound, made from [row]: only
+  /// the sound and what changes with it where that is its own row, so a value
+  /// of it that a merge left open stays open.
+  static RowEdit _pinned(StudioClip row, StudioClip next) {
+    if (row.id != next.id) return RowEdit.clip(next.id, next);
+    final (was, now) = (row.toRow(), next.toRow());
+    return RowEdit.clipFields(next, {
+      ClipField.sound,
+      for (final field in ClipField.values)
+        if (was[field.columnName] != now[field.columnName]) field,
+    });
   }
 
   static const _uncut = <ClipField, Object?>{

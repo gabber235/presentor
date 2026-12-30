@@ -314,6 +314,7 @@ extension StudioEditing on StudioController {
   /// local so the edit survives a later change to the shared library.
   void insert(StudioSound sound, ClipTrack track, Duration time) {
     if (track.onePerKey || recording || _closed) return;
+    look(null);
     final local = _shown.sounds[sound.hash];
     final clip = _marked(_placedSource(local ?? sound, track, time), sound);
     final change = StudioChange(
@@ -412,6 +413,7 @@ extension StudioEditing on StudioController {
       _importFile = null;
       _importStatus = "Saving audio";
       _notify();
+      look(null);
       final result = await _edit(StudioChange(edits, audio: audio));
       if (result != null) {
         if (first != null && !_closed) select(SelectedClip(first));
@@ -490,6 +492,7 @@ extension StudioEditing on StudioController {
 
   /// Converts a recording only on request, leaving an existing take intact.
   void useAsTake() {
+    look(null);
     final stage = takeStage;
     if (stage == null || recording) return;
     final p = placement!;
@@ -548,6 +551,7 @@ extension StudioEditing on StudioController {
 
   /// Cuts only on request, keeping both pieces on their original source.
   void split() {
+    look(null);
     if (!canSplit) return;
     final p = placement!;
     final delta = StudioController._rounded(playhead - p.start);
@@ -571,6 +575,7 @@ extension StudioEditing on StudioController {
   /// Removes only the selected audio from this clip. The other tracks,
   /// the presentation and the source recording stay where they were.
   void lift() {
+    look(null);
     if (!canLift) return;
     final p = placement!;
     final r = range!;
@@ -654,6 +659,7 @@ extension StudioEditing on StudioController {
 
   /// Duplicates just the selected clip, immediately after its audible end.
   void duplicate() {
+    look(null);
     final p = placement;
     if (p == null || p.kind != null || recording) return;
     final copy = p.clip.copyWith(
@@ -672,6 +678,7 @@ extension StudioEditing on StudioController {
   /// anchor. An automatic sound stays, since the talk itself asks for it.
   void removePlacement() {
     if (recording) return;
+    look(null);
     final chosen = placements;
     final ids = {
       for (final p in chosen)

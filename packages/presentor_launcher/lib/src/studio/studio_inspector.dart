@@ -86,6 +86,23 @@ class _Inspector extends StatelessWidget {
     return [
       if (studio.openConflict case final conflict?)
         _ConflictPanel(key: conflicts, studio: studio, conflict: conflict),
+      AsSaved(
+        studio: studio,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: _belowChoice(stage, row),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _belowChoice(
+    TimelineStage? stage,
+    Widget Function(String kind, String label, Color color, VoidCallback select)
+    row,
+  ) {
+    final at = studio.playhead;
+    return [
       if (studio.hasControls) _Settings(studio: studio),
       if (studio.range case final r?) ...[
         _Heading("Selection", studioTime(r.end - r.start)),

@@ -94,11 +94,11 @@ Map<StudioCell, Object> studioSet(
   final store = StudioStore.create(db);
   try {
     store
-        .apply(
-          StudioChange([
+        .update(
+          (held) => StudioChange([
             for (final MapEntry(key: cell, :value) in values.entries)
               RowEdit.cell(cell, value),
-          ]).settling,
+          ]).settlingIn(held.rows),
         )
         .saySettled();
   } finally {
@@ -117,13 +117,13 @@ int studioUnset(String db, List<(String, StudioSetting?)> cells) {
   if (!StudioStore.exists(db)) return 0;
   final store = StudioStore.create(db);
   try {
-    final applied = store.apply(
-      StudioChange([
+    final applied = store.update(
+      (held) => StudioChange([
         for (final (key, setting) in cells)
           if (setting != null) RowEdit.cell(setting.on(key), null),
         for (final (key, setting) in cells)
           if (setting == null) RowEdit.unset(key),
-      ]).settling,
+      ]).settlingIn(held.rows),
     )..saySettled();
     return applied.count;
   } finally {

@@ -16,15 +16,13 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 
 /// Merges the studio files [base], [ours] and [theirs] into [ours], per
 /// table, per primary key and per column, each table as its description
-/// has it ([StudioTable]), and returns what both sides changed
-/// differently, which it also stores in the conflicts table of [ours]
-/// ([StudioTable.conflicts]), typed ([StudioConflict]): a value by its
-/// table, row key and column, a whole row by its table and row key with the
-/// values of each side by column. `git merge --abort` then removes them
-/// with the merged file, and a write that settles one ([RowEdit.settles])
-/// removes it. The conflicts table itself is merge state, not data, so it is
-/// never merged: [ours] keeps those still open, and those of [theirs] stay on
-/// their branch.
+/// has it ([StudioTable]), and returns every conflict that is open in the
+/// result and was not open like that in ours: what both sides changed
+/// differently, and what is open on the other side. They are stored in the
+/// conflicts table of [ours] ([StudioConflict]): a value by its table, row
+/// key and column, a whole row by its table and row key with the values of
+/// each side by column. `git merge --abort` removes them with the merged
+/// file.
 ///
 /// Each side, and the base, is first given the tables and columns it lacks
 /// ([StudioStore.bringUp]), so a file from before a new column merges with
@@ -33,7 +31,12 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 /// A change, an added row or a removed row on one side is taken from that
 /// side; the same change on both sides is taken once. Two different values
 /// of one cell and a change against a removal are conflicts: the file keeps
-/// our side there. A table of facts ([StudioTable.facts]), the sounds,
+/// our side there. What a side has open is part of what it holds, so a
+/// conflict is merged like a value, by one rule ([Versions.meet]): it goes
+/// only where a side chose, two different choices are open again, and a
+/// value of a third branch comes beside those already open.
+///
+/// A table of facts ([StudioTable.facts]), the sounds,
 /// whose row is the same on every branch that has it, never conflicts: the
 /// file keeps ours. With [inner], the merge of two merge bases into the
 /// virtual base of a criss cross merge, a conflicting cell holds
@@ -41,8 +44,9 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 /// without a word.
 ///
 /// Sounds only grow on a branch, so a merge removes one only when a side
-/// pruned it (`presentor studio sound prune`); a row the merged file still names,
-/// such as the sound of a clip the other side added, stays. A row whose
+/// pruned it (`presentor studio sound prune`); one the merged file still names
+/// ([StudioRows.named]), such as the sound of a clip the other side added or
+/// of a version that is open, stays. A row whose
 /// clean changes from both sides do not read together, such as a cut one
 /// side made past the end of the sound the other side chose, is a conflict
 /// on the whole row, and the file holds ours of it.
@@ -238,13 +242,64 @@ void _checkDescribed(Database db, _Side side, StudioSchema schema) {
   }
 }
 
-/// The rows of one table on each side of a merge, by key as JSON, with the
-/// values of its described columns in their order.
+typedef _Row = Map<String, Object?>;
+
+/// What one side of a merge holds of one row: its values by column, or null
+/// without the row, and the conflicts open on it by the column they are on,
+/// empty for the whole row.
+class _RowSide {
+  const _RowSide(this.table, this.row, this.open);
+
+  final StudioTable table;
+  final _Row? row;
+  final Map<String, StudioConflict> open;
+
+  /// What it holds of the whole row.
+  Versions get whole => Versions(row, open[""]?.versions ?? const []);
+
+  /// What it holds of [column].
+  Versions at(String column) =>
+      Versions(row?[column], open[column]?.versions ?? const []);
+
+  bool sameAs(_RowSide other) =>
+      whole.sameAs(other.whole) &&
+      {...open.keys, ...other.open.keys}.every(
+        (column) => column.isEmpty || at(column).sameAs(other.at(column)),
+      );
+
+  /// This side with what is open on its one value open on its row, where the
+  /// row is that value ([StudioTable.only]).
+  _RowSide get folded {
+    final column = table.only?.columnName;
+    final conflict = open[column];
+    if (column == null || conflict == null) return this;
+    final row = open[""];
+    return _RowSide(table, this.row, {
+      "": StudioConflict.between(
+        [
+          ...?row?.versions,
+          ...conflict.versions.map(conflict.rowWith),
+        ].distinct,
+        table: table.name,
+        key: conflict.key,
+        base: row?.base ?? conflict.rowWith(conflict.base),
+      ),
+    });
+  }
+}
+
+/// One row on each side of a merge.
+typedef _Sides = ({_RowSide base, _RowSide ours, _RowSide theirs});
+
+/// The rows of one table on each side of a merge, by key as JSON.
 typedef _Rows = ({
-  Map<String, List<Object?>> base,
-  Map<String, List<Object?>> ours,
-  Map<String, List<Object?>> theirs,
+  Map<String, _Row> base,
+  Map<String, _Row> ours,
+  Map<String, _Row> theirs,
 });
+
+/// The conflicts open on each side, by table, row key as JSON and column.
+typedef _Open = Map<String, Map<String, Map<String, StudioConflict>>>;
 
 class _Merge {
   _Merge(this.db, this.tables, {required this.inner});
@@ -254,196 +309,304 @@ class _Merge {
   /// The tables of the kind of file it merges.
   final List<StudioTable> tables;
   final bool inner;
+
+  /// What the merge left open that ours did not have open like that.
   final conflicts = <StudioConflict>[];
   final _sides = <StudioTable, _Rows>{};
+  final _mixed = <({StudioTable table, String key}), _Sides>{};
+  late final _Open _baseOpen;
+  late final _Open _oursOpen;
+  late final _Open _theirsOpen;
 
   void run() {
+    _baseOpen = _readOpen(_Side.base);
+    _oursOpen = _readOpen(_Side.ours);
+    _theirsOpen = _readOpen(_Side.theirs);
     for (final table in tables) {
       if (table == StudioTable.conflicts) continue;
       _rows(table);
     }
     _keepNamed();
-    if (inner) return;
-    _unreadable();
-    for (final conflict in conflicts) {
-      StudioStore.putConflict(db, conflict);
+    if (!inner) _unreadable();
+    _keepNamed();
+    conflicts.addAll([
+      for (final conflict in StudioStore.rowsIn(db).conflicts)
+        if (_oursOpen[conflict.table]?[_keyOf(conflict)]?[conflict.column ??
+                ""] !=
+            conflict)
+          conflict,
+    ]);
+  }
+
+  static String _keyOf(StudioConflict conflict) => jsonEncode(conflict.key);
+
+  /// The conflicts open on [side]. One that does not read, or that is on a
+  /// table this Presentor does not know, is no version anyone can be shown:
+  /// ours stay as they are, and theirs come along.
+  _Open _readOpen(_Side side) {
+    final table = StudioTable.conflicts;
+    final open = <String, Map<String, Map<String, StudioConflict>>>{};
+    for (final MapEntry(:key, value: row) in _read(db, side, table).entries) {
+      if (_conflictOf(row) case final conflict?) {
+        ((open[conflict.table] ??= {})[_keyOf(conflict)] ??=
+                {})[conflict.column ?? ""] =
+            conflict;
+        continue;
+      }
+      if (side != _Side.theirs) continue;
+      final known = [
+        _Side.base,
+        _Side.ours,
+      ].any((side) => _read(db, side, table).containsKey(key));
+      if (!known) _insert(table, row);
+    }
+    return open;
+  }
+
+  StudioConflict? _conflictOf(_Row row) {
+    try {
+      final conflict = StudioConflict.ofRow(row);
+      final known = tables.any((table) => table.name == conflict.table);
+      return known ? conflict : null;
+    } on FormatException {
+      return null;
     }
   }
 
-  /// Keeps every row a merged row names through a column that references
-  /// another table ([StudioColumn.references]), such as the sound of a
-  /// clip, where a side removed it: what a prune on one side does to a
+  /// Keeps every row the merged file names in another table
+  /// ([StudioRows.named]), such as the sound of a clip or of a version that is
+  /// still open, where a side removed it: what a prune on one side does to a
   /// sound the other side plays again.
   void _keepNamed() {
-    for (final table in tables) {
-      for (final column in table.columns) {
-        final target = switch (column.references) {
-          final name? => StudioTable.called(name),
-          null => null,
-        };
-        final sides = target == null ? null : _sides[target];
-        if (target == null || sides == null) continue;
-        for (final row in db.select(
-          "SELECT DISTINCT json_array(${column.columnName}) AS k "
-          "FROM main.${table.name} WHERE ${column.referencesHere} AND "
-          "${column.columnName} NOT IN "
-          "(SELECT ${target.keys.single.columnName} FROM main.${target.name})",
-        )) {
-          final key = row["k"] as String;
-          final kept = sides.ours[key] ?? sides.theirs[key] ?? sides.base[key];
-          if (kept == null) continue;
-          _insert(target, kept);
-        }
+    final rows = StudioStore.rowsIn(db);
+    for (final MapEntry(key: table, value: sides) in _sides.entries) {
+      if (table.keys.length != 1) continue;
+      for (final named in rows.named(table)) {
+        if (rows.holds(table, [named])) continue;
+        final key = jsonEncode([named]);
+        final kept = sides.ours[key] ?? sides.theirs[key] ?? sides.base[key];
+        if (kept != null) _insert(table, kept);
       }
     }
   }
 
   /// Makes every row of a table with commands that no longer reads after
-  /// the merge, such as a cut one side made past the end of the sound the
-  /// other side chose, a conflict on the whole row, in place of any
+  /// the merge of its values, such as a cut one side made past the end of the
+  /// sound the other side chose, a conflict on the whole row, in place of any
   /// conflict on its values, and has the file hold ours of it.
   void _unreadable() {
     for (final problem in StudioStore.problemsIn(db)) {
       final table = StudioTable.called(problem.table);
-      final sides = table == null ? null : _sides[table];
-      if (table == null || table.commands == null || sides == null) continue;
-      final key = jsonEncode(problem.key);
-      conflicts
-        ..removeWhere(
-          (conflict) =>
-              conflict.table == table.name && jsonEncode(conflict.key) == key,
-        )
-        ..add(
-          _conflict(table, key, null, (
-            sides.base[key],
-            sides.ours[key],
-            sides.theirs[key],
-          )),
-        );
-      db.execute("DELETE FROM main.${table.name} WHERE ${_where(table, key)}");
-      if (sides.ours[key] case final ours?) _insert(table, ours);
+      if (table == null || table.commands == null) continue;
+      final row = (table: table, key: jsonEncode(problem.key));
+      final sides = _mixed[row];
+      if (sides == null) continue;
+      for (final column in _names(table)) {
+        _open(table, row.key, column, null);
+      }
+      _wholeRow(table, row.key, sides);
     }
   }
 
-  void _insert(StudioTable table, List<Object?> row) => db.execute(
-    "INSERT OR REPLACE INTO main.${table.name} (${_names(table).join(", ")}) "
+  void _insert(StudioTable table, _Row row) => db.execute(
+    "INSERT OR REPLACE INTO main.${table.name} (${row.keys.join(", ")}) "
     "VALUES (${List.filled(row.length, "?").join(", ")})",
-    row,
+    row.values.toList(),
   );
 
   void _rows(StudioTable table) {
-    final columns = _names(table);
-    final keys = [
-      for (final key in table.keys) columns.indexOf(key.columnName),
-    ];
     final b = _read(db, _Side.base, table);
     final o = _read(db, _Side.ours, table);
     final t = _read(db, _Side.theirs, table);
     _sides[table] = (base: b, ours: o, theirs: t);
-    final target = "main.${table.name}";
-    for (final key in {...b.keys, ...o.keys, ...t.keys}) {
-      final (bv, ov, tv) = (b[key], o[key], t[key]);
-      if (_sameRow(ov, tv) || _sameRow(tv, bv)) continue;
-      final where = _where(table, key);
-      if (_sameRow(ov, bv)) {
-        if (tv == null) {
-          db.execute("DELETE FROM $target WHERE $where");
-        } else {
-          _insert(table, tv);
+    _RowSide side(Map<String, _Row> rows, _Open open, String key) =>
+        _RowSide(table, rows[key], open[table.name]?[key] ?? const {});
+    for (final key in {
+      ...b.keys,
+      ...o.keys,
+      ...t.keys,
+      ...?_oursOpen[table.name]?.keys,
+      ...?_theirsOpen[table.name]?.keys,
+    }) {
+      final sides = (
+        base: side(b, _baseOpen, key),
+        ours: side(o, _oursOpen, key),
+        theirs: side(t, _theirsOpen, key),
+      );
+      final (:base, :ours, :theirs) = sides;
+      if (ours.sameAs(theirs) || theirs.sameAs(base)) continue;
+      if (ours.sameAs(base)) {
+        _put(table, key, theirs.row);
+        for (final column in {...ours.open.keys, ...theirs.open.keys}) {
+          _open(table, key, column, theirs.open[column]);
         }
         continue;
       }
       if (table.facts) continue;
-      if (bv == null || ov == null || tv == null) {
-        if (inner) {
-          final values = jsonDecode(key) as List;
-          _insert(table, [
-            for (final (index, _) in columns.indexed)
-              if (keys.contains(index))
-                values[keys.indexOf(index)]
-              else
-                studioConflictMarker,
-          ]);
-        }
-        conflicts.add(_conflict(table, key, null, (bv, ov, tv)));
+      if ([
+        base,
+        ours,
+        theirs,
+      ].any((side) => side.row == null || side.open.containsKey(""))) {
+        _wholeRow(table, key, sides);
         continue;
       }
-      for (var index = 0; index < columns.length; index++) {
-        if (_same(ov[index], tv[index]) || _same(tv[index], bv[index])) {
-          continue;
-        }
-        final column = columns[index];
-        if (_same(ov[index], bv[index])) {
-          db.execute("UPDATE $target SET $column = ? WHERE $where", [
-            tv[index],
-          ]);
-          continue;
-        }
-        if (inner) {
-          db.execute("UPDATE $target SET $column = ? WHERE $where", [
-            studioConflictMarker,
-          ]);
-        }
-        conflicts.add(_conflict(table, key, column, (bv, ov, tv)));
+      _mixed[(table: table, key: key)] = sides;
+      final merged = <String, Object?>{};
+      for (final column in _names(table)) {
+        final met = Versions.meet(
+          base.at(column),
+          ours.at(column),
+          theirs.at(column),
+          unknown: _isMarked,
+        );
+        merged[column] = inner && met.open.isNotEmpty
+            ? studioConflictMarker
+            : met.value;
+        _settle(table, key, column, sides, met);
       }
+      _put(table, key, merged);
     }
   }
 
-  /// The conflict on [column] of the row [key] of [table], or on the whole
-  /// row without a column, from its [rows] on each side (base, ours,
-  /// theirs), by its table, row key and column, with each side's value, or
-  /// for a whole row its values by column.
-  StudioConflict _conflict(
-    StudioTable table,
-    String key,
-    String? column,
-    (List<Object?>?, List<Object?>?, List<Object?>?) rows,
-  ) {
-    final values = (jsonDecode(key) as List).cast<Object?>();
-    final names = _names(table);
-    if (column != null) {
-      final at = names.indexOf(column);
-      return StudioConflict(
-        table: table.name,
-        key: values,
-        column: column,
-        base: rows.$1?[at],
-        ours: rows.$2?[at],
-        theirs: rows.$3?[at],
+  /// Merges the row [key] of [table] as one thing to choose, since a side has
+  /// no row there, has the whole row open, or its values do not go together.
+  /// What is open on one of its values stays open beside it, without what the
+  /// other side chose against.
+  void _wholeRow(StudioTable table, String key, _Sides sides) {
+    final (:base, :ours, :theirs) = sides;
+    final met = Versions.meet(
+      base.folded.whole,
+      ours.folded.whole,
+      theirs.folded.whole,
+      unknown: _isMarked,
+    );
+    final row = met.value as _Row?;
+    final values = jsonDecode(key) as List;
+    _put(
+      table,
+      key,
+      inner && met.open.isNotEmpty
+          ? {
+              for (final column in _names(table)) column: studioConflictMarker,
+              for (final (index, column) in table.keys.indexed)
+                column.columnName: values[index],
+            }
+          : row,
+    );
+    _settle(table, key, "", sides, met);
+    for (final column in {...ours.open.keys, ...theirs.open.keys}) {
+      if (column.isEmpty) continue;
+      if (column == table.only?.columnName) {
+        _open(table, key, column, null);
+        continue;
+      }
+      final left = Versions.openOn(
+        base.at(column),
+        ours.at(column),
+        theirs.at(column),
+      );
+      final held = row?[column];
+      _settle(
+        table,
+        key,
+        column,
+        sides,
+        left.every((version) => _same(version, held))
+            ? Versions(held)
+            : Versions(
+                held,
+                [
+                  if (left.length == 1 || left.holds(held)) held,
+                  ...left,
+                ].distinct,
+              ),
       );
     }
-    Map<String, Object?>? row(List<Object?>? row) =>
-        row == null ? null : Map.fromIterables(names, row);
-    return StudioConflict(
-      table: table.name,
-      key: values,
-      base: row(rows.$1),
-      ours: row(rows.$2),
-      theirs: row(rows.$3),
+  }
+
+  /// Has the file hold what [met] has open on [column] of the row [key].
+  void _settle(
+    StudioTable table,
+    String key,
+    String column,
+    _Sides sides,
+    Versions met,
+  ) {
+    final (:base, :ours, :theirs) = sides;
+    final known = ours.open[column];
+    if (met.open.isEmpty) return _open(table, key, column, null);
+    final before = column.isEmpty ? ours.whole : ours.at(column);
+    if (known != null && met.sameAs(before)) {
+      return _open(table, key, column, known);
+    }
+    _open(
+      table,
+      key,
+      column,
+      StudioConflict.between(
+        met.open,
+        table: table.name,
+        key: (jsonDecode(key) as List).cast<Object?>(),
+        column: column.isEmpty ? null : column,
+        base: switch (known ?? theirs.open[column]) {
+          final conflict? => conflict.base,
+          null => column.isEmpty ? base.row : base.row?[column],
+        },
+      ),
     );
   }
+
+  /// Has the conflicts table hold [conflict] for [column] of the row [key] of
+  /// [table], or none.
+  void _open(
+    StudioTable table,
+    String key,
+    String column,
+    StudioConflict? conflict,
+  ) {
+    if (conflict != null) return StudioStore.putConflict(db, conflict);
+    db.execute(
+      "DELETE FROM main.${StudioTable.conflicts.name} WHERE "
+      "${[for (final column in StudioTable.conflicts.keys) "${column.columnName} = ?"].join(" AND ")}",
+      [table.name, key, column],
+    );
+  }
+
+  /// Has [table] hold [row] under [key], or no row.
+  void _put(StudioTable table, String key, _Row? row) {
+    if (row != null) return _insert(table, row);
+    db.execute("DELETE FROM main.${table.name} WHERE ${_where(table, key)}");
+  }
+
+  /// Whether [version] holds a mark in place of a value.
+  static bool _isMarked(Object? version) => switch (version) {
+    final _Row row => row.containsValue(studioConflictMarker),
+    _ => version == studioConflictMarker,
+  };
 }
 
 List<String> _names(StudioTable table) => [
   for (final column in table.columns) column.columnName,
 ];
 
-/// The rows of [table] on [side] by their primary key as JSON, with the
-/// values of its described columns in their order.
-Map<String, List<Object?>> _read(Database db, _Side side, StudioTable table) =>
+/// The rows of [table] on [side] by their primary key as JSON, each by its
+/// described columns.
+Map<String, _Row> _read(Database db, _Side side, StudioTable table) =>
     _readIn(db, side.schema, table, _names(table));
 
-Map<String, List<Object?>> _readIn(
+Map<String, _Row> _readIn(
   Database db,
   String schema,
   StudioTable table,
   List<String> columns,
 ) => {
   for (final row in db.select(
-    "SELECT json_array(${table.keys.map((key) => key.columnName).join(", ")}) "
-    "AS k, ${columns.join(", ")} FROM $schema.${table.name}",
+    "SELECT ${columns.join(", ")} FROM $schema.${table.name}",
   ))
-    row["k"] as String: row.values.skip(1).toList(),
+    jsonEncode([for (final key in table.keys) row[key.columnName]]): {
+      for (final column in columns) column: row[column],
+    },
 };
 
 String _literal(Object? value) => switch (value) {
@@ -455,18 +618,7 @@ String _literal(Object? value) => switch (value) {
   _ => throw StateError("No SQL value: $value"),
 };
 
-bool _same(Object? a, Object? b) {
-  if (a is Uint8List && b is Uint8List) return _literal(a) == _literal(b);
-  return a.runtimeType == b.runtimeType && a == b;
-}
-
-bool _sameRow(List<Object?>? a, List<Object?>? b) {
-  if (a == null || b == null) return a == b;
-  for (var index = 0; index < a.length; index++) {
-    if (!_same(a[index], b[index])) return false;
-  }
-  return true;
-}
+bool _same(Object? a, Object? b) => [a].holds(b);
 
 String _where(StudioTable table, String key) {
   final values = jsonDecode(key) as List;
@@ -646,10 +798,10 @@ String studioLines(String path) {
       final rows = _readIn(db, "main", table, columns);
       final keys = {for (final key in table.keys) key.columnName};
       for (final key in rows.keys.toList()..sort()) {
-        for (final (index, column) in columns.indexed) {
+        for (final column in columns) {
           if (keys.contains(column)) continue;
           lines.add(
-            "${table.name} ${_showKey(key)} $column ${_literal(rows[key]![index])}",
+            "${table.name} ${_showKey(key)} $column ${_literal(rows[key]![column])}",
           );
         }
       }

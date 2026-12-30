@@ -225,10 +225,12 @@ class StudioController extends ChangeNotifier {
       ...control.knobs,
   };
 
-  /// What the talk plays with, and that with the change of a knob that goes
-  /// on ([_tryKnobs]).
+  /// What the talk plays with, also of a version that is only looked at, what
+  /// the file has it play with, and that with the change of a knob that goes on
+  /// ([_tryKnobs]).
   late Overrides _overrides = deck.withStudio(_layer).playedOverrides;
-  late Overrides _knobsNow = _overrides;
+  late Overrides _saved = _overrides;
+  late Overrides _knobsNow = _saved;
   _KnobChange? _knobChange;
 
   /// Whose change was given up on and is still held, so what it does until it
@@ -302,7 +304,7 @@ class StudioController extends ChangeNotifier {
   void previewAll(List<RowEdit> edits) {
     if (_disposed || (edits.isEmpty && _preview == null)) return;
     if (_playing) togglePlay();
-    _lookedAt = null;
+    if (edits.isNotEmpty && _refuses()) return;
     _preview = edits.isEmpty
         ? null
         : StudioChange([
@@ -491,6 +493,7 @@ class StudioController extends ChangeNotifier {
   late final _voice = StudioVoiceRecorder(
     session,
     place: (clip, sound, path) async {
+      look(null);
       final applied = await _edit(
         StudioChange([RowEdit.clip(clip.id, clip)], audio: {sound.hash: path}),
       );
@@ -589,7 +592,7 @@ class StudioController extends ChangeNotifier {
     final overrides = deck.withStudio(_layer).playedOverrides;
     if (!StudioKnobs._sameKnobs(overrides, _overrides)) _pinPlayhead();
     _overrides = overrides;
-    _tryKnobs();
+    _readSaved();
     if ((_ahead ?? _play).overrides != overrides) {
       final dragged = _preview != null;
       _cancelAhead();
@@ -602,6 +605,17 @@ class StudioController extends ChangeNotifier {
       }
     }
     _draw();
+  }
+
+  /// Takes up what the file has the talk play with, which the edits of its
+  /// knobs start from.
+  void _readSaved() {
+    _saved = looking
+        ? deck
+              .withStudio(_kept.layer.withLibrary(session.file.library))
+              .playedOverrides
+        : _overrides;
+    _tryKnobs();
   }
 
   void _draw() {
@@ -685,7 +699,8 @@ class StudioController extends ChangeNotifier {
         if (merged.isNotEmpty) {
           final count = merged.length;
           return _say(
-            "A merge left two versions of $count value${count == 1 ? "" : "s"}",
+            "A merge left more than one version of $count "
+            "value${count == 1 ? "" : "s"}",
           );
         }
         if (_sayAnswered(before) || change.isEmpty) return;
@@ -742,12 +757,8 @@ class StudioController extends ChangeNotifier {
     final left = _kept.conflicts;
     var rows = _kept = _pending.fold(_file, _written);
     if (_preview case final change?) rows = _apply(rows, change);
-    if (_lookedAt case ConflictVersion(
-      :final change?,
-      :final origin,
-    ) when origin != VersionOrigin.inUse) {
-      rows = _apply(rows, change);
-    }
+    _lookedAt = _lookedAt == null ? null : _asItIs(_lookedAt!);
+    if (looking) rows = _apply(rows, _lookedAt!.change!);
     _shown = rows;
     final layer = rows.layer.withLibrary(session.file.library);
     final changed = layer != _layer;
@@ -755,6 +766,7 @@ class StudioController extends ChangeNotifier {
       _layer = layer;
       _build();
     }
+    _readSaved();
     _openConflict =
         conflicts.firstWhereOrNull((one) => !left.contains(one)) ??
         _openConflict;
@@ -803,11 +815,11 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _say(String text) {
+  void _say(String text, {Duration? lasts}) {
     if (_disposed) return;
     _toast = text;
     _toastTimer?.cancel();
-    _toastTimer = Timer(toastTime, () {
+    _toastTimer = Timer(lasts ?? toastTime, () {
       _toast = null;
       _notify();
     });
@@ -983,6 +995,7 @@ class StudioController extends ChangeNotifier {
   /// Moves the selected stage's end, beat's end or clips by [steps] times
   /// [nudgeStep].
   void nudge(int steps) {
+    look(null);
     final by = nudgeStep * steps;
     if (selectedNote case final placed?) {
       if (!movesNote(placed)) return;
@@ -1062,6 +1075,7 @@ class StudioController extends ChangeNotifier {
   /// first.
   Future<bool> startRecording(String key) {
     if (recording || savingVoice || _closed) return Future.value(false);
+    look(null);
     if (_playing) togglePlay();
     stopPreview();
     return _voice.start(key);
@@ -1107,6 +1121,7 @@ class StudioController extends ChangeNotifier {
   /// ([StudioLayerPins.pinning]); a key no sound of a beat plays at, or a
   /// sound of another group, is said as the error and not written.
   void pin(String key, StudioSound? sound) {
+    look(null);
     final kind = _timeline.kinds[key];
     if (kind == null) {
       _error = "No sound of a beat plays at $key";
@@ -1185,6 +1200,7 @@ class StudioController extends ChangeNotifier {
   /// Has the pick at [key] stay silent, or play again
   /// ([StudioLayerPins.mutingPick]).
   void mutePick(String key, {required bool muted}) {
+    look(null);
     final change = _layer.mutingPick(key, muted: muted);
     if (!change.isEmpty) _edit(change);
   }
@@ -1193,6 +1209,7 @@ class StudioController extends ChangeNotifier {
       _layer.clips.where((clip) => clip.id == id).firstOrNull;
 
   void _cell(StudioCell cell, Object? value) {
+    look(null);
     final before = _layer.settings.cells[cell];
     if (before == value) return;
     _edit(StudioChange([RowEdit.cell(cell, value)]));
@@ -1201,10 +1218,28 @@ class StudioController extends ChangeNotifier {
   /// Sends [change] as a new edit; gives what it did, or null when it
   /// could not be written, which [error] says. What of it the file did not
   /// take, since another process changed it, is said too.
+  ///
+  /// An edit is worked out from what the file holds, so whatever makes one ends
+  /// the look at another version first ([look]). One that was made from what is
+  /// only looked at would save that along with it, and is refused.
   Future<AppliedChange?> _edit(StudioChange change) async {
+    if (_refuses()) return null;
     final applied = await _send(change, _Kind.edit);
     _sayLeftOut("Not saved:", applied);
     return applied;
+  }
+
+  /// Whether an edit made now was made from a version that is only looked at,
+  /// which is said and ends the look.
+  bool _refuses() {
+    if (!looking) return false;
+    look(null);
+    _say(
+      "Not changed, since another version was on the slide. Now you can "
+      "change it",
+    );
+    _notify();
+    return true;
   }
 
   /// Sends [change] and gives what it did, for a caller that sees to what the

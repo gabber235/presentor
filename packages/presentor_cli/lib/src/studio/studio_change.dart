@@ -21,7 +21,10 @@ void writeStudioChange(
   required Iterable<String> Function(AppliedChange applied) said,
   String? folder,
 }) {
-  final applied = store.update((held) => change(held).settling, folder: folder);
+  final applied = store.update(
+    (held) => change(held).settlingIn(held.rows),
+    folder: folder,
+  );
   said(applied).forEach(stdout.writeln);
   applied.saySettled();
   final skipped = applied.skipped.edits;
@@ -53,7 +56,7 @@ extension SaySettled on AppliedChange {
       stdout.writeln(
         "Settled the merge conflict on ${conflict.label}: ours was "
         "${conflict.show(conflict.ours)}, theirs "
-        "${conflict.show(conflict.theirs)}.",
+        "${conflict.others.map(conflict.show).join(", then ")}.",
       );
     }
   }

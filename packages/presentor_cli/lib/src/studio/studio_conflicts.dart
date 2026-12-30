@@ -6,9 +6,14 @@ import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// The two commands that resolve a [StudioConflict]: one takes their side,
-/// one keeps ours. Each, run as printed, resolves it.
-typedef ConflictCommands = ({String takeTheirs, String keepOurs});
+/// The commands that resolve a [StudioConflict]: one takes their side, one
+/// keeps ours, and one takes each version a later merge added, or null for one
+/// that only the Studio window takes. Each, run as printed, resolves it.
+typedef ConflictCommands = ({
+  String takeTheirs,
+  String keepOurs,
+  List<String?> takeMore,
+});
 
 /// The commands that resolve a [StudioConflict], from the description of
 /// the table it is on ([StudioTable]).
@@ -31,29 +36,39 @@ extension StudioConflictCommands on StudioConflict {
   /// whole file with `git checkout --theirs`. Every word is quoted for a
   /// POSIX shell ([shellCommand]).
   ConflictCommands commandsIn(String talk, String path) {
-    final resolve = _resolve(talk);
-    if (_isPick(path)) {
-      if (_pickTheirs(talk) case final takeTheirs?) {
-        return (takeTheirs: takeTheirs, keepOurs: resolve);
-      }
-    }
-    final table = described;
-    List<String>? words(Object? side) => switch (column) {
-      _ when table == null => null,
-      final column? => table.cellWords(talk, key, column, side),
-      null when side is Map<String, Object?> => table.putWords(talk, key, side),
-      null when side == null => table.removeWords(talk, key),
-      null => null,
-    };
-    final (theirs, ours) = (words(this.theirs), words(this.ours));
-    if (theirs != null && ours != null) {
-      return (takeTheirs: _presentor(theirs), keepOurs: _presentor(ours));
-    }
+    final pick = _isPick(path);
+    String? take(Object? side) =>
+        (pick ? _pin(talk, side) : null) ??
+        switch (_words(talk, side)) {
+          final words? => _presentor(words),
+          null => null,
+        };
+    final whole = shellCommand(["git", "checkout", "--theirs", "--", path]);
+    final keep = _words(talk, ours);
+    final takesTheirs = take(theirs);
     return (
-      takeTheirs: shellCommand(["git", "checkout", "--theirs", "--", path]),
-      keepOurs: resolve,
+      takeTheirs: takesTheirs ?? whole,
+      keepOurs: pick || keep == null || takesTheirs == null
+          ? _resolve(talk)
+          : _presentor(keep),
+      takeMore: [for (final side in more) take(side)],
     );
   }
+
+  List<String>? _words(String talk, Object? side) => switch ((
+    described,
+    column,
+  )) {
+    (null, _) => null,
+    (final table?, final column?) => table.cellWords(talk, key, column, side),
+    (final table?, null) when side is Map<String, Object?> => table.putWords(
+      talk,
+      key,
+      side,
+    ),
+    (final table?, null) when side == null => table.removeWords(talk, key),
+    _ => null,
+  };
 
   String _resolve(String talk) =>
       _presentor(["resolve", talk, table, jsonEncode(key), ?column]);
@@ -65,10 +80,9 @@ extension StudioConflictCommands on StudioConflict {
     if (table != StudioTable.clips.name) return false;
     final track = ClipField.track.columnName;
     if (column == null) {
-      return [
-        ours,
-        theirs,
-      ].any((side) => side is Map<String, Object?> && side[track] == "pick");
+      return versions.any(
+        (side) => side is Map<String, Object?> && side[track] == "pick",
+      );
     }
     if (column != ClipField.sound.columnName) return false;
     if (!File(path).existsSync()) return false;
@@ -80,11 +94,10 @@ extension StudioConflictCommands on StudioConflict {
     );
   }
 
-  /// The command that takes their side of a conflict on a pick, or null
-  /// where none does: their sound pinned or unpinned, after a `clip put` of
-  /// the rest of their row for a whole row, or `clip rm` where theirs has
-  /// no row.
-  String? _pickTheirs(String talk) {
+  /// The command that takes [side] of a conflict on a pick, or null where none
+  /// does: its sound pinned or unpinned, after a `clip put` of the rest of the
+  /// row for a whole row, or `clip rm` where [side] has no row.
+  String? _pin(String talk, Object? side) {
     final id = "${key.first}";
     String pin(Object? hash) => _presentor([
       if (hash == null) ...[
@@ -98,7 +111,6 @@ extension StudioConflictCommands on StudioConflict {
         "$hash",
       ],
     ]);
-    final side = theirs;
     if (column != null) return pin(side);
     if (side == null) return _presentor(["clip", "rm", talk, id]);
     if (side is! Map<String, Object?>) return null;
@@ -121,6 +133,7 @@ extension StudioConflictCommands on StudioConflict {
         "label": label,
         "takeTheirs": commands.takeTheirs,
         "keepOurs": commands.keepOurs,
+        if (more.isNotEmpty) "takeMore": commands.takeMore,
       };
 }
 
@@ -253,10 +266,19 @@ extension StudioConflictReport on List<StudioConflict> {
         ..writeln("  base   ${conflict.show(conflict.base)}")
         ..writeln("  ours   $ours${changed ? "" : "   (kept now)"}")
         ..writeln("  theirs ${conflict.show(conflict.theirs)}");
+      for (final side in conflict.more) {
+        out.writeln("  other  ${conflict.show(side)}   (of another merge)");
+      }
       if (changed) out.writeln("  now    $now   (changed since the merge)");
       out
         ..writeln("  take theirs: ${commands.takeTheirs}")
         ..writeln("  keep ours:   ${commands.keepOurs}");
+      for (final (index, take) in commands.takeMore.indexed) {
+        out.writeln(
+          "  take ${conflict.show(conflict.more[index])}: "
+          "${take ?? "choose it in the Studio window"}",
+        );
+      }
       if (changed) out.writeln("  keep now:    ${conflict._resolve(talk)}");
       out.writeln();
     }

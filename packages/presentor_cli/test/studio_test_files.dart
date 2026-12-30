@@ -68,6 +68,17 @@ Map<String, String> installPresentor(Directory folder, String program) {
   return {"PATH": "${bin.path}$separator$path"};
 }
 
+/// Builds the command line into [folder] and installs it there, for a git that
+/// runs its merge driver; returns the environment that finds it.
+Map<String, String> buildPresentor(Directory folder) {
+  final built = p.join(folder.path, "presentor");
+  final compiled = Process.runSync(dartExecutable, [
+    ...["build", "cli", "-t", "bin/presentor.dart", "-o", built],
+  ]);
+  if (compiled.exitCode != 0) throw StateError("${compiled.stderr}");
+  return installPresentor(folder, p.join(built, "bundle", "bin", "presentor"));
+}
+
 /// The exit code of the last command run with [CommandRun.coded] that failed
 /// after saying why, or 0. The `exitCode` of dart:io is no use to a test: it
 /// belongs to the whole process, in which other test files run too.

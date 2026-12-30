@@ -312,12 +312,10 @@ extension StudioClipCommands on StudioFolder {
     try {
       store
           .update(
-            (held) => StudioChange(
-              StudioChange.removeClips(
-                held.layer.clips,
-                ids.toSet(),
-              ).edits.settlingRemovals,
-            ),
+            (held) => StudioChange.removeClips(
+              held.layer.clips,
+              ids.toSet(),
+            ).settlingIn(held.rows),
           )
           .saySettled();
     } finally {

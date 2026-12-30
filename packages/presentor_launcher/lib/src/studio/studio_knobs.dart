@@ -115,9 +115,9 @@ extension StudioKnobs on StudioController {
     if (_knobChange?.host != host) {
       _keepKnobs();
       if (_playing) togglePlay();
-      _pinPlayhead();
       look(null);
-      _knobChange = _KnobChange(host, knobs, _valuesIn(_overrides, knobs));
+      _pinPlayhead();
+      _knobChange = _KnobChange(host, knobs, _valuesIn(_saved, knobs));
       cancelGesture = () {
         _endKnobs(host, keep: false);
         _givenUp = host;
@@ -165,9 +165,9 @@ extension StudioKnobs on StudioController {
   void _tryKnobs() {
     final change = _knobChange;
     _knobsNow = change == null
-        ? _overrides
+        ? _saved
         : Overrides({
-            ..._overrides.cells,
+            ..._saved.cells,
             for (final knob in change.changed)
               StudioSetting.knob.on(knob.name): change.now.savedOf(knob),
           });
@@ -240,10 +240,10 @@ extension StudioKnobs on StudioController {
   }
 
   /// The controls that can have a handle on the slide now, with their
-  /// edits: none while the talk plays.
+  /// edits: none while the talk plays, or shows a version that is not saved.
   Map<StudioControl, KnobEdit<KnobValues>> get handled {
     final here = shownSlide;
-    if (!_showsHandles || _playing || recording || here == null) {
+    if (!_showsHandles || _playing || recording || looking || here == null) {
       return const {};
     }
     return {
@@ -282,16 +282,17 @@ extension StudioKnobs on StudioController {
   /// follows at once.
   Playthrough get picture {
     final slide = shownSlide;
-    if (slide == null || _sameKnobs(_knobsNow, _play.overrides)) return _play;
+    final knobs = looking ? _overrides : _knobsNow;
+    if (slide == null || _sameKnobs(knobs, _play.overrides)) return _play;
     final trial = _trial;
     if (trial != null &&
         identical(trial.of, _play) &&
-        identical(trial.knobs, _knobsNow) &&
+        identical(trial.knobs, knobs) &&
         trial.slide == slide) {
       return trial.play;
     }
-    final play = _play.trying(_knobsNow, chapter: slide);
-    _trial = (of: _play, knobs: _knobsNow, slide: slide, play: play);
+    final play = _play.trying(knobs, chapter: slide);
+    _trial = (of: _play, knobs: knobs, slide: slide, play: play);
     return play;
   }
 }

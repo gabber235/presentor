@@ -10,7 +10,7 @@ enum VersionOrigin {
   /// What the merge left in the file, where that was changed since.
   before,
 
-  /// What the merge could not put in the file beside it.
+  /// What a merge could not put in the file beside it.
   other,
 }
 
@@ -22,6 +22,8 @@ class ConflictVersion {
     this.conflict,
     this.origin,
     this.side, {
+    this.number,
+    this.isGone = false,
     this.change,
     this.problem,
   });
@@ -32,9 +34,18 @@ class ConflictVersion {
   /// Where it comes from.
   final VersionOrigin origin;
 
+  /// Which of several others it is, from 1, or null for the only one.
+  final int? number;
+
+  /// What tells it from the other versions of its conflict.
+  Object get name => number == null ? origin : (origin, number);
+
   /// The value, or the row by column, as the file stores it; null where this
   /// version has none.
   final Object? side;
+
+  /// Whether what it is a value of was removed since.
+  final bool isGone;
 
   /// What choosing it writes, which settles the conflict, or null when it
   /// cannot be chosen.
@@ -42,6 +53,14 @@ class ConflictVersion {
 
   /// Why it cannot be chosen, or null.
   final String? problem;
+
+  /// What else there is to choose that choosing it ends, since it removes what
+  /// that is on.
+  List<StudioConflict> get ends => [
+    for (final edit in change?.edits ?? const <RowEdit>[])
+      for (final settled in edit.settles)
+        if (settled != conflict) settled,
+  ];
 
   @override
   bool operator ==(Object other) =>
@@ -54,8 +73,8 @@ class ConflictVersion {
   int get hashCode => Object.hash(origin, conflict);
 }
 
-/// What a git merge left with two versions, to look at and choose from. An
-/// edit of such a value keeps both versions, until one is chosen here.
+/// What git merges left with more than one version, to look at and choose
+/// from. An edit of such a value keeps every version, until one is chosen here.
 extension StudioConflicts on StudioController {
   /// How much there is left to choose.
   int get conflictCount => _kept.conflicts.length;
@@ -82,33 +101,56 @@ extension StudioConflicts on StudioController {
 
   /// The versions of [conflict]: what is in use now first, then those that
   /// differ from it.
-  List<ConflictVersion> versionsOf(StudioConflict conflict) {
-    final held = conflict.heldIn(_kept);
-    ConflictVersion taking(VersionOrigin origin, Object? side) {
+  List<ConflictVersion> versionsOf(StudioConflict conflict) =>
+      _versionsIn(_kept, conflict);
+
+  static List<ConflictVersion> _versionsIn(
+    StudioRows rows,
+    StudioConflict conflict,
+  ) {
+    ConflictVersion taking(VersionOrigin origin, Object? side, {int? number}) {
+      StudioChange? change;
+      String? problem;
       try {
-        final change = conflict.taking(side, rows: _kept);
-        return ConflictVersion._(conflict, origin, side, change: change);
+        change = conflict.taking(side, rows: rows);
       } on FormatException catch (error) {
-        return ConflictVersion._(
-          conflict,
-          origin,
-          side,
-          problem: error.message,
-        );
+        problem = error.message;
       }
+      return ConflictVersion._(
+        conflict,
+        origin,
+        side,
+        number: number,
+        change: change,
+        problem: problem,
+      );
     }
 
+    final held = conflict.heldIn(rows);
+    final table = conflict.described;
+    final others = conflict.others
+        .whereNot((side) => StudioKnobs._same(side, held))
+        .toList();
     return [
       ConflictVersion._(
         conflict,
         VersionOrigin.inUse,
         held,
-        change: conflict.keeping,
+        isGone:
+            conflict.column != null &&
+            table != null &&
+            table.name != StudioTable.settings.name &&
+            !rows.holds(table, conflict.key),
+        change: conflict.keepingIn(rows),
       ),
       if (!StudioKnobs._same(conflict.ours, held))
         taking(VersionOrigin.before, conflict.ours),
-      if (!StudioKnobs._same(conflict.theirs, held))
-        taking(VersionOrigin.other, conflict.theirs),
+      for (final (index, side) in others.indexed)
+        taking(
+          VersionOrigin.other,
+          side,
+          number: others.length == 1 ? null : index + 1,
+        ),
     ];
   }
 
@@ -116,11 +158,20 @@ extension StudioConflicts on StudioController {
   /// the file holds.
   ConflictVersion? get lookedAt => _lookedAt;
 
+  /// Whether the talk shows another version than the file holds. No edit is
+  /// made of that: whatever makes one ends the look first.
+  bool get looking => switch (_lookedAt) {
+    ConflictVersion(:final origin, change: _?) => origin != VersionOrigin.inUse,
+    _ => false,
+  };
+
   /// Shows the talk with [version], where it is in the talk, without saving
-  /// it, or with null as it is again. An edit ends the look.
+  /// it, or with null as it is again. An edit ends the look, and so does
+  /// another version of the file that has no such version.
   void look(ConflictVersion? version) {
     if (_disposed || version == _lookedAt || recording) return;
     if (version != null) {
+      if (previewing) return;
       final slide = slideOfConflict(version.conflict);
       final moment = _momentOf(version.conflict);
       if (slide != shownSlide && moment != null) seek(moment, sound: false);
@@ -129,40 +180,95 @@ extension StudioConflicts on StudioController {
     _show();
   }
 
+  /// [version] as the file has it now, or null where it has it no more.
+  ConflictVersion? _asItIs(ConflictVersion version) =>
+      _kept.conflicts.contains(version.conflict)
+      ? versionsOf(version.conflict).firstWhereOrNull((one) => one == version)
+      : null;
+
   /// Writes [version] as one step to undo, which opens its conflict again,
-  /// and opens the next one.
-  void choose(ConflictVersion version) {
+  /// and opens the next one. Where the file no longer holds what the version
+  /// was shown beside, nothing is chosen and it is open again as it is now.
+  Future<void> choose(ConflictVersion version) async {
     final change = version.change;
     if (change == null || recording) return;
+    _keepKnobs();
     final all = conflicts;
-    final at = all.indexOf(version.conflict);
-    final next = all.elementAtOrNull(at + 1) ?? all.firstOrNull;
-    unawaited(_edit(change));
-    if (next != null && next != version.conflict) return openToChoose(next);
-    _sayChosen();
+    final after = all.indexOf(version.conflict) + 1;
+    final sent = _send(change, _Kind.edit);
+    final next = [
+      ...all.skip(after),
+      ...all.take(after),
+    ].firstWhereOrNull(conflicts.contains);
+    if (next != null) openToChoose(next);
+    if (_isChosen(await sent, version.conflict)) _sayChosen();
   }
 
   /// Keeps what is in use for everything left to choose, or takes the other
-  /// version of all that can hold it, as one step to undo.
-  void chooseEvery(VersionOrigin origin) {
+  /// version of all that has one that fits, as one step to undo. It says how
+  /// many stay open and why, and opens the first of those.
+  Future<void> chooseEvery(VersionOrigin origin) async {
     if (recording) return;
+    _keepKnobs();
+    look(null);
     var rows = _kept;
     final edits = <RowEdit>[];
+    final several = <StudioConflict>[];
+    final unfit = <StudioConflict>[];
     for (final conflict in conflicts) {
-      final StudioChange change;
-      try {
-        change = origin == VersionOrigin.inUse
-            ? conflict.keeping
-            : conflict.taking(conflict.theirs, rows: rows);
-      } on FormatException {
+      if (!rows.conflicts.contains(conflict)) continue;
+      final versions = _versionsIn(rows, conflict);
+      final found = versions.where((one) => one.origin == origin);
+      if (found.length > 1) {
+        several.add(conflict);
+        continue;
+      }
+      final change = (found.firstOrNull ?? versions.first).change;
+      if (change == null) {
+        unfit.add(conflict);
         continue;
       }
       edits.addAll(change.edits);
       rows = StudioController._apply(rows, change);
     }
-    if (edits.isEmpty) return;
-    unawaited(_edit(StudioChange(edits)));
-    _sayChosen();
+    if (edits.isNotEmpty) {
+      final sent = _send(StudioChange(edits, whole: true), _Kind.edit);
+      if (!_isChosen(await sent)) return;
+    }
+    final left = {...several, ...unfit};
+    final open = conflicts.firstWhereOrNull(left.contains);
+    if (open == null) return _sayChosen();
+    openToChoose(open);
+    _say(
+      [
+        "${left.length} stay${left.length == 1 ? "s" : ""} open",
+        if (several.isNotEmpty)
+          "${several.length} with more than one other version",
+        if (unfit.isNotEmpty)
+          "${unfit.length} with one that does not fit any more",
+      ].join(", "),
+      lasts: 10.seconds,
+    );
+    _notify();
+  }
+
+  /// Whether a choice that did [applied] was written. Where the file held
+  /// something else by then it says so, and opens [conflict] as it is now.
+  bool _isChosen(AppliedChange? applied, [StudioConflict? conflict]) {
+    if (applied == null || _closed) return false;
+    if (applied.skipped.isEmpty) return true;
+    final now = conflict == null
+        ? null
+        : conflicts.firstWhereOrNull(conflict.isWith);
+    if (now != null) openToChoose(now);
+    _say(
+      conflict != null && now == null
+          ? "Not chosen: another process settled this in the meantime"
+          : "Not chosen: this changed in the meantime. Choose again",
+      lasts: 10.seconds,
+    );
+    _notify();
+    return false;
   }
 
   void _sayChosen() {
@@ -229,7 +335,7 @@ extension StudioConflicts on StudioController {
     if (table == null) return null;
     final rows = [
       _kept.under(table, conflict.key).firstOrNull,
-      if (conflict.column == null) ...[conflict.ours, conflict.theirs],
+      if (conflict.column == null) ...conflict.versions,
     ];
     return [
       for (final row in rows)
@@ -291,7 +397,7 @@ extension StudioConflicts on StudioController {
     final names = [
       for (final row in [
         _kept.under(StudioTable.clips, conflict.key).firstOrNull,
-        if (conflict.column == null) ...[conflict.theirs, conflict.base],
+        if (conflict.column == null) ...[...conflict.others, conflict.base],
       ])
         if (row case {"sound": final String hash}) ?nameOfSound(hash),
     ];
@@ -303,7 +409,7 @@ extension StudioConflicts on StudioController {
       (_shown.sounds[hash] ?? _layer.library.sounds[hash])?.name;
 }
 
-/// What Studio calls the columns a merge can leave two versions of.
+/// What Studio calls the columns a merge can leave more versions of.
 extension ConflictWords on StudioConflict {
   /// What Studio calls [column], or the setting of that name.
   String wordFor(String column) {

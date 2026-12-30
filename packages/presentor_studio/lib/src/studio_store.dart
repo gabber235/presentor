@@ -26,8 +26,9 @@ import "package:sqlite3/sqlite3.dart";
 /// stage. A sound stays when no clip plays it any more ([unplayed]), so
 /// sounds only grow on a branch and a merge never loses one a clip plays;
 /// a change that removes them ([RowEdit.sound]) prunes them, on
-/// purpose. The `conflicts` table holds what a git merge could not merge
-/// ([StudioConflict]), until a write settles it ([RowEdit.settles]).
+/// purpose. The `conflicts` table holds what git merges could not merge
+/// ([StudioConflict]), every version of it until someone chooses one
+/// ([RowEdit.settles]).
 /// Every write is one [StudioChange], written by [apply], which puts and
 /// removes rows by their table's description.
 /// A row this Presentor cannot read is kept out of what decks play and
@@ -249,6 +250,11 @@ class StudioStore {
 
   Database? _db;
   FileIdentity? _identity;
+
+  /// Which file is open, of all that any store opened: another one once a file
+  /// took its place, which cannot have its inode while it is still open here.
+  int _file = 0;
+  static int _files = 0;
   FileIdentity? _failed;
   ({FileIdentity identity, Stopwatch since})? _halfway;
   StudioFileException? _error;
@@ -299,7 +305,7 @@ class StudioStore {
   void writeCredits() => _write((db) {
     File(
       "${File(path).parent.path}/${SoundLibrary.creditsFile}",
-    ).replaceWithString(SoundLibrary.of(_rowsIn(db)).credits);
+    ).replaceWithString(SoundLibrary.of(rowsIn(db)).credits);
   });
 
   /// Every clip in the file as last read, by id. A row that does not read,
@@ -375,6 +381,7 @@ class StudioStore {
       _fail(identity, error);
       rethrow;
     }
+    if (_file == 0 || identity.inode != _identity?.inode) _file = ++_files;
     _identity = identity;
     _failed = null;
     _error = null;
@@ -499,7 +506,7 @@ class StudioStore {
   static int _versionOf(Database db) =>
       db.select("PRAGMA data_version").first.values.first! as int;
 
-  static StudioHeld _readFrom(Database db) => StudioHeld(_rowsIn(db));
+  static StudioHeld _readFrom(Database db) => StudioHeld(rowsIn(db));
 
   static List<Map<String, Object?>> _rows(Database db, StudioTable table) => [
     if (_hasTable(db, table.name))
@@ -555,8 +562,9 @@ class StudioStore {
   /// talk's folder, as [StudioSound.file] when no file
   /// is there yet, and that copy is taken out again when the change is not
   /// written. The source audio is never touched. Conflicts a merge left on
-  /// what it writes stay open unless the edit settles them
-  /// ([RowEdit.settles]).
+  /// what it writes stay open but for those the edit settles
+  /// ([RowEdit.settles]). An undo opens none again once another file took the
+  /// place of the one it was made in, such as after `git merge --abort`.
   ///
   /// Throws, and writes nothing, what [change] throws, a [FormatException]
   /// for a value a setting cannot hold, a key that cannot hold the setting
@@ -570,9 +578,20 @@ class StudioStore {
   }) => _write((db) {
     final held = _readFrom(db);
     final made = change(held);
-    final applied = _applyIn(db, held, made);
+    final late = made.file != null && made.file != _file
+        ? {
+            for (final edit in made.edits)
+              if (edit.opensAny) edit,
+          }
+        : const <RowEdit>{};
+    final applied = _applyIn(db, held, made.without(late));
     _copyAudio(made, folder);
-    return applied;
+    return AppliedChange(
+      rows: applied.rows,
+      undo: applied.undo.of(_file),
+      skipped: StudioChange([...applied.skipped.edits, ...late]),
+      count: applied.count,
+    );
   });
 
   /// Writes the change [change] makes of what the file holds ([update]), such
@@ -595,11 +614,12 @@ class StudioStore {
     ];
     if (removed.isEmpty) return const [];
     return _write((db) {
-      final rows = _rowsIn(db);
+      final rows = rowsIn(db);
       final gone = [
         for (final sound in removed)
           if (!rows.holds(StudioTable.sounds, [sound.hash])) sound,
       ];
+      if (gone.isNotEmpty && !_isInPlace) throw const _Replaced();
       for (final sound in gone) {
         final audio = File("$folder/${sound.file}");
         if (audio.existsSync()) audio.deleteSync();
@@ -642,7 +662,7 @@ class StudioStore {
 
   /// The rows of every table [db] holds, of a talk's studio file or of the
   /// sound library ([StudioSchema]).
-  static StudioRows _rowsIn(Database db) => StudioRows({
+  static StudioRows rowsIn(Database db) => StudioRows({
     for (final table in {...StudioTable.all, ...StudioTable.library})
       table.name: _rows(db, table),
   });
@@ -691,7 +711,14 @@ class StudioStore {
   /// it is, nothing is left that can fail. The audio it copied is taken out
   /// only while the file is still locked and the write is certain not to
   /// come through.
+  ///
+  /// SQLite looks whether the file moved before it writes and not while it
+  /// does, so once it is committed the file at [path] is looked at again: where
+  /// it is another one by then, nobody will read what was written, and it is
+  /// written again into that one. It is given up on, and said, when files keep
+  /// taking its place for longer than [replaceWait].
   T _write<T>(T Function(Database db) change) {
+    final deadline = DateTime.now().add(replaceWait);
     for (var attempt = 0; ; attempt++) {
       final db = _current();
       _copied.clear();
@@ -702,6 +729,7 @@ class StudioStore {
           final version = _versionOf(db);
           final state = _readFrom(db);
           db.execute("COMMIT");
+          if (!_isInPlace) throw const _Replaced();
           _wrote(version, state);
           return given;
         } on Object {
@@ -713,6 +741,13 @@ class StudioStore {
           }
           rethrow;
         }
+      } on _Replaced {
+        if (DateTime.now().isBefore(deadline)) continue;
+        throw StudioFileException(
+          path,
+          StudioFileProblem.locked,
+          "another program keeps replacing it",
+        );
       } on SqliteException catch (error) {
         if (error.resultCode == _busy) {
           throw StudioFileException(
@@ -724,6 +759,14 @@ class StudioStore {
         if (error.extendedResultCode != _readonlyMoved || attempt > 2) rethrow;
       }
     }
+  }
+
+  /// Whether the file at [path] is still the one this store has open, also
+  /// where it was written since. A system that has no inodes cannot tell, and
+  /// does not replace a file that is open.
+  bool get _isInPlace {
+    final identity = FileIdentity.of(path);
+    return identity != null && identity.inode == _identity?.inode;
   }
 
   /// Keeps [state] as what the file holds after a write of this store. A file
@@ -826,6 +869,11 @@ class StudioStore {
     _db?.close();
     _db = null;
   }
+}
+
+/// Another file took the place of the one a write went to.
+class _Replaced implements Exception {
+  const _Replaced();
 }
 
 /// A row of a studio file this Presentor cannot read: the [table] it is

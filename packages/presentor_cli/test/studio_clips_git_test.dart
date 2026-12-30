@@ -96,15 +96,7 @@ void main() {
 
   setUpAll(() {
     scratch = Directory.systemTemp.createTempSync("clips_git");
-    final built = p.join(scratch.path, "presentor");
-    final compiled = Process.runSync(dartExecutable, [
-      ...["build", "cli", "-t", "bin/presentor.dart", "-o", built],
-    ]);
-    if (compiled.exitCode != 0) throw StateError("${compiled.stderr}");
-    installed = installPresentor(
-      scratch,
-      p.join(built, "bundle", "bin", "presentor"),
-    );
+    installed = buildPresentor(scratch);
   });
   tearDownAll(() => scratch.deleteSync(recursive: true));
 
@@ -286,7 +278,7 @@ void main() {
           .apply(
             side == "take theirs"
                 ? conflict.taking(conflict.theirs, rows: settled)
-                : conflict.keeping,
+                : conflict.keepingIn(settled),
           )
           .rows;
     }

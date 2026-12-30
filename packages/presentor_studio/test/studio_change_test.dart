@@ -230,7 +230,11 @@ void main() {
     );
     store
       ..refresh()
-      ..apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]).settling);
+      ..update(
+        (held) => StudioChange([
+          RowEdit.cell(_hold, 2.seconds),
+        ]).settlingIn(held.rows),
+      );
 
     expect(
       store.conflicts,
