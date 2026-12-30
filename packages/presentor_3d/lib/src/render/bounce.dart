@@ -17,15 +17,18 @@ class Bounce {
   ]);
 
   final Scene _scene;
+
+  // The points that measure the light stay where they are. If they stepped
+  // aside for a solid, the light would depend on where it had been before.
   final _light = FragmentLight(
     still: _dataOf(LightTree(_nowhere, marks: Float32List(1))),
     materials: Float32List(8),
-  );
+  )..relocates = false;
 
   List<(Surface, bool isOpen)> _surfaces = const [];
   Float32List _marks = Float32List(0);
   Float32List _corners = Float32List(0);
-  LightTree? _tree;
+  late LightTree _tree;
 
   static LightTreeData _dataOf(LightTree tree) => (
     nodes: tree.nodes,
@@ -75,7 +78,7 @@ class Bounce {
       }
     }
     final tree = isSame
-        ? (_tree!..refit(_corners))
+        ? (_tree..refit(_corners))
         : _tree = LightTree(_corners, marks: _marks);
     _light.move(_dataOf(tree));
   }

@@ -257,9 +257,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     return found;
   }
 
-  Signals _signals;
-
   /// Where the values of all signals are.
+  Signals get signals => _signals;
+  Signals _signals;
   set signals(Signals value) {
     if (identical(value, _signals)) return;
     _signals = value;
@@ -267,21 +267,22 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _changed();
   }
 
-  SpaceScreen _screen;
-
   /// The screen it is on.
+  SpaceScreen get screen => _screen;
+  SpaceScreen _screen;
   set screen(SpaceScreen value) {
     if (value == _screen) return;
     _screen = value;
     markNeedsPaint();
   }
 
-  Presentor? _presentor;
   VoidCallback? _endWait;
   VoidCallback? _endBetween;
   late var _breath = Breath(_presentor);
 
   /// The show it is in, whose clock waits for it.
+  Presentor? get presentor => _presentor;
+  Presentor? _presentor;
   set presentor(Presentor? value) {
     if (identical(value, _presentor)) return;
     _leaveClock();
@@ -336,8 +337,6 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       return true;
     });
   }
-
-  // What comes next.
 
   Timer? _looksAhead;
   final _sinceChange = Stopwatch()..start();
@@ -549,8 +548,6 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// The size of the page of [solid].
   Size pageSizeOf(Solid solid) => shapeOf(solid).face;
 
-  // The picture.
-
   SpaceScene? _scene;
   _Moment? _drawn;
   ui.Image? _picture;
@@ -562,7 +559,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   /// New pictures still to come until the light has settled after a jump.
   int _unsettled = _settling;
-  static const _settling = 24;
+  static const _settling = 48;
 
   /// Whether the card has built what it needs, so nothing stops when the
   /// solids come.
@@ -837,8 +834,6 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _picture = gpu.gpuHost.textureToImage(texture) as ui.Image;
   }
 
-  // What stands where in the picture that shows.
-
   _Moment get _seen => _drawn ?? _now;
 
   /// Where [point] of [solid] is in the picture, in the engine's axes about
@@ -887,7 +882,6 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     final page = pageSizeOf(solid);
     Matrix4? toPage;
     if (spot != null && !page.isEmpty) {
-      // How the page runs around the point, from two points beside it.
       Offset? next(Offset step) {
         for (final way in [1.0, -1.0]) {
           final beside = scene.hit(position + step * way, size);

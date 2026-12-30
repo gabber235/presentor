@@ -179,4 +179,47 @@ void main() {
       );
     }
   });
+
+  testWidgets("a box is lit the same wherever it came from", (tester) async {
+    const there = Spot(320, 180, z: 10);
+    Future<List<Color>> seen({required Spot from}) async {
+      final room = Space(
+        "room",
+        camera: const Shot.at(320, 180, height: 300, tilt: 50),
+        light: const Light(turn: -90, tilt: 50, sun: .6),
+      );
+      final floor = Solid(
+        "floor",
+        const Spot(320, 180),
+        (read) =>
+            const Shape.sheet(640, 360, surface: Surface(Color(0xffe8d8c0))),
+        space: room,
+      );
+      final box = Solid(
+        "box",
+        from,
+        (read) => const Shape.box(220, 80, 50, surface: blue),
+        space: room,
+      );
+      final stage = Stage(tester, [room, floor, box]);
+      await stage.show();
+      await stage.settle();
+      stage.signals.set(box.place, there);
+      await stage.settle();
+      return [
+        for (var y = 10.0; y < 360; y += 10)
+          for (var x = 10.0; x < 640; x += 10) stage.at(x, y),
+      ];
+    }
+
+    final opened = await seen(from: there);
+    final arrived = await seen(from: const Spot(520, 60, z: 160));
+    for (final (index, color) in opened.indexed) {
+      expect(
+        arrived[index],
+        looksLike(color, within: 4),
+        reason: "Only where the box is now should count, at dot $index",
+      );
+    }
+  });
 }
