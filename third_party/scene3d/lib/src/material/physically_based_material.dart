@@ -81,6 +81,38 @@ class TextureTransform {
       rotation == 0.0;
 }
 
+/// The small unevenness of a real material: fine bumps, and larger patches
+/// that are a little lighter, darker, smoother or duller than the rest.
+///
+/// It is noise in a space of its own, so a mesh needs no texture coordinates
+/// for it.
+/// {@category Materials}
+class SurfaceGrain {
+  /// Creates grain in the space that [place] brings the world to.
+  const SurfaceGrain({
+    required this.place,
+    required this.size,
+    required this.depth,
+    required this.patchSize,
+    required this.uneven,
+  });
+
+  /// From the world to the space of the surface.
+  final Matrix4 place;
+
+  /// How wide one bump is. Must be more than 0.
+  final double size;
+
+  /// How far the bumps bend the light, 0 for a smooth surface.
+  final double depth;
+
+  /// How wide a patch is.
+  final double patchSize;
+
+  /// How far the color of a patch differs from the rest, as a share of it.
+  final double uneven;
+}
+
 /// A feature a [PhysicallyBasedMaterial] definition can be built with.
 ///
 /// Each one names the property that needs it. Setting that property on a
@@ -2105,6 +2137,10 @@ class PhysicallyBasedMaterial extends Material {
   @override
   bool get translucentDepthWrite => transmission > 0.0;
 
+  /// The small unevenness of this material, or null for a perfect surface.
+  /// Only the standard shaders draw it.
+  SurfaceGrain? grain;
+
   /// Strength of geometric specular antialiasing.
   ///
   /// A normal map or high-curvature surface carries more normal detail than a
@@ -2230,6 +2266,7 @@ class PhysicallyBasedMaterial extends Material {
       shader.cachedUniformSlot("FragInfo"),
       transientsBuffer.emplace(_fragInfoBytes),
     );
+    _textureTransforms.packGrain(grain);
     pass.bindUniform(
       shader.cachedUniformSlot('TextureTransforms'),
       transientsBuffer.emplace(

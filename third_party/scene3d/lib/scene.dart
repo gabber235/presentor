@@ -90,6 +90,7 @@ export 'src/material/physically_based_material.dart'
         AlphaMode,
         PhysicallyBasedFeature,
         PhysicallyBasedMaterial,
+        SurfaceGrain,
         TextureTransform;
 export 'src/material/fmat_material.dart'
     show FmatMaterial, PreprocessedMaterial;

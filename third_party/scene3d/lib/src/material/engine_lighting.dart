@@ -128,6 +128,14 @@ class EngineLightingUniforms {
       fragInfo[40] = parallaxExtents.x;
       fragInfo[41] = parallaxExtents.y;
       fragInfo[42] = parallaxExtents.z;
+    } else if (lighting.roomBox case (final center, final extents)) {
+      fragInfo[36] = center.x;
+      fragInfo[37] = center.y;
+      fragInfo[38] = center.z;
+      fragInfo[39] = 2.0;
+      fragInfo[40] = extents.x;
+      fragInfo[41] = extents.y;
+      fragInfo[42] = extents.z;
     }
 
     // model_scale at [168..170]: the draw's model scale, set by the encoder

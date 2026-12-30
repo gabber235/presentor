@@ -267,8 +267,15 @@ float SampleCascade(int cascade, int count, highp vec3 proj, highp float box,
       vec2 base_tap = vec2(cos(theta), sin(theta)) * r;
       vec2 tap = vec2(base_tap.x * ca - base_tap.y * sa,
                       base_tap.x * sa + base_tap.y * ca);
-      lit += ShadowTapBilinear(tap, radius, uv, origin, extent, receiver_depth,
-                               receiver_plane_slope);
+      // Over a wide edge the samples lie so far apart that smoothing between
+      // the texels of each one does not show; it costs four reads.
+      if (radius > 16.0 * frag_info.shadow_texel_size) {
+        lit += ShadowTap(base_tap, ca, sa, radius, uv, origin, extent,
+                         receiver_depth, receiver_plane_slope);
+      } else {
+        lit += ShadowTapBilinear(tap, radius, uv, origin, extent,
+                                 receiver_depth, receiver_plane_slope);
+      }
     }
     shadow = lit / taps;
   } else {

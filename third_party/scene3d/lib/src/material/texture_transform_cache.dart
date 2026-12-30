@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:scene_core/src/base/foundation.dart';
 import 'package:scene3d/src/material/physically_based_material.dart'
-    show TextureTransform;
+    show SurfaceGrain, TextureTransform;
 
 /// Packs one `TextureTransform` record (8 floats, 32 bytes) into [target]
 /// at float index [offset].
@@ -32,7 +32,7 @@ final class TextureTransformCache {
   TextureTransformCache.standardFive() : this._(5);
 
   TextureTransformCache._(this.slotCount)
-    : _floats = Float32List(slotCount * 8),
+    : _floats = Float32List(slotCount * 8 + (slotCount == 5 ? 16 : 0)),
       _identities = List<TextureTransform?>.filled(slotCount, null),
       _scalars = Float64List(slotCount * 5)
         ..fillRange(0, slotCount * 5, double.nan),
@@ -94,7 +94,30 @@ final class TextureTransformCache {
     return bytes;
   }
 
-  /// Returns an up-to-date 160-byte view for the standard 5-slot PBR block,
+  /// Writes [grain] behind the transforms of the standard block, or that
+  /// there is none.
+  void packGrain(SurfaceGrain? grain) {
+    if (identical(grain, _grain)) return;
+    _grain = grain;
+    if (grain == null) {
+      _floats.fillRange(40, 56, 0);
+      return;
+    }
+    final place = grain.place.storage;
+    for (var row = 0; row < 3; row++) {
+      for (var column = 0; column < 4; column++) {
+        _floats[40 + row * 4 + column] = place[column * 4 + row];
+      }
+    }
+    _floats[52] = grain.size;
+    _floats[53] = grain.depth;
+    _floats[54] = grain.patchSize;
+    _floats[55] = grain.uneven;
+  }
+
+  SurfaceGrain? _grain;
+
+  /// Returns an up-to-date 224-byte view for the standard 5-slot PBR block,
   /// setting float `[7]` when any slot transforms UVs or selects UV set 1.
   ByteData packFive(
     TextureTransform t0,

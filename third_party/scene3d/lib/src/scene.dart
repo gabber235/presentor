@@ -402,7 +402,7 @@ base class Scene implements SceneGraph {
     for (final store in _liveCustomHistoryStores) {
       store.dispose();
     }
-    _irradianceField.invalidate();
+    _loseIrradiance();
     _autoExposureState = null;
     _directionalShadowCache?.dispose();
     _directionalShadowCache = null;
@@ -1210,6 +1210,7 @@ base class Scene implements SceneGraph {
     _disposeTaaStates();
     _disposeCustomHistoryStores();
     _disposeSvgfStates();
+    _heldIrradiance = null;
     _irradianceField.dispose();
     _punctualLightBuffer.releaseTextures();
     _autoExposureState = null;
@@ -1632,6 +1633,15 @@ base class Scene implements SceneGraph {
   Matrix4? _ssgiHistoryViewProjection;
 
   EnvironmentMap? _crossfadeEnvironment;
+
+  // What a room mirrors in the surfaces inside it. It takes the place of the
+  // cross-fade's secondary environment, with a blend of 0.
+  EnvironmentMap? _roomEnvironment;
+
+  // What a room sees through its openings: the light of the environment, for
+  // else a window would mirror as a black hole.
+  final _behindRoom = Skybox(EnvironmentSkySource());
+
   double _crossfadeBlend = 0.0;
 
   // Reused across probe-capture faces; each face's beginFrame recycles the
@@ -1827,7 +1837,7 @@ base class Scene implements SceneGraph {
             renderScene: renderScene,
             dimensions: captureSize,
             environmentMap: environmentMap,
-            environmentMapB: _crossfadeEnvironment,
+            environmentMapB: _crossfadeEnvironment ?? _roomEnvironment,
             environmentBlend: _crossfadeBlend,
             environmentIntensity: environmentIntensity,
             environmentTransform: environmentTransform,
@@ -2176,8 +2186,12 @@ base class Scene implements SceneGraph {
     final components = renderScene.environmentVolumeComponents;
     final probes = <ReflectionProbeComponent>[
       for (final p in renderScene.reflectionProbeComponents)
-        if (p.internalCrossfadeSettings != null) p,
+        if (p.internalCrossfadeSettings != null && !p.perSurface) p,
     ];
+    _roomEnvironment = renderScene.reflectionProbeComponents
+        .where((it) => it.perSurface && it.environment != null)
+        .firstOrNull
+        ?.environment;
     final hasVolumes = environmentVolumes.isNotEmpty || components.isNotEmpty;
     if ((base == null && probes.isEmpty) || (!hasVolumes && probes.isEmpty)) {
       _crossfadeEnvironment = null;
@@ -2399,7 +2413,12 @@ base class Scene implements SceneGraph {
   /// Discards the accumulated irradiance field so it refills from scratch,
   /// for a hard camera cut or a wholesale lighting change that should not
   /// converge in over the hysteresis tail.
-  void invalidateGlobalIllumination() => _irradianceField.invalidate();
+  void invalidateGlobalIllumination() => _loseIrradiance();
+
+  void _loseIrradiance() {
+    _heldIrradiance = null;
+    _irradianceField.invalidate();
+  }
 
   /// Where this scene's automatic settings sit on the quality ladder, and
   /// whether the renderer may lower them itself when frames overrun a
@@ -5485,7 +5504,7 @@ base class Scene implements SceneGraph {
               renderScene: renderScene,
               dimensions: dimensions,
               environmentMap: environmentMap,
-              environmentMapB: _crossfadeEnvironment,
+              environmentMapB: _crossfadeEnvironment ?? _roomEnvironment,
               environmentBlend: _crossfadeBlend,
               environmentIntensity: environmentIntensity,
               environmentTransform: environmentTransform,
@@ -5959,11 +5978,11 @@ base class Scene implements SceneGraph {
         renderScene: renderScene,
         dimensions: pixelSize,
         environmentMap: environmentMap,
-        environmentMapB: _crossfadeEnvironment,
+        environmentMapB: _crossfadeEnvironment ?? _roomEnvironment,
         environmentBlend: _crossfadeBlend,
         environmentIntensity: environmentIntensity,
         environmentTransform: environmentTransform,
-        skybox: skybox,
+        skybox: skybox ?? (captureLinearColor ? _behindRoom : null),
         enableMsaa: enableMsaa,
         directionalLight: light,
         directionalLightDirection: lightDirection,
@@ -5988,7 +6007,8 @@ base class Scene implements SceneGraph {
         ssaoBentNormals: ambientOcclusionCarriesBentNormals(ambientOcclusion),
         ssaoContactShadows: wantContactShadows && projectionValid,
         ssaoIndirectLight: wantIndirectLight && projectionValid,
-        irradianceField: irradianceBinding,
+        irradianceField:
+            irradianceBinding ?? (captureLinearColor ? _heldIrradiance : null),
         layerMask: view.layerMask,
         fog: fog,
         captureOpaqueColor: captureOpaqueColor,
@@ -6671,7 +6691,7 @@ base class Scene implements SceneGraph {
     if (atlas == null) return null;
     final sh = quality.sphericalHarmonics;
     if (sh) graph.addPass(IrradianceShPass(state: _irradianceField));
-    return IrradianceFieldBinding(
+    return _heldIrradiance = IrradianceFieldBinding(
       atlas: atlas,
       shTexture: sh ? _irradianceField.ensureShTexture() : null,
       layout: _irradianceField.layout!,
@@ -6682,6 +6702,10 @@ base class Scene implements SceneGraph {
       visibilityBias: settings.visibilityBias,
     );
   }
+
+  // The light of the frame before, which what a room mirrors is lit with. It
+  // is drawn ahead of this frame's light.
+  IrradianceFieldBinding? _heldIrradiance;
 
   Vector3? _irradianceCameraPosition;
   Vector3? _irradianceCameraForward;
@@ -6722,7 +6746,7 @@ base class Scene implements SceneGraph {
           if (!identical(chosen, _activeIrradianceVolume) ||
               chosen.consumeInvalidation()) {
             _activeIrradianceVolume = chosen;
-            _irradianceField.invalidate();
+            _loseIrradiance();
           }
           return (chosen.worldCenter, chosen.extents * 2.0, chosen.resolution);
         }

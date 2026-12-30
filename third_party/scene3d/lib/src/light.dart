@@ -1781,7 +1781,7 @@ class Lighting {
     final bits = frameLightingShaderFeatureBits(
       irradianceField: irradianceField != null,
       rectAreaLightCount: rectAreaLightCount,
-      environmentBlending: environmentMapB != null && environmentBlend > 0.0,
+      environmentBlending: environmentMapB != null,
       ambientOcclusion: ssaoMap != null || ssaoIndirectLight,
       pointShadowTileCount: pointShadowTileCount,
       spotShadowCount: spotShadowCount,
@@ -1808,8 +1808,7 @@ class Lighting {
   Set<LightingFeature> get usedLightingFeatures => {
     if (irradianceField != null) LightingFeature.irradianceField,
     if (rectAreaLightCount > 0) LightingFeature.rectAreaLights,
-    if (environmentMapB != null && environmentBlend > 0.0)
-      LightingFeature.environmentBlending,
+    if (environmentMapB != null) LightingFeature.environmentBlending,
     if (ssaoMap != null || ssaoIndirectLight) LightingFeature.ambientOcclusion,
     if (ssaoBentNormals || ssaoIndirectLight || specularOcclusionMode > 1.5)
       LightingFeature.advancedAmbientOcclusion,
@@ -1821,6 +1820,16 @@ class Lighting {
   /// A secondary environment cross-faded with [environmentMap] by
   /// [environmentBlend], or null when a single environment is in effect.
   final EnvironmentMap? environmentMapB;
+
+  /// The box in which smooth surfaces mirror [environmentMapB] whatever the
+  /// blend is, or null for none.
+  @internal
+  (Vector3 center, Vector3 extents)? get roomBox => switch (environmentMapB) {
+    EnvironmentMap(:final parallaxBoxCenter?, :final parallaxBoxHalfExtents?)
+        when environmentBlend == 0 =>
+      (parallaxBoxCenter, parallaxBoxHalfExtents),
+    _ => null,
+  };
 
   /// The factor blending [environmentMap] toward [environmentMapB] (`0` uses
   /// only [environmentMap], `1` only [environmentMapB]). Ignored when

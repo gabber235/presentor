@@ -151,9 +151,9 @@ highp vec4 Composite(MaterialInputs material, LightingResult result);
 // Lagarde and Zanuttini 2012, "Local Image-based Lighting With
 // Parallax-corrected Cubemap" (SIGGRAPH). Returns [r] unchanged when no
 // proxy is active.
-vec3 ParallaxCorrectReflection(highp vec3 world_pos, vec3 r) {
+vec3 ParallaxCorrectReflection(highp vec3 world_pos, vec3 r, float owner) {
   vec3 corrected = r;
-  if (frag_info.probe_box.w > 0.5) {
+  if (abs(frag_info.probe_box.w - owner) < 0.5) {
     highp vec3 center = frag_info.probe_box.xyz;
     highp vec3 half_ext = frag_info.probe_extents.xyz;
     // Nudge zero components so the slab division stays finite.
@@ -1402,7 +1402,7 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #else
   vec3 env_reflection =
       environment_transform *
-      ParallaxCorrectReflection(v_position, reflection_normal);
+      ParallaxCorrectReflection(v_position, reflection_normal, 1.0);
 #endif
 #ifdef FLUTTER_SCENE_CUSTOM_AMBIENT
   // The material supplies all of its indirect light (Composite()), so the
@@ -1531,6 +1531,25 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
 #endif
   }
 #endif  // FLUTTER_SCENE_NO_IRRADIANCE_FIELD
+#endif
+#if !defined(FLUTTER_SCENE_NO_ENVIRONMENT_BLEND) && \
+    !defined(FLUTTER_SCENE_NO_PARALLAX_REFLECTION)
+  // What a smooth surface inside a room mirrors is that room. The capture
+  // holds light as it left the walls, so no intensity scales it.
+  if (frag_info.probe_box.w > 1.5) {
+    highp vec3 beyond = max(abs(v_position - frag_info.probe_box.xyz) -
+                                frag_info.probe_extents.xyz,
+                            vec3(0.0));
+    float room = (1.0 - smoothstep(0.0, 0.3, length(beyond))) *
+                 (1.0 - smoothstep(0.15, 0.4, roughness));
+    if (room > 0.0) {
+      vec3 toward = ParallaxCorrectReflection(v_position, reflection_normal,
+                                              2.0);
+      prefiltered_color = mix(
+          prefiltered_color,
+          SampleRadianceEnv(prefiltered_radiance_b, toward, roughness), room);
+    }
+  }
 #endif
 #endif  // FLUTTER_SCENE_CUSTOM_AMBIENT
 

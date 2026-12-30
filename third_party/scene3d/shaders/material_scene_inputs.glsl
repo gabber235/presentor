@@ -59,7 +59,8 @@ uniform FragInfo {
   // probe_extents.xyz is the box half extents. When active, reflection
   // lookups intersect the reflected ray with the box and sample toward the
   // hit. These reuse the retired diffuse-SH uniform rows (SH now rides the
-  // sh_coefficients texture).
+  // sh_coefficients texture). At 2 the box belongs to the secondary
+  // environment, which only the smooth surfaces inside it mirror.
   highp vec4 probe_box;
   highp vec4 probe_extents;
   // Directional light: xyz = direction the light travels (toward the scene),

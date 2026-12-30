@@ -36,12 +36,16 @@ class FragmentLight {
     : _still = still,
       _materials = materials;
 
-  final LightTreeData _still;
+  LightTreeData _still;
   Float32List _materials;
   LightTreeData? _moving;
 
   /// Whether probes step away from surfaces they sit in or against.
   bool relocates = true;
+
+  /// Whether it skips a turn: the light stays as it is for this frame, and
+  /// what has changed is gone after in the next one.
+  bool waits = false;
 
   static const _wide = 1024;
   gpu.Texture? _stillTexture;
@@ -65,6 +69,13 @@ class FragmentLight {
     _stillTexture = null;
   }
 
+  /// Hands over other shapes that stand still for the next frame. The light
+  /// goes on from what it was.
+  set still(LightTreeData value) {
+    _still = value;
+    _stillTexture = null;
+  }
+
   Float32List _met = Float32List(0);
   EnvironmentMap? _metEnvironment;
   int _unchanged = 0;
@@ -78,6 +89,7 @@ class FragmentLight {
     required Matrix3 environmentTransform,
     required double environmentIntensity,
   }) {
+    if (waits) return true;
     if (LightTuning.restsAfter == 0) return false;
     final placement = field.placement!;
     final sun = renderScene.primaryDirectionalLight;

@@ -39,6 +39,12 @@ uniform TextureTransforms {
   highp vec4 emissive_rotation;
   highp vec4 occlusion_transform;
   highp vec4 occlusion_rotation;
+  // Grain: from the world to the surface's own space (three rows), then the
+  // size of a bump, its depth, the size of a patch and how uneven patches are.
+  highp vec4 grain_x;
+  highp vec4 grain_y;
+  highp vec4 grain_z;
+  highp vec4 grain;
 }
 texture_transforms;
 
@@ -52,6 +58,8 @@ texture_transforms;
 #else
 #define SLOT_TEXTURE(tex, uv, transform, rotation) texture(tex, uv)
 #endif
+
+#include <grain.glsl>
 
 // Fills the surface description for the standard glTF metallic-roughness
 // material from the FragInfo parameters and the material textures. The shared
@@ -177,6 +185,10 @@ void Surface(inout MaterialInputs material) {
                                   texture_transforms.emissive_transform,
                                   texture_transforms.emissive_rotation).rgb) *
         emissive_scale;
+  }
+
+  if (texture_transforms.grain.x > 0.0) {
+    AddGrain(material);
   }
 
   PrepareMaterial(material);

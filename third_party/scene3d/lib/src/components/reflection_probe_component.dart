@@ -57,6 +57,7 @@ class ReflectionProbeComponent extends Component {
     ReflectionProbeRefreshMode? refreshMode,
     this.timeSlice = true,
     this.affectDiffuse = true,
+    this.perSurface = false,
     this.layerMask = kRenderLayerAll,
     this.excludeNodes,
     this.near = 0.1,
@@ -83,6 +84,7 @@ class ReflectionProbeComponent extends Component {
       refreshMode = ReflectionProbeRefreshMode.onActivate,
       timeSlice = true,
       affectDiffuse = true,
+      perSurface = false,
       layerMask = kRenderLayerAll,
       near = 0.1,
       far = 100.0;
@@ -124,6 +126,14 @@ class ReflectionProbeComponent extends Component {
   /// lightmaps, irradiance fields, or scene ambient lighting are not
   /// double-counted (and skips the probe's diffuse SH projection pass).
   bool affectDiffuse;
+
+  /// Whether each surface decides by its own place whether it mirrors what
+  /// this probe captured, instead of the camera deciding for the whole view.
+  /// Smooth surfaces inside the box then show the room and everything outside
+  /// keeps the scene's environment, wherever the camera is. Rough surfaces
+  /// keep the environment too, dimmed by the light that reaches them. The
+  /// first such probe with a capture counts, while nothing cross-fades.
+  bool perSurface;
 
   /// Bitmask selecting which node layers render into this probe's capture.
   int layerMask;

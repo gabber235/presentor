@@ -20,6 +20,7 @@ The settings of `LightTuning` start at the values of the original, except where 
 ## A calmer and cheaper picture
 
 - `restsAfter` (`fragment_light.dart`, `scene.dart`): once nothing has changed for a while that the rays meet, the light stays as it is and costs nothing, also while the camera moves.
+- `FragmentLight.still` and `FragmentLight.waits`: the app can hand over other shapes that stand still, and can have the rays skip a frame that has other heavy work.
 - `material_lighting.glsl`: an opaque surface that faces away from a lamp skips it before it looks for its shadow.
 - `quickShadows`, `fewerShadowSamples`, `smoothShadows` (`material_shadow_sampling.glsl`, `light.dart`, `punctual_lights.dart`): stop early inside a shadow, and hide the steps of a thin edge.
 - `dimsMirror`: rough surfaces mirror less where little light arrives.
@@ -31,6 +32,13 @@ The settings of `LightTuning` start at the values of the original, except where 
 - `point_shadow.dart`: eight point lights may throw shadows, where the original stops at four.
 - `material_shadow_sampling.glsl`: a surface steps further out of the shadow of a point light the further it is from it and the more it slants. The original steps by one fixed length, which leaves stripes on far walls.
 - `fragment_light.dart`, `flutter_scene_light_trace.frag`, `gi_scene.dart`: the traced rays know sixteen lamps, and rectangles that give light besides points, spots and suns.
+
+## Rooms and surfaces
+
+- `SurfaceGrain` on `PhysicallyBasedMaterial` (`physically_based_material.dart`, `texture_transform_cache.dart`, `grain.glsl`, `flutter_scene_standard.frag`): fine bumps and uneven patches worked out in the shader from the place on the object, without a texture. A material without it draws as before.
+- `ReflectionProbeComponent.perSurface` (`reflection_probe_component.dart`, `light.dart`, `engine_lighting.dart`, `scene.dart`, `material_scene_inputs.glsl`, `material_lighting.glsl`): every surface decides by its own place whether it mirrors what the probe captured. The original lets the camera decide for the whole view, so one picture could not show a room and the world outside it. What the capture sees through an opening is the environment, not black.
+- `scene.dart`: what a probe captures is lit by the traced light of the picture before. The original lit it with the open sky alone, so a mirror in a dark room showed bright walls.
+- `material_shadow_sampling.glsl`: with `smoothShadows`, a shadow with an edge wider than 16 dots of its map is read with one smooth read per sample, which hides the pattern of the samples.
 
 ## Faults of the original
 
