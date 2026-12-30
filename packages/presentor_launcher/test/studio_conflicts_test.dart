@@ -239,6 +239,120 @@ void main() {
     );
   });
 
+  testWidgets("only the version on the slide has a border, and nothing moves "
+      "for it", (tester) async {
+    meet();
+    final studio = await openStudio(tester);
+    studio.openToChoose(
+      studio.conflicts.singleWhere((one) => one.key.first == _height.name),
+    );
+    await tester.pumpAndSettle();
+    List<bool> bordered() => [
+      for (final origin in [VersionOrigin.inUse, VersionOrigin.other])
+        tester
+            .widgetList<Material>(
+              find.ancestor(
+                of: _choice(origin),
+                matching: find.byType(Material),
+              ),
+            )
+            .map((material) => material.shape)
+            .whereType<RoundedRectangleBorder>()
+            .any((shape) => shape.side != BorderSide.none),
+    ];
+    List<Rect> places() => [
+      for (final text
+          in find
+              .descendant(
+                of: find.byKey(const ValueKey("studio_inspector")),
+                matching: find.byType(Text),
+              )
+              .evaluate())
+        tester.getRect(find.byWidget(text.widget)),
+    ];
+    expect(bordered(), [true, false], reason: "the slide shows what is in use");
+    final before = places();
+
+    await pointAt(tester, _choice(VersionOrigin.other));
+    expect(bordered(), [
+      false,
+      true,
+    ], reason: "the border should go to the version now on the slide");
+    expect(places(), before, reason: "no text should move with the border");
+  });
+
+  testWidgets("the keys reach a version and show it on the slide", (
+    tester,
+  ) async {
+    meetOnHeight();
+    await openStudio(tester);
+    bool focused() => Focus.of(
+      tester.element(
+        find.descendant(
+          of: _choice(VersionOrigin.other),
+          matching: find.text("Use this"),
+        ),
+      ),
+    ).hasPrimaryFocus;
+    for (var tab = 0; tab < 60 && !focused(); tab++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(focused(), isTrue, reason: "Tab should come to the button");
+    expect(
+      find.text("One 80.0 Aurora"),
+      findsOne,
+      reason: "the version in focus should show on the slide",
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(500.ms);
+    await tester.pumpAndSettle();
+    expect(folder.saved("height"), 80.0, reason: "Enter should choose it");
+  });
+
+  testWidgets("the keys go through the whole panel before they leave it", (
+    tester,
+  ) async {
+    meetOnHeight();
+    await tester.openControls(folder, [
+      _Page("One", [
+        _height,
+        for (var index = 0; index < 12; index++)
+          Knob.number("extra$index", 1, min: 0, max: 9),
+      ]),
+    ], size: const Size(1600, 1000));
+    final panel = tester.element(
+      find.byKey(const ValueKey("studio_inspector")),
+    );
+    bool inPanel() {
+      var found = false;
+      FocusManager.instance.primaryFocus?.context?.visitAncestorElements((one) {
+        found = one == panel;
+        return !found;
+      });
+      return found;
+    }
+
+    Future<int> tabWhile(bool Function() here) async {
+      var stops = 0;
+      for (; stops < 200 && here(); stops++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      return stops;
+    }
+
+    await tabWhile(() => !inPanel());
+    final first = await tabWhile(inPanel);
+    await tabWhile(() => !inPanel());
+    final second = await tabWhile(inPanel);
+
+    expect(first, greaterThan(26), reason: "every setting has two stops");
+    expect(second, first, reason: "each round should stop at the same places");
+  });
+
   testWidgets("choosing saves at once, and one undo opens the choice again", (
     tester,
   ) async {

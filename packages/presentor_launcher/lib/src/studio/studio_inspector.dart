@@ -34,10 +34,16 @@ class _Inspector extends StatelessWidget {
         border: Border(left: BorderSide(color: ChromeColors.line)),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
+      child: FocusTraversalGroup(
+        child: Focus(
+          debugLabel: "what a field of the inspector gives the focus back to",
+          skipTraversal: true,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
         ),
       ),
     );

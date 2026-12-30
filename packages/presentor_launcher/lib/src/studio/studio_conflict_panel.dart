@@ -56,8 +56,12 @@ class _ConflictPanelState extends State<_ConflictPanel> {
     _studio.look(version);
   }
 
-  void _point(ConflictVersion? version) {
-    if (!_studio.playing) _studio.look(version ?? _picked);
+  /// Shows [version] while the pointer or the focus is on it. Leaving it
+  /// changes nothing once another version is shown.
+  void _point(ConflictVersion version, {required bool on}) {
+    if (_studio.playing) return;
+    if (on) return _studio.look(version);
+    if (_studio.lookedAt == version) _studio.look(_picked);
   }
 
   @override
@@ -76,91 +80,86 @@ class _ConflictPanelState extends State<_ConflictPanel> {
       color: ChromeColors.text,
       onPressed: () => _studio.openToChoose(all[to % all.length]),
     );
-    return Container(
+    return AbsorbPointer(
       key: const ValueKey("studio_conflict"),
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF26241F),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: StudioColors.problem.withValues(alpha: .5)),
-      ),
-      child: AbsorbPointer(
-        absorbing: _settling != null || _studio.recording,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: 32,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      "Choose a version",
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: 14.0.chrome(
-                        weight: 650,
-                        color: StudioColors.problem,
-                      ),
+      absorbing: _settling != null || _studio.recording,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 32,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    "Choose a version",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: 14.0.chrome(
+                      weight: 650,
+                      color: StudioColors.problem,
                     ),
                   ),
-                  if (all.length > 1) ...[
-                    Text(
-                      "${at + 1} of ${all.length}",
-                      style: 12.0.chrome(color: ChromeColors.muted),
-                    ),
-                    step("Previous choice", Icons.chevron_left_rounded, at - 1),
-                    step("Next choice", Icons.chevron_right_rounded, at + 1),
-                  ],
+                ),
+                if (all.length > 1) ...[
+                  Text(
+                    "${at + 1} of ${all.length}",
+                    style: 12.0.chrome(color: ChromeColors.muted),
+                  ),
+                  step("Previous choice", Icons.chevron_left_rounded, at - 1),
+                  step("Next choice", Icons.chevron_right_rounded, at + 1),
                 ],
-              ),
+              ],
             ),
+          ),
+          Text(
+            "A merge found two versions of this. Both stay until you choose.",
+            style: 12.0.chrome(color: ChromeColors.muted),
+          ),
+          const SizedBox(height: 12),
+          Text(what, style: 17.0.chrome(weight: 650)),
+          const SizedBox(height: 2),
+          Text(where, style: 12.0.chrome(color: const Color(0xFFC6BAFF))),
+          const SizedBox(height: 10),
+          for (final version in versions)
+            _VersionCard(
+              key: ValueKey((conflict, version.origin)),
+              studio: _studio,
+              version: version,
+              versions: versions,
+              onPoint: (on) => _point(version, on: on),
+              onPick: () => _pick(version),
+              onChoose: () => _choose(() => _studio.choose(version)),
+            ),
+          if (all.length > 1) ...[
+            const SizedBox(height: 4),
             Text(
-              "A merge found two versions of this. Both stay until you choose.",
+              "All ${all.length} at once",
               style: 12.0.chrome(color: ChromeColors.muted),
             ),
-            const SizedBox(height: 12),
-            Text(what, style: 17.0.chrome(weight: 650)),
-            const SizedBox(height: 2),
-            Text(where, style: 12.0.chrome(color: const Color(0xFFC6BAFF))),
-            const SizedBox(height: 10),
-            for (final version in versions)
-              _VersionCard(
-                key: ValueKey((conflict, version.origin)),
-                studio: _studio,
-                version: version,
-                versions: versions,
-                onPoint: _point,
-                onPick: () => _pick(version),
-                onChoose: () => _choose(() => _studio.choose(version)),
-              ),
-            if (all.length > 1) ...[
-              const SizedBox(height: 4),
-              Text(
-                "All ${all.length} at once",
-                style: 12.0.chrome(color: ChromeColors.muted),
-              ),
-              for (final (origin, words) in [
-                (VersionOrigin.inUse, "Keep everything as it is now"),
-                (VersionOrigin.other, "Use the other version everywhere"),
-              ])
-                TextButton(
-                  key: ValueKey(("every", origin)),
-                  style: TextButton.styleFrom(
-                    alignment: Alignment.centerLeft,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    minimumSize: const Size(0, 28),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: ChromeColors.text,
-                    textStyle: 13.0.chrome(weight: 550),
+            for (final (origin, words) in [
+              (VersionOrigin.inUse, "Keep everything as it is now"),
+              (VersionOrigin.other, "Use the other version everywhere"),
+            ])
+              TextButton(
+                key: ValueKey(("every", origin)),
+                style: TextButton.styleFrom(
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  minimumSize: const Size(0, 28),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: ChromeColors.text,
+                  textStyle: 13.0.chrome(weight: 550),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
                   ),
-                  onPressed: () => _choose(() => _studio.chooseEvery(origin)),
-                  child: Text(words),
                 ),
-            ],
+                onPressed: () => _choose(() => _studio.chooseEvery(origin)),
+                child: Text(words),
+              ),
           ],
-        ),
+          const Divider(height: 28, color: ChromeColors.line),
+        ],
       ),
     );
   }
@@ -180,7 +179,7 @@ class _VersionCard extends StatelessWidget {
   final StudioController studio;
   final ConflictVersion version;
   final List<ConflictVersion> versions;
-  final ValueChanged<ConflictVersion?> onPoint;
+  final ValueChanged<bool> onPoint;
   final VoidCallback onPick;
   final VoidCallback onChoose;
 
@@ -200,19 +199,20 @@ class _VersionCard extends StatelessWidget {
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
-        onFocusChange: (focused) => onPoint(focused ? version : null),
+        onFocusChange: onPoint,
         child: Material(
-          color: const Color(0xFF1B1E25),
+          color: StudioColors.field,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(8),
-            side: BorderSide(
-              color: shown ? StudioColors.accent : ChromeColors.line,
-            ),
+            side: shown
+                ? const BorderSide(color: StudioColors.accent)
+                : BorderSide.none,
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             canRequestFocus: false,
-            onHover: (over) => onPoint(over ? version : null),
+            focusColor: Colors.transparent,
+            onHover: onPoint,
             onTap: onPick,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),

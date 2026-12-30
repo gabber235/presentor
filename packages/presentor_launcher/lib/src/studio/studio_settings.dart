@@ -136,8 +136,8 @@ class _SettingsState extends State<_Settings> {
   }
 }
 
-/// One control of the talk, in Studio's look. It stands out with its handle
-/// on the slide, and comes into view once that is taken.
+/// One control of the talk, in Studio's look. It stands out while the pointer
+/// is on its handle on the slide, and comes into view once that is taken.
 class _ControlLine extends StatefulWidget {
   const _ControlLine({required this.studio, required this.control, super.key});
 
@@ -150,8 +150,14 @@ class _ControlLine extends StatefulWidget {
 
 class _ControlLineState extends State<_ControlLine> {
   bool _wasTaken = false;
+  bool _under = false;
 
   bool get _active => widget.studio.activeControl == widget.control;
+
+  void _pointer({required bool under}) {
+    setState(() => _under = under);
+    widget.studio.pointAt(under ? widget.control : null);
+  }
 
   void _comeIntoView() {
     final taken = _active && widget.studio.takesControl;
@@ -178,16 +184,18 @@ class _ControlLineState extends State<_ControlLine> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: MouseRegion(
-        onEnter: (_) => widget.studio.pointAt(control),
-        onExit: (_) => widget.studio.pointAt(null),
+        onEnter: (_) => _pointer(under: true),
+        onExit: (_) => _pointer(under: false),
         child: AnimatedContainer(
           duration: 120.ms,
           padding: const EdgeInsets.fromLTRB(9, 5, 9, 9),
           decoration: BoxDecoration(
-            color: control is Knob ? null : const Color(0xFF1F232C),
+            color: control.knobs.length > 1 ? const Color(0xFF1F232C) : null,
             borderRadius: BorderRadius.circular(9),
             border: Border.all(
-              color: _active ? const Color(0x66C4B8FF) : Colors.transparent,
+              color: _active && !_under
+                  ? const Color(0x66C4B8FF)
+                  : Colors.transparent,
             ),
           ),
           child: StudioWatch(

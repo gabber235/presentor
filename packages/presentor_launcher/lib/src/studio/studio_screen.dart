@@ -761,7 +761,7 @@ class _PanelDividerState extends State<_PanelDivider> {
   }
 }
 
-class _ChromeButton extends StatelessWidget {
+class _ChromeButton extends StatefulWidget {
   const _ChromeButton({
     required this.label,
     required this.onPressed,
@@ -782,7 +782,21 @@ class _ChromeButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
+  State<_ChromeButton> createState() => _ChromeButtonState();
+}
+
+class _ChromeButtonState extends State<_ChromeButton> {
+  bool _ringed = false;
+
+  void _focused(bool focused) => setState(
+    () => _ringed =
+        focused &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional,
+  );
+
+  @override
   Widget build(BuildContext context) {
+    final _ChromeButton(:label, :icon, :on, :tint, :dense, :onPressed) = widget;
     final ink = onPressed == null
         ? ChromeColors.muted
         : on
@@ -790,9 +804,19 @@ class _ChromeButton extends StatelessWidget {
         : ChromeColors.text;
     return Material(
       color: on && onPressed != null ? tint : StudioColors.field,
-      borderRadius: BorderRadius.circular(8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: _ringed
+            ? const BorderSide(
+                color: ChromeColors.text,
+                width: 2,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
+        onFocusChange: _focused,
         onTap: onPressed,
         child: Padding(
           padding: EdgeInsets.symmetric(
