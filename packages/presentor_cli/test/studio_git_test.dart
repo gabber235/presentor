@@ -585,7 +585,9 @@ void main() {
       final ours = rows({"Blue": 5});
       final theirs = rows({"Blue": 3, "Red": 1});
       studioSides(
-        {scores: rows({"Blue": 3})},
+        {
+          scores: rows({"Blue": 3}),
+        },
         {scores: ours},
         {scores: theirs},
       );
