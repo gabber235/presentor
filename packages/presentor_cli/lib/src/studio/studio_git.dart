@@ -255,11 +255,22 @@ class _RowSide {
   final Map<String, StudioConflict> open;
 
   /// What it holds of the whole row.
-  Versions get whole => Versions(row, open[""]?.versions ?? const []);
+  Versions get whole => Versions(row, open: open[""]?.versions ?? const []);
+
+  /// What it holds of the whole row, for a merge from [base].
+  Versions wholeSince(_RowSide base) => Versions(
+    row,
+    open: whole.open,
+    isChosen:
+        row != null &&
+        base.open.keys.any(
+          (column) => column.isNotEmpty && !open.containsKey(column),
+        ),
+  );
 
   /// What it holds of [column].
   Versions at(String column) =>
-      Versions(row?[column], open[column]?.versions ?? const []);
+      Versions(row?[column], open: open[column]?.versions ?? const []);
 
   bool sameAs(_RowSide other) =>
       whole.sameAs(other.whole) &&
@@ -477,11 +488,12 @@ class _Merge {
     final (:base, :ours, :theirs) = sides;
     final met = Versions.meet(
       base.folded.whole,
-      ours.folded.whole,
-      theirs.folded.whole,
+      ours.folded.wholeSince(base.folded),
+      theirs.folded.wholeSince(base.folded),
       unknown: _isMarked,
     );
     final row = met.value as _Row?;
+    final rows = [met.value, ...met.open].cast<_Row?>();
     final values = jsonDecode(key) as List;
     _put(
       table,
@@ -512,11 +524,14 @@ class _Merge {
         key,
         column,
         sides,
-        left.every((version) => _same(version, held))
+        left.length < 2 &&
+                left.every(
+                  (version) => rows.any((row) => _same(row?[column], version)),
+                )
             ? Versions(held)
             : Versions(
                 held,
-                [
+                open: [
                   if (left.length == 1 || left.holds(held)) held,
                   ...left,
                 ].distinct,
@@ -536,10 +551,11 @@ class _Merge {
     final (:base, :ours, :theirs) = sides;
     final known = ours.open[column];
     if (met.open.isEmpty) return _open(table, key, column, null);
-    final before = column.isEmpty ? ours.whole : ours.at(column);
-    if (known != null && met.sameAs(before)) {
+    final held = column.isEmpty ? ours.whole : ours.at(column);
+    if (known != null && met.sameAs(held)) {
       return _open(table, key, column, known);
     }
+    final before = column.isEmpty ? base.row : base.row?[column];
     _open(
       table,
       key,
@@ -551,7 +567,8 @@ class _Merge {
         column: column.isEmpty ? null : column,
         base: switch (known ?? theirs.open[column]) {
           final conflict? => conflict.base,
-          null => column.isEmpty ? base.row : base.row?[column],
+          null when _isMarked(before) => null,
+          null => before,
         },
       ),
     );

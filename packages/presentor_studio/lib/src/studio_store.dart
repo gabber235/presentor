@@ -581,7 +581,7 @@ class StudioStore {
     final late = made.file != null && made.file != _file
         ? {
             for (final edit in made.edits)
-              if (edit.opensAny) edit,
+              if (edit.opensAny || made.whole) edit,
           }
         : const <RowEdit>{};
     final applied = _applyIn(db, held, made.without(late));

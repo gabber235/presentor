@@ -418,7 +418,7 @@ class StudioRows {
     return (
       rows: StudioRows._(rows._tables),
       writes: writes,
-      undo: touched.undoFrom(rows),
+      undo: touched.undoFrom(rows, whole: change.whole),
       skipped: StudioChange(skipped, brings: brings),
       count: count,
     );
@@ -566,7 +566,7 @@ class _Touched {
   /// The change that gives every row written what it held before, where the
   /// file still holds what [after] does: the row written last first, so what
   /// names a row goes before it.
-  StudioChange undoFrom(StudioRows after) {
+  StudioChange undoFrom(StudioRows after, {required bool whole}) {
     final edits = <RowEdit>[];
     final brings = <String, StudioSound>{};
     for (final MapEntry(key: (:table, :key), value: (:columns))
@@ -610,7 +610,7 @@ class _Touched {
         ),
       );
     }
-    return StudioChange(edits, brings: brings);
+    return StudioChange(edits, brings: brings, whole: whole);
   }
 }
 

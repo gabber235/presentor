@@ -70,13 +70,19 @@ Map<String, String> installPresentor(Directory folder, String program) {
 
 /// Builds the command line into [folder] and installs it there, for a git that
 /// runs its merge driver; returns the environment that finds it.
-Map<String, String> buildPresentor(Directory folder) {
-  final built = p.join(folder.path, "presentor");
+Map<String, String> buildPresentor(Directory folder) =>
+    installPresentor(folder, buildProgram("bin/presentor.dart", into: folder));
+
+/// Builds the program [source] of this package in a folder of its own [into]
+/// that one, and returns its path.
+String buildProgram(String source, {required Directory into}) {
+  final name = p.basenameWithoutExtension(source);
+  final built = p.join(into.path, name);
   final compiled = Process.runSync(dartExecutable, [
-    ...["build", "cli", "-t", "bin/presentor.dart", "-o", built],
+    ...["build", "cli", "-t", source, "-o", built],
   ]);
   if (compiled.exitCode != 0) throw StateError("${compiled.stderr}");
-  return installPresentor(folder, p.join(built, "bundle", "bin", "presentor"));
+  return p.join(built, "bundle", "bin", name);
 }
 
 /// The exit code of the last command run with [CommandRun.coded] that failed

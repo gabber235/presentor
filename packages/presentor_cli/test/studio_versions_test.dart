@@ -296,6 +296,47 @@ void main() {
     });
   });
 
+  test("branches that crossed do not say what the value was before", () {
+    void keep(String name, {required String from, required String merging}) {
+      repository
+        ..branch(name, from: from)
+        ..git(["merge", merging], stops: true)
+        ..write((rows) => rows.conflicts.single.keepingIn(rows))
+        ..commit();
+    }
+
+    repository.fork();
+    keep("eight", from: "a", merging: "b");
+    keep("nine", from: "b", merging: "a");
+    repository.git(["merge", "eight"], stops: true);
+
+    expect(repository.open, [
+      "One/start 9 of 9, 8",
+    ], reason: "both chose, and chose differently");
+    expect(
+      repository.rows.conflicts.single.base,
+      isNull,
+      reason: "they came from two values, so there is none to show as before",
+    );
+  });
+
+  test("a value someone kept is asked about where the row was removed", () {
+    repository
+      ..forkBell()
+      ..git(["merge", "louder"], stops: true)
+      ..commit()
+      ..branch("kept")
+      ..write(repository.rows.conflicts.single.keepingIn)
+      ..commit()
+      ..branch("removed", from: "main")
+      ..commit(_bell(null))
+      ..git(["merge", "kept"], stops: true);
+
+    expect(repository.open, [
+      "bell none of none, clip -6",
+    ], reason: "someone chose how loud it is, and someone else removed it");
+  });
+
   test("a setting that is removed later is one choice with the values", () {
     repository
       ..fork()

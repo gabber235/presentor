@@ -288,7 +288,7 @@ extension StudioConflictSettling on StudioConflict {
   /// The change that has the file with [rows] hold [side], one of the versions
   /// of it, and settles it, where the file still holds what [rows] do. A clip
   /// that goes leaves those that follow it where they are
-  /// ([StudioChange.removeClips]), and settles what else is open on it
+  /// ([StudioChange.removeClips]), where they still are, and settles what else is open on it
   /// ([StudioRows.endedBy]).
   ///
   /// Throws a [FormatException] when the file cannot hold [side], such as a
@@ -323,8 +323,18 @@ extension StudioConflictSettling on StudioConflict {
         : StudioChange([RowEdit(table, key, null)]);
     return [
       for (final edit in removal.edits)
-        if (edit.row != null)
-          edit
+        if (edit.row case final follower?)
+          RowEdit.patch(
+            table,
+            edit.key,
+            follower,
+            were: (
+              row: {
+                for (final column in follower.keys)
+                  column: rows.held(table, edit.key)?[column],
+              },
+            ),
+          )
         else
           RowEdit(
             table,
@@ -365,7 +375,7 @@ extension StudioConflictSettling on StudioConflict {
 @immutable
 class Versions {
   /// The [value] in use, with the versions that are [open].
-  const Versions(this.value, [this.open = const []]);
+  const Versions(this.value, {this.open = const [], this.isChosen = false});
 
   /// What [ours] and [theirs], both from [base], hold together: the one rule
   /// of a merge of a value and of what is open on it.
@@ -394,8 +404,8 @@ class Versions {
         ? ours.value
         : theirs.value;
     if (versions.length == 1) return Versions(versions.single);
-    final open = [value, ...versions].distinct;
-    return ours.sameAs(Versions(value, open)) ? ours : Versions(value, open);
+    final met = Versions(value, open: [value, ...versions].distinct);
+    return ours.sameAs(met) ? ours : met;
   }
 
   /// The value in use.
@@ -404,12 +414,17 @@ class Versions {
   /// The versions to choose from, none where nothing is left to choose.
   final List<Object?> open;
 
+  /// Whether someone chose a part of the value since the merge base, such as
+  /// one value of a row: it is set then, also where they kept what there was.
+  final bool isChosen;
+
   /// Whether it holds [version], in use or to choose.
   bool has(Object? version) => _same(value, version) || open.holds(version);
 
   /// Whether it holds the same as [other], in any order.
   bool sameAs(Versions other) =>
       _same(value, other.value) &&
+      isChosen == other.isChosen &&
       open.length == other.open.length &&
       open.every(other.open.holds);
 
@@ -424,7 +439,7 @@ class Versions {
   static bool _isNever(Object? version) => false;
 
   bool _isSetSince(Versions base, bool Function(Object? version) unknown) {
-    if (open.isEmpty && base.open.isNotEmpty) return true;
+    if (isChosen || open.isEmpty && base.open.isNotEmpty) return true;
     if (unknown(base.value)) return open.isEmpty || !base.open.holds(value);
     return !_same(value, base.value);
   }

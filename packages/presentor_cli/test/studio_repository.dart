@@ -5,6 +5,8 @@ import "package:presentor_cli/src/studio/studio_git_setup.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
+import "studio_test_files.dart";
+
 /// A git repository with one studio file, merged by the driver a talks
 /// folder has.
 class StudioRepository {
@@ -43,17 +45,66 @@ class StudioRepository {
   /// Runs git, and throws when it does not end as [stops] says: a merge that
   /// leaves something open stops.
   void git(List<String> arguments, {bool stops = false}) {
-    final done = Process.runSync(
-      "git",
-      arguments,
-      workingDirectory: folder.path,
-      environment: environment,
-    );
+    final done = run(arguments);
     if ((done.exitCode != 0) == stops) return;
     throw StateError(
-      "git ${arguments.join(" ")} ${stops ? "should stop" : "failed"}: "
+      "git ${arguments.join(" ")} ${stops ? "should stop" : "failed"}, "
+      "exit code ${done.exitCode}: "
       "${done.stdout}${done.stderr}",
     );
+  }
+
+  int _seconds = 1700000000;
+
+  /// Runs git and gives what it did. Every run is a second after the one before
+  /// it, so git orders commits the same way each time. A shell says how git
+  /// ended: about once in twenty thousand runs on a busy machine,
+  /// `Process.runSync` gives a number that is no exit code at all.
+  ProcessResult run(List<String> arguments) {
+    final date = "${_seconds++} +0000";
+    final done = Process.runSync(
+      posixShell,
+      ["-c", r'git "$@"; echo "$?"', "git", ...arguments],
+      workingDirectory: folder.path,
+      environment: {
+        ...environment,
+        "GIT_AUTHOR_DATE": date,
+        "GIT_COMMITTER_DATE": date,
+      },
+    );
+    final lines = "${done.stdout}".trimRight().split("\n");
+    final code = int.parse(lines.removeLast());
+    return ProcessResult(done.pid, code, lines.join("\n"), done.stderr);
+  }
+
+  /// The lines git answers with.
+  List<String> ask(List<String> arguments) => [
+    for (final line in "${run(arguments).stdout}".split("\n"))
+      if (line.isNotEmpty) line,
+  ];
+
+  final _read = <String, StudioRows>{};
+
+  /// What the file holds in [commit].
+  StudioRows rowsAt(String commit) {
+    final blob = ask(["rev-parse", "$commit:${StudioStore.file}"]).single;
+    return _read[blob] ??= _rowsOf(blob);
+  }
+
+  StudioRows _rowsOf(String blob) {
+    final held = File(p.join(folder.path, ".git", "$blob.db"));
+    final done = Process.runSync(
+      "git",
+      ["cat-file", "blob", blob],
+      workingDirectory: folder.path,
+      stdoutEncoding: null,
+    );
+    held.writeAsBytesSync(done.stdout as List<int>);
+    try {
+      return StudioStore.read(held.path, (store) => store.rows);
+    } finally {
+      held.deleteSync();
+    }
   }
 
   /// What the file holds.
