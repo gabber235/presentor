@@ -463,6 +463,42 @@ void main() {
           reason: "the slide that is shown should play with the new value",
         );
       });
+
+      test("is tried on a later slide with what it left there", () {
+        final before = Playthrough([
+          ...chapters,
+          const _Chapter(_counts, id: "last"),
+        ])..playAhead(() => true);
+        final tried = before.trying(higher, chapter: 3);
+        final whole = before.withOverrides(higher)..playAhead(() => true);
+        expect(
+          tried.worldAt(3)[_height]?.value,
+          whole.worldAt(3)[_height]?.value,
+          reason: "nothing should jump once the whole talk was played",
+        );
+        expect(
+          [for (var i = 0; i < 3; i++) tried.shares(i, before)],
+          [true, false, true],
+          reason: "only the slide whose script reads it should play again",
+        );
+      });
+
+      test("is tried on a later slide that has moved it since", () {
+        final before = Playthrough([
+          ...chapters,
+          _Chapter((ref) sync* {
+            yield ref.stage("sets", (ref) sync* {
+              yield _height(7, 1.seconds);
+            });
+          }, id: "sets"),
+          const _Chapter(_counts, id: "last"),
+        ])..playAhead(() => true);
+        expect(
+          before.trying(higher, chapter: 4).worldAt(4)[_height]?.value,
+          7,
+          reason: "what a slide after it gave should stay",
+        );
+      });
     });
   });
 
