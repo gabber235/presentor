@@ -71,9 +71,25 @@ List<(String, StudioSetting?)> parseStudioUnset(List<String> words) => [
     },
 ];
 
+/// What a studio file itself says there is to set.
+extension NamedCells on StudioRows {
+  /// Whether [cell] needs no play to know of it: a merge left versions of it to
+  /// choose from, or it is a setting the talk defines that has a value.
+  bool names(StudioCell cell) =>
+      conflicts.any(
+        (conflict) =>
+            conflict.table == StudioTable.settings.name &&
+            conflict.key.first == cell.key &&
+            conflict.key.last == cell.setting.name,
+      ) ||
+      cell.setting == StudioSetting.knob &&
+          holds(StudioTable.settings, [cell.key, cell.setting.name]);
+}
+
 /// Writes [cells] into the studio file [db] in one transaction, after
 /// checking that the play reaches each key with a kind that takes its
-/// setting ([StudioKeys.check]) and reading each value. Writing a cell
+/// setting ([StudioKeys.check]), unless the file names it itself
+/// ([NamedCells]), and reading each value. Writing a cell
 /// settles its conflict from a merge, and says so ([SaySettled]). Makes the file when the talk has
 /// none yet, and brings an older one up to date. Returns what it wrote, in
 /// the order given.
@@ -87,8 +103,9 @@ Map<StudioCell, Object> studioSet(
   List<StudioAssignment> cells,
 ) {
   final values = <StudioCell, Object>{};
+  final rows = StudioStore.read(db, (store) => store.rows);
   for (final (:key, :setting, :text) in cells) {
-    keys.check(key, setting);
+    if (!rows.names(setting.on(key))) keys.check(key, setting);
     values[setting.on(key)] = setting.value.parse(text);
   }
   final store = StudioStore.create(db);

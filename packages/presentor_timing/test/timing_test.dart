@@ -163,7 +163,7 @@ void main() {
     ]);
     expect(unreached.describe(), [
       "no stage has the key Launch/lifoff for its hold",
-      "no slide shown reads the knob trun",
+      "no slide shown reads trun",
     ], reason: "each setting should get one line in its kind's words");
     expect(unreached.toJson(), {
       "hold": ["Launch/lifoff"],

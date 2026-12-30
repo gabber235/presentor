@@ -121,7 +121,7 @@ extension DeckInspect on DeckSession {
     final knobs = take.knobSettings;
     lines
       ..add(_indent(timeline.toText()))
-      ..addAll([for (final knob in knobs) "  knob $knob"]);
+      ..addAll([for (final knob in knobs) "  setting $knob"]);
     json.add({
       "slide": slide + 1,
       ...timeline.toJson(),

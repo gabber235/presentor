@@ -92,7 +92,7 @@ DoctorFinding studioSoundsFinding(TalksFolder folder) {
 /// Whether any talk of [folder] has conflicts a git merge left in its
 /// studio file ([StudioStore.conflicts]).
 DoctorFinding studioConflictsFinding(TalksFolder folder) {
-  const check = "Studio conflicts";
+  const check = "Studio choices";
   final open = <String, int>{};
   final unreadable = <String>[];
   for (final talk in folder.talks) {
@@ -112,18 +112,15 @@ DoctorFinding studioConflictsFinding(TalksFolder folder) {
     );
   }
   if (open.isEmpty) {
-    return const DoctorFinding(
-      check,
-      DoctorLevel.ok,
-      "no studio file holds a conflict from a merge",
-    );
+    return const DoctorFinding(check, DoctorLevel.ok, "no choices left");
   }
   return DoctorFinding(
     check,
     DoctorLevel.problem,
-    "A merge left conflicts in the studio file of "
+    "Choices left in "
         "${[for (final MapEntry(key: talk, value: count) in open.entries) "$talk ($count)"].join(", ")}.",
-    "Run ${open.keys.map((talk) => "presentor studio show $talk").join("; ")} "
-        "and resolve each conflict with the command it gives.",
+    "Open Studio to compare versions or run "
+        "${open.keys.map((talk) => "presentor studio show $talk").join("; ")} "
+        "to see the choices.",
   );
 }

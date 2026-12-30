@@ -20,12 +20,12 @@ presentor studio <command> [arguments]
 The settings a talk's studio file (studio.db in the talk's folder) gives
 over its code, one row per key and setting: the hold of a stage, the
 length of a beat, the wait before it, the time (at) of a mark, the value
-of a knob. It also
+of a setting defined by the talk. It also
 holds the talk's sounds, the audio files in the audio folder of the
 talk's folder (kept in Git LFS), each named by the sha256 of its bytes,
 with their measured length and where they sound, and its clips, which
-place a sound on a stage or beat. The same audio is the same sound on
-every branch, so a merge only ever conflicts on a clip. A voice is the one
+place a sound on a stage or beat. Identical audio counts as one sound.
+You may still need to choose between edits to a clip. A voice is the one
 clip of its stage, keyed by it; a stage with a voice and no hold holds
 until the voice ends. Music starts once, the first time its key starts,
 and plays on across stages until it ends or the next music takes over.
@@ -38,7 +38,7 @@ For people and agents
   show <talk> [--json]          every stage, beat and mark with its start,
                                 its hold, length or at, whether each comes
                                 from the code, the studio or a voice, the
-                                clips, and any conflicts a merge left
+                                clips, and any choices left
   set <talk> <key> <setting>=<value> [<setting>=<value>]... [<key> ...]
                                 sets each named setting of each key: hold
                                 of a stage, length of a beat, wait before a
@@ -48,13 +48,12 @@ For people and agents
                                 play checks every key, and all are written
                                 at once or none
   unset <talk> <key>[:<setting>]...
-                                back to the values of the code: every
-                                setting of a key, or the one named
-  check <talk>                  studio settings and clips no play reaches,
-                                rows that do not read, audio that is gone
-                                and conflicts from a merge; exits non zero
-                                when there are any. Names the sounds no
-                                clip plays too, which is no failure
+                                restores the talk defaults: every setting of a
+                                key, or the one named
+  check <talk>                  reports unreachable settings and clips,
+                                unreadable rows, missing audio, and choices
+                                left. Exits with an error for any of these.
+                                Unused sounds alone are fine
 
 Clips and sounds
   clip add <talk> <key> <file> [track=voice|narration|sound|music] [id=..]
@@ -92,13 +91,13 @@ Clips and sounds
                                 all are written at once or none. A voice's
                                 id is its stage
   clip put <talk> <id> track=.. key=.. [sound=..] [<field>=<value>]...
-                                writes a whole clip, in place of the clip
-                                of that id, as a merge conflict prints it;
-                                a clip off the pick track needs its sound,
-                                a pick takes none: only pin sets it
-  clip rm <talk> <id>...        removes clips, and the conflicts a merge
-                                left on them (also of a clip already gone);
-                                their sounds and audio stay
+                                writes the entire clip with this id. Use the
+                                format in the version report. Use pin to
+                                choose a sound for a pick. Other tracks
+                                require a sound
+  clip rm <talk> <id>...        removes clips and clears their choices, even
+                                for clips already removed. Keeps the sounds
+                                and audio files
   pin <talk> <key> <sound>      pins the pick of the sound a beat hits at
                                 key (its start, a mark or its end) to any
                                 sound of the folder's library (presentor
@@ -110,12 +109,10 @@ Clips and sounds
   unpin <talk> <key>            leaves the pick to the library again;
                                 removes the row when it changes nothing
                                 else
-  sound prune <talk> [--yes]    lists the sounds no clip, note or code of
-                                the talk plays, and with --yes removes them
-                                and their audio. Sounds only grow on a
-                                branch, so a merge never loses one a clip
-                                plays; prune on purpose, such as on the
-                                main branch
+  sound prune <talk> [--yes]    lists unused sounds. With --yes, removes them
+                                and their audio files. Keeps sounds used by
+                                clips, notes, the talk's code, or versions
+                                you can still choose
 
 Notes of the presenter
   notes <talk> [--json]         what the presenter asks for on the timeline
@@ -140,15 +137,14 @@ Notes of the presenter
                                 changes a note: text, reply, state (open or
                                 check), key, offset, length, clip
   note put <talk> <note> key=.. [<field>=<value>]...
-                                writes a whole note, as a merge conflict
-                                prints it
+                                writes the entire note in the format shown in
+                                the version report
 
-For merges
+Choosing a version
   resolve <talk> <table> <row key as JSON> [<column>]
-                                keeps what the file holds now: ends one
-                                conflict without changing the value. The
-                                Studio window shows every version to choose
-                                from
+                                keeps the current version for this choice. The
+                                value stays the same. Open Studio to compare
+                                versions
 
 A write first brings a studio file of an older Presentor up to date.
 

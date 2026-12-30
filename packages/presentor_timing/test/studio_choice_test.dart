@@ -142,9 +142,9 @@ void main() {
       [for (var count = 0; count <= 3; count++) open.take(count).filmNote],
       [
         null,
-        "1 choice is still open. The film uses the version in use now.",
-        "2 choices are still open. The film uses the versions in use now.",
-        "3 choices are still open. The film uses the versions in use now.",
+        "1 choice left in this talk. The video uses the current version.",
+        "2 choices left in this talk. The video uses the current versions.",
+        "3 choices left in this talk. The video uses the current versions.",
       ],
       reason: "it should read as a sentence, and say nothing without any",
     );

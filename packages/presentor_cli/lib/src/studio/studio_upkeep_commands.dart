@@ -88,7 +88,7 @@ extension StudioUpkeepCommands on StudioFolder {
       row = (jsonDecode(key) as List).cast<Object?>();
     } on Object {
       throw FormatException(
-        '"$key" is no row key; give it as JSON, such as ["tick"]',
+        'Enter the row key as a JSON array, such as ["tick"]. Got "$key"',
       );
     }
     final conflicts = StudioTable.conflicts;
@@ -106,9 +106,9 @@ extension StudioUpkeepCommands on StudioFolder {
         if (held.rows.holds(conflicts, spot)) {
           return StudioChange([RowEdit(conflicts, spot, null)]);
         }
-        throw FormatException("No conflict on $named");
+        throw FormatException("No choice left for $named");
       });
-      stdout.writeln("Kept what the file holds of $named.");
+      stdout.writeln("Kept the current version of $named.");
       applied.saySettled();
     } finally {
       store.close();

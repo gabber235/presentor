@@ -50,6 +50,12 @@ class StudioKeys {
   /// names another kind, whose settings it names.
   void check(String key, StudioSetting setting) {
     if (reaches(setting.kind, key)) return;
+    if (setting == StudioSetting.knob) {
+      throw FormatException(
+        'The studio file has no value for "$key" yet. Change that setting in '
+        "Studio first",
+      );
+    }
     if (kindOf(key) case final kind?) {
       final settings = [
         for (final other in StudioSetting.values)

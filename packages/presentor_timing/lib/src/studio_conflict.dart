@@ -462,9 +462,9 @@ extension OpenChoices on Iterable<StudioConflict> {
   /// none is.
   String? get filmNote => switch (length) {
     0 => null,
-    1 => "1 choice is still open. The film uses the version in use now.",
+    1 => "1 choice left in this talk. The video uses the current version.",
     final count =>
-      "$count choices are still open. The film uses the versions in use now.",
+      "$count choices left in this talk. The video uses the current versions.",
   };
 }
 

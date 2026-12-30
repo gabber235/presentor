@@ -151,7 +151,10 @@ enum DeckOption {
   ),
 
   /// Sets a knob to a value, or to several values side by side.
-  knob("name=value", "set a knob (repeatable); shoot takes name=a,b,c"),
+  knob(
+    "name=value",
+    "try a value (repeatable). Use name=a,b,c with shoot to compare values",
+  ),
 
   /// Also renders a film of every frame.
   film(null, "also render every frame into an mp4"),

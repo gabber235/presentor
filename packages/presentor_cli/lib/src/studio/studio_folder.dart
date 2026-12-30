@@ -52,10 +52,27 @@ class StudioFolder {
 
   /// The conflicts a merge left in the studio file of [talk], each with the
   /// commands that resolve it.
-  List<(StudioConflict, ConflictCommands)> conflicts(Talk talk) => [
-    for (final conflict in talk.readStudio((store) => store.conflicts))
-      (conflict, conflict.commandsIn(talk.id, p.relative(talk.studioFile))),
-  ];
+  List<PrintedConflict> conflicts(Talk talk) {
+    final rows = talk.readStudio((store) => store.rows);
+    if (rows.conflicts.isEmpty) return const [];
+    final hasTheirs = gitHasTheirs(
+      p.dirname(talk.studioFile),
+      p.basename(talk.studioFile),
+    );
+    return [
+      for (final conflict in rows.conflicts)
+        (
+          conflict,
+          conflict.commandsIn(
+            talk.id,
+            p.relative(talk.studioFile),
+            rows: rows,
+            library: library,
+            hasTheirs: hasTheirs,
+          ),
+        ),
+    ];
+  }
 
   /// The studio file of [talk] opened to write, brought up to date first.
   StudioStore writable(Talk talk) => StudioStore.create(talk.studioFile);

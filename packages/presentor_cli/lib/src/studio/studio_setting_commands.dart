@@ -6,6 +6,8 @@ import "package:presentor_cli/src/studio/studio_cells.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_folder.dart";
+import "package:presentor_cli/src/studio/studio_keys.dart";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// The commands of a talk's settings.
 extension StudioSettingCommands on StudioFolder {
@@ -30,7 +32,7 @@ extension StudioSettingCommands on StudioFolder {
     stdout.write(out.text);
     if (conflicts.isEmpty) return;
     stdout.write(
-      "\n${[for (final (conflict, _) in conflicts) conflict].reportIn(talk.id, p.relative(talk.studioFile), GitMeeting.of(talk.package.path), rows: rows)}",
+      "\n${conflicts.reportIn(talk.id, p.relative(talk.studioFile), GitMeeting.of(talk.package.path), rows: rows)}",
     );
   }
 
@@ -39,12 +41,17 @@ extension StudioSettingCommands on StudioFolder {
     final talk = this.talk(id);
     final cells = parseStudioSet(words);
     talk.upgradeStudio();
-    final keys = await this.keys(id);
     final db = talk.studioFile;
+    final rows = talk.readStudio((store) => store.rows);
+    final keys = cells.every((cell) => rows.names(cell.setting.on(cell.key)))
+        ? const StudioKeys({})
+        : await this.keys(id);
     final written = studioSet(db, keys, cells);
     for (final MapEntry(key: (:key, :setting), :value) in written.entries) {
       stdout.writeln(
-        "Set the ${setting.name} of $key to ${setting.value.show(value)}.",
+        setting == StudioSetting.knob
+            ? "Set $key to ${setting.value.show(value)}."
+            : "Set the ${setting.name} of $key to ${setting.value.show(value)}.",
       );
     }
     stdout.writeln("Wrote ${written.length} settings to ${p.relative(db)}.");
@@ -57,8 +64,9 @@ extension StudioSettingCommands on StudioFolder {
     final removed = studioUnset(db, parseStudioUnset(words));
     stdout.writeln(
       removed > 0
-          ? "${words.join(", ")}: back to the values of the code "
-                "($removed settings removed from ${p.relative(db)})."
+          ? "Restored the talk defaults for ${words.join(", ")}. Removed "
+                "$removed setting${removed == 1 ? "" : "s"} from "
+                "${p.relative(db)}."
           : "${p.relative(db)} has no setting for ${words.join(", ")}.",
     );
   }

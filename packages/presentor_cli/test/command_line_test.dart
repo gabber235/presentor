@@ -492,9 +492,9 @@ void main() {
 
     group("a film of a talk with choices that are still open", () {
       const one =
-          "1 choice is still open. The film uses the version in use now.";
+          "1 choice left in this talk. The video uses the current version.";
       const three =
-          "3 choices are still open. The film uses the versions in use now.";
+          "3 choices left in this talk. The video uses the current versions.";
 
       Future<String> open(int count) async {
         final folder = await made();

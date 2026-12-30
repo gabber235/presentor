@@ -30,8 +30,8 @@ void writeStudioChange(
   final skipped = applied.skipped.edits;
   if (skipped.isEmpty) return;
   stderr.writeln(
-    "Skipped ${[for (final edit in skipped) "the ${edit.table.name} row ${edit.key.join(" ")}"].join(", ")}: "
-    "the file did not hold what the change was made from.",
+    "Skipped ${[for (final edit in skipped) "the ${edit.table.name} row ${edit.key.join(" ")}"].join(", ")}. "
+    "The file changed before this edit could be saved.",
   );
   throw const CommandException.reported(1);
 }
@@ -53,11 +53,13 @@ extension SaySettled on AppliedChange {
   /// Says every conflict it settled, with the versions there were.
   void saySettled() {
     for (final conflict in settled) {
-      stdout.writeln(
-        "Settled the merge conflict on ${conflict.label}: ours was "
-        "${conflict.show(conflict.ours)}, theirs "
-        "${conflict.others.map(conflict.show).join(", then ")}.",
-      );
+      stdout
+        ..writeln("Saved the choice for ${conflict.label}.")
+        ..writeln("  ours   ${conflict.show(conflict.ours)}")
+        ..writeln("  theirs ${conflict.show(conflict.theirs)}");
+      for (final side in conflict.more) {
+        stdout.writeln("  other  ${conflict.show(side)}");
+      }
     }
   }
 }

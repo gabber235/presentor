@@ -163,12 +163,14 @@ class DeckSession {
     for (final setting in take.knobSettings) {
       if (setting.problem case final problem?
           when asked.contains(setting.name)) {
-        throw ArgumentError(
-          'The knob "${setting.name}" does not take that value: $problem',
-        );
+        throw ArgumentError('Invalid value for "${setting.name}". $problem');
       }
     }
   }
+
+  String get _used => _knobsRead.isEmpty
+      ? "These slides use no talk settings."
+      : "These slides use ${_knobsRead.join(", ")}.";
 
   /// Adds a warning for every cell of the deck's own overrides (the
   /// studio's are the timeline's to report, once) that nothing reaches
@@ -184,8 +186,8 @@ class DeckSession {
       values: _,
     ) when _knowsKnobs && !_knobsRead.contains(knob)) {
       throw ArgumentError(
-        'No slide shown reads the knob "$knob", so all its values look the '
-        "same; knobs read: ${_knobsRead.isEmpty ? "none" : _knobsRead.join(", ")}",
+        'These slides don\'t use "$knob". Changing it would give identical '
+        "pictures. $_used",
       );
     }
     final found = Overrides({
@@ -194,11 +196,10 @@ class DeckSession {
       ...knobsOf(request.knobs).cells,
     }).unreachedIn(play, knobsRead: _knowsKnobs ? _knobsRead : null);
     if (found.isEmpty) return report;
-    final read = _knobsRead.isEmpty ? "none" : _knobsRead.join(", ");
     final warnings = [
       for (final line in found.describe())
         if (line.startsWith("no slide shown reads"))
-          "warning: $line; knobs read: $read"
+          "warning: $line. $_used"
         else
           "warning: $line",
     ];

@@ -696,12 +696,22 @@ int runStudioMerge(
     return 2;
   }
   if (inner || conflicts.isEmpty) return 0;
+  final talk = _talkOf(path);
+  final rows = StudioStore.read(ours, (store) => store.rows);
+  final fromRoot = p.isRelative(path) ? ":/$path" : path;
   stderr.write(
-    conflicts.reportIn(
-      _talkOf(path),
+    [
+      for (final conflict in conflicts)
+        (
+          conflict,
+          conflict.commandsIn(talk, fromRoot, rows: rows, hasTheirs: true),
+        ),
+    ].reportIn(
+      talk,
       path,
       GitMeeting.of(p.dirname(p.absolute(path)), driving: true),
-      rows: StudioStore.read(ours, (store) => store.rows),
+      rows: rows,
+      gitPath: fromRoot,
     ),
   );
   return 1;

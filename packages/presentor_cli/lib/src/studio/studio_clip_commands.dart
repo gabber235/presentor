@@ -174,13 +174,26 @@ extension StudioClipCommands on StudioFolder {
     final talk = this.talk(id);
     final changes = parseClipSet(words);
     talk.upgradeStudio();
-    final moves = changes.any(
-      (change) =>
-          change.$2.containsKey(ClipField.key) ||
-          change.$2.containsKey(ClipField.track) ||
-          change.$2.containsKey(ClipField.until),
+    final open = talk.readStudio((store) => store.conflicts);
+    bool isVersion(String clipId, ClipField field, String text) => open.any(
+      (conflict) =>
+          conflict.table == StudioTable.clips.name &&
+          conflict.key.first == clipId &&
+          conflict.column == field.columnName &&
+          conflict.versions.contains(text),
     );
-    final keys = moves ? await this.keys(id) : null;
+    final moved = {
+      for (final (clipId, values) in changes)
+        for (final field in [ClipField.key, ClipField.track, ClipField.until])
+          if (values[field] case final text?
+              when !isVersion(clipId, field, text))
+            clipId,
+    };
+    final unmoved = {
+      for (final (clipId, _) in changes)
+        if (!moved.contains(clipId)) clipId,
+    };
+    final keys = moved.isEmpty ? null : await this.keys(id);
     final library = this.library;
     final changed = <String, StudioClip>{};
     final fields = <String, Set<ClipField>>{};
@@ -239,7 +252,9 @@ extension StudioClipCommands on StudioFolder {
         }
         for (final clip in changed.values) {
           clip.checkAttachment(result);
-          if (keys != null) checkClipKey(keys, clip);
+          if (keys != null && !unmoved.contains(clip.id)) {
+            checkClipKey(keys, clip);
+          }
           held.layer.withLibrary(library).checkPickCut(clip);
         }
         return StudioChange([

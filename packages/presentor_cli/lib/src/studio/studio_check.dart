@@ -69,9 +69,8 @@ extension StudioCheck on StudioFolder {
         broken.isEmpty &&
         gone.isEmpty) {
       stdout.writeln(
-        "ok: every one of the $count studio settings and $clips clips of $id "
-        "is reached and reads, its audio is there, and no merge left a "
-        "conflict.",
+        "ok  $id  Checked $count setting${count == 1 ? "" : "s"} and $clips "
+        "clip${clips == 1 ? "" : "s"}. Audio is present. No choices left.",
       );
       return;
     }
@@ -178,7 +177,7 @@ extension StudioCheck on StudioFolder {
     }
     if (conflicts.isNotEmpty) {
       stderr.write(
-        [for (final (conflict, _) in conflicts) conflict].reportIn(
+        conflicts.reportIn(
           id,
           p.relative(talk.studioFile),
           GitMeeting.of(talk.package.path),

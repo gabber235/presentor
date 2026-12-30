@@ -277,7 +277,7 @@ void main() {
       DoctorFinding conflicts() => doctorFolder(
         root.path,
         flutterVersion: "3.50.3",
-      ).where((finding) => finding.check == "Studio conflicts").single;
+      ).where((finding) => finding.check == "Studio choices").single;
       expect(
         conflicts().level,
         DoctorLevel.ok,
@@ -392,7 +392,7 @@ void main() {
       final found = doctorFolder(
         root.path,
         flutterVersion: "3.50.3",
-      ).where((finding) => finding.check == "Studio conflicts").single;
+      ).where((finding) => finding.check == "Studio choices").single;
       expect(
         found.level,
         DoctorLevel.problem,

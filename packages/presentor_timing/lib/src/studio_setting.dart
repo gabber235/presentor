@@ -59,7 +59,7 @@ enum StudioKind {
   /// The line of a report that says no play reaches [keys] for [setting],
   /// such as `no stage has the key Launch/lifoff for its hold`.
   String unreached(StudioSetting setting, List<String> keys) => switch (this) {
-    knob => "no slide shown reads the knob ${keys.join(", ")}",
+    knob => "no slide shown reads ${keys.join(", ")}",
     _ => "no $name has the key ${keys.join(", ")} for its ${setting.name}",
   };
 }

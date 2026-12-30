@@ -522,7 +522,11 @@ void main() {
         {"S/1": 1100.ms, "S/2": 2100.ms, "S/3": 3300.ms},
         reason: "the file should hold ours in a conflict and theirs elsewhere",
       );
-      final commands = store.conflicts[0].commandsIn("intro", db);
+      final commands = store.conflicts[0].commandsIn(
+        "intro",
+        db,
+        rows: store.rows,
+      );
       expect(
         (commands.takeTheirs, commands.keepOurs),
         (
@@ -532,7 +536,7 @@ void main() {
         reason: "the commands should set either side's value of the cell",
       );
       expect(
-        store.conflicts[1].commandsIn("intro", db).takeTheirs,
+        store.conflicts[1].commandsIn("intro", db, rows: store.rows).takeTheirs,
         "presentor studio unset intro S/2:hold",
         reason: "taking a removal should unset only that cell",
       );
@@ -575,12 +579,18 @@ void main() {
       store.apply(StudioChange([RowEdit.cell(hold("S/1"), 1500.ms)]));
 
       expect(
-        conflicts.reportIn("intro", db, GitMeeting.merge, rows: store.rows),
+        [
+          for (final conflict in conflicts)
+            (conflict, conflict.commandsIn("intro", db, rows: store.rows)),
+        ].reportIn("intro", db, GitMeeting.merge, rows: store.rows),
         allOf(
           contains("ours   1100ms\n"),
-          contains("now    1500ms   (changed since the merge)"),
+          contains("now    1500ms   (current version)"),
           contains(
-            "keep now:    presentor studio resolve intro settings "
+            "  Use ours\n    presentor studio set intro S/1 hold=1100ms\n",
+          ),
+          contains(
+            "  Keep current version\n    presentor studio resolve intro settings "
             "'[\"S/1\",\"hold\"]' value",
           ),
         ),
@@ -784,8 +794,12 @@ void main() {
         for (final conflict in merge())
           conflict.key.first ?? "${conflict.key.first}": conflict,
       };
-      String take(String key) =>
-          conflicts[key]!.commandsIn("intro", db).takeTheirs;
+      final rows = StudioStore.read(at("ours.db"), (store) => store.rows);
+      final printed = {
+        for (final MapEntry(:key, value: conflict) in conflicts.entries)
+          key: (conflict, conflict.commandsIn("intro", db, rows: rows)),
+      };
+      String take(String key) => printed[key]!.$2.takeTheirs!;
 
       expect(shellWords(take("Intro/my title")), [
         "presentor",
@@ -799,9 +813,7 @@ void main() {
         shell.key,
         "hold=2500ms",
       ], reason: r"a key holding $(...) should reach the command as written");
-      final other = shellWords(
-        conflicts["c1"]!.commandsIn("intro", db).keepOurs,
-      );
+      final other = shellWords(printed["c1"]!.$2.keepOurs!);
       expect(
         other.sublist(1),
         ["studio", "resolve", "intro", "settings", '["c1","tempo"]'],
@@ -815,11 +827,11 @@ void main() {
         reason: "nothing from the other branch may run as shell",
       );
       expect(
-        conflicts.values.toList().reportIn(
+        printed.values.toList().reportIn(
           "intro",
           db,
           GitMeeting.merge,
-          rows: StudioStore.read(db, (store) => store.rows),
+          rows: rows,
         ),
         contains("\$(touch $pwned)"),
         reason: "the report should still show the value as written",

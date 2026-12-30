@@ -658,11 +658,11 @@ void main() {
 
       leave(three);
       await follow(
-        "3 choices are still open. The film uses the versions in use now.",
+        "3 choices left in this talk. The video uses the current versions.",
       );
       settle(three.sublist(1));
       await follow(
-        "1 choice is still open. The film uses the version in use now.",
+        "1 choice left in this talk. The video uses the current version.",
       );
       settle([three.first]);
       await follow(null);

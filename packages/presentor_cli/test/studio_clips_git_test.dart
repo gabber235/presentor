@@ -204,13 +204,19 @@ void main() {
     return "${met.stdout}${met.stderr}";
   }
 
-  /// The commands the merge printed for [side], `take theirs` or
-  /// `keep ours`, in the order of its conflicts.
-  List<String> printed(String output, String side) => [
-    for (final line in LineSplitter.split(output))
-      if (line.trim().startsWith("$side:"))
-        line.trim().substring(side.length + 1).trim(),
-  ];
+  /// The commands the merge printed for [side], `Use theirs` or `Use ours`,
+  /// in the order of its conflicts. Ours is what the file holds after a
+  /// merge, so where no command writes it, it is under
+  /// `Keep current version`.
+  List<String> printed(String output, String side) {
+    final lines = LineSplitter.split(output).toList();
+    return [
+      for (final (index, line) in lines.indexed)
+        if (line == "  $side" ||
+            side == "Use ours" && line == "  Keep current version")
+          lines[index + 1].trim(),
+    ];
+  }
 
   /// Runs `presentor studio` with [words] in this process, with a timeline
   /// of [_timeline], in the repository, and returns its exit code.
@@ -264,9 +270,9 @@ void main() {
     expect(
       output,
       allOf(
-        contains("both sides of the ${how.meeting.word}"),
-        contains("ours (${how.meeting.ours})"),
-        contains("theirs (${how.meeting.theirs})"),
+        contains("Choose a version for each item in "),
+        contains("ours = ${how.meeting.ours}\n"),
+        contains("theirs = ${how.meeting.theirs}\n"),
       ),
       reason: "the report should name the ${how.name} and what each side is",
     );
@@ -276,7 +282,7 @@ void main() {
     for (final conflict in settled.conflicts) {
       settled = settled
           .apply(
-            side == "take theirs"
+            side == "Use theirs"
                 ? conflict.taking(conflict.theirs, rows: settled)
                 : conflict.keepingIn(settled),
           )
@@ -311,7 +317,7 @@ void main() {
     );
     final closing = [
       for (final line in LineSplitter.split(output))
-        if (line.startsWith("Then: ")) line.substring("Then: ".length),
+        if (line.startsWith("git add ")) line,
     ];
     expect(
       closing,
@@ -661,7 +667,7 @@ void main() {
     }, timeout: Timeout(3.minutes));
 
     group("every printed command resolves its conflict in a ${how.name}", () {
-      for (final pick in ["take theirs", "keep ours"]) {
+      for (final pick in ["Use theirs", "Use ours"]) {
         test("a setting both sides changed: $pick", () async {
           final output = meet(
             how,
@@ -703,7 +709,7 @@ void main() {
                 "Launch/intro",
               ),
             ),
-            pick == "take theirs" ? isNull : 2.seconds,
+            pick == "Use theirs" ? isNull : 2.seconds,
             reason: "the file should hold the side $pick chose",
           );
         }, timeout: Timeout(3.minutes));
@@ -735,7 +741,7 @@ void main() {
 
           expect(
             talk.readStudio((store) => store.clips.single.gain),
-            pick == "take theirs" ? -9.0 : -3.0,
+            pick == "Use theirs" ? -9.0 : -3.0,
             reason: "the clip should have the gain of the side $pick chose",
           );
         }, timeout: Timeout(3.minutes));
@@ -758,7 +764,7 @@ void main() {
 
             await resolveAll(how, output, pick);
 
-            final kept = (pick == "take theirs") == (removed == "ours");
+            final kept = (pick == "Use theirs") == (removed == "ours");
             expect(
               talk.readStudio(
                 (store) => [
@@ -796,7 +802,7 @@ void main() {
 
             await resolveAll(how, output, pick);
 
-            final chosen = pick == "take theirs" ? theirs : ours;
+            final chosen = pick == "Use theirs" ? theirs : ours;
             expect(
               talk.readStudio(
                 (store) => [
@@ -858,7 +864,7 @@ void main() {
           );
           await resolveAll(how, output, pick);
 
-          final kept = pick == "take theirs" ? theirs : ours;
+          final kept = pick == "Use theirs" ? theirs : ours;
           expect(
             talk.readStudio(
               (store) => [
@@ -922,7 +928,7 @@ void main() {
                 for (final clip in store.clips) (clip.played, clip.cutOut),
               ],
             ),
-            [if (pick == "take theirs") (long, 1500.ms) else (short, null)],
+            [if (pick == "Use theirs") (long, 1500.ms) else (short, null)],
             reason: "the clip should be one side's whole clip",
           );
         }, timeout: Timeout(3.minutes));

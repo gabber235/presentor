@@ -22,7 +22,7 @@ class CommandLine {
     for (final (name, script) in [
       ("flutter", _flutter),
       ("dart", _dart),
-      ("ffmpeg", _start),
+      ("ffmpeg", _standIn),
     ]) {
       final file = File(p.join(folder.path, "sdk", name))
         ..createSync(recursive: true)
@@ -67,8 +67,41 @@ class CommandLine {
     int seconds = 0,
     bool flutter = true,
     String? studioJob,
-  }) => Process.run(
+  }) => _start(
     p.join(_folder.path, "built", "bundle", "bin", "presentor"),
+    arguments,
+    folder: folder,
+    failing: failing,
+    says: says,
+    resolves: resolves,
+    picture: picture,
+    seconds: seconds,
+    flutter: flutter,
+    studioJob: studioJob,
+  );
+
+  /// Has a shell in [folder] run [command], which can call `presentor`. A
+  /// headless run reports [report].
+  Future<ProcessResult> paste(
+    String command, {
+    required String folder,
+    Map<String, Object?>? report,
+  }) => _start("/bin/sh", ["-c", command], folder: folder, report: report);
+
+  Future<ProcessResult> _start(
+    String program,
+    List<String> arguments, {
+    required String folder,
+    String failing = "nothing",
+    String says = "It broke.",
+    String resolves = "0.0.0",
+    String picture = "slide_01",
+    int seconds = 0,
+    bool flutter = true,
+    String? studioJob,
+    Map<String, Object?>? report,
+  }) => Process.run(
+    program,
     arguments,
     workingDirectory: folder,
     includeParentEnvironment: false,
@@ -76,6 +109,7 @@ class CommandLine {
       "HOME": _folder.path,
       "PATH": [
         if (flutter) p.join(_folder.path, "sdk"),
+        p.join(_folder.path, "built", "bundle", "bin"),
         "/usr/local/bin",
         "/usr/bin",
         "/bin",
@@ -90,13 +124,14 @@ class CommandLine {
       "PICTURE": picture,
       "SECONDS_TO_RUN": "$seconds",
       "PRESENTOR_STUDIO_JOB": ?studioJob,
+      "REPORT": report == null ? "" : jsonEncode(report),
     },
     stdoutEncoding: utf8,
     stderrEncoding: utf8,
   );
 }
 
-const _start = r"""
+const _standIn = r"""
 #!/bin/sh
 name=$(basename "$0")
 echo "$name $*" >> "$CALLS"
@@ -106,7 +141,7 @@ esac
 """;
 
 const _flutter =
-    _start +
+    _standIn +
     r"""
 case "$1" in
   --version) echo '{"frameworkVersion": "3.50.3"}' ;;
@@ -134,12 +169,13 @@ case "$1" in
       echo "Film $film" >> "$out/report.txt"
     fi
     echo "{\"picture\": \"$out/$PICTURE.png\"}" > "$out/report.json"
+    if [ -n "$REPORT" ]; then printf '%s' "$REPORT" > "$out/report.json"; fi
     ;;
 esac
 """;
 
 const _dart =
-    _start +
+    _standIn +
     r"""
 case "$1 $2" in
   "pub add")

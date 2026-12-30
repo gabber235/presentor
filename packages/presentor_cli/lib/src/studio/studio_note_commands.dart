@@ -93,7 +93,14 @@ extension StudioNoteCommands on StudioFolder {
       talk,
       (held) {
         for (final note in notes) {
-          if (!held.rows.holds(StudioTable.notes, [note])) _note(held, note);
+          final isOpen = held.rows.conflicts.any(
+            (conflict) =>
+                conflict.table == StudioTable.notes.name &&
+                conflict.key.first == note,
+          );
+          if (!isOpen && !held.rows.holds(StudioTable.notes, [note])) {
+            _note(held, note);
+          }
         }
         return StudioChange([
           for (final note in notes) RowEdit(StudioTable.notes, [note], null),
