@@ -52,13 +52,13 @@ class _WindKind extends KnobKind<_Wind> {
   String show(_Wind value) => "${value.strength} from ${value.direction}";
 
   @override
-  Widget control(KnobEdit<_Wind> edit) => KnobSlider(
+  Widget control(KnobEdit<_Wind> edit) => KnobPart(
     edit.part(
       (wind) => wind.strength,
       (wind, strength) => _Wind(wind.direction, strength),
     ),
-    min: 0,
-    max: 10,
+    label: "Strength",
+    kind: const NumberKind(min: 0, max: 10),
   );
 
   @override
