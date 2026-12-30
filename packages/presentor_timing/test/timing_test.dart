@@ -86,6 +86,36 @@ void main() {
     );
   });
 
+  test("a knob holds lists and maps, which compare by what they hold", () {
+    final cell = StudioSetting.knob.on("scores");
+    List<Object?> rows() => [
+      {"player": "Blue", "points": 3},
+    ];
+    final given = rows();
+    final overrides = Overrides({cell: given});
+    expect(
+      Overrides.fromJson(overrides.toJson()),
+      overrides,
+      reason: "rows should travel through JSON unchanged",
+    );
+    given.clear();
+    expect(
+      overrides,
+      Overrides({cell: rows()}),
+      reason: "the overrides should not change with the list they were given",
+    );
+    expect(
+      Overrides({cell: rows()}).hashCode,
+      overrides.hashCode,
+      reason: "the same rows should be the same overrides in a map",
+    );
+    expect(
+      StudioValue.json.parse(StudioValue.json.show(rows())),
+      rows(),
+      reason: "rows should read back from the text a tool shows",
+    );
+  });
+
   test("every setting reads, shows and travels as JSON the same way", () {
     final samples = <StudioValue, (String, Object)>{
       StudioValue.duration: ("1.5s", 1500.ms),
