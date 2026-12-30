@@ -140,8 +140,8 @@ void main() {
     );
     expect(
       sides.area / square,
-      closeTo(600 * 40, 1),
-      reason: "The sides should be 40 high all around",
+      closeTo(600 * 40 + 200 * 100, 1),
+      reason: "The sides should be 40 high all around, and close it below",
     );
   });
 

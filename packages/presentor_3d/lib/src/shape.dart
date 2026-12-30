@@ -519,6 +519,7 @@ List<Piece> _pushedOut(Path path, double depth, double edge, Surface surface) {
   final sides = _CornerList();
   final top = _CornerList();
   final lid = <List<Vector3>>[];
+  final feet = Map<List<Vector3>, List<Vector3>>.identity();
   for (final ring in rings) {
     final normals = ring.sideNormals;
     final low = <(int, int)>[];
@@ -560,6 +561,7 @@ List<Piece> _pushedOut(Path path, double depth, double edge, Surface surface) {
         ..addAll(row);
     }
     lid.add(inner);
+    feet[inner] = ring;
   }
   for (final (outer, holes) in lid.nested) {
     final all = [outer, ...holes];
@@ -588,6 +590,13 @@ List<Piece> _pushedOut(Path path, double depth, double edge, Surface surface) {
         corners[triangles[at + 1]],
       ]);
     }
+    // What has no depth is a sheet, which has no side to see from below.
+    if (depth == 0) continue;
+    final under = [
+      for (final ring in all)
+        for (final point in feet[ring]!) sides.add(point, Vector3(0, 0, -1)),
+    ];
+    sides.indices.addAll([for (final at in triangles) under[at]]);
   }
   return [sides.piece(surface), top.piece(surface, top: true)];
 }
