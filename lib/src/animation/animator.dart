@@ -920,6 +920,9 @@ class Animator {
   /// its press.
   int get stageFrames => _frameFrom(_now) - (_record(_stage).pressFrame ?? 0);
 
+  /// How long from now the next frame of the talk is: nothing when one is now.
+  Duration get timeToFrame => _timeAt(_frameFrom(_now)) - _now;
+
   /// Plays [frames] whole frames of the talk on, as [tick] does: what a
   /// presentation plays, so its clock stays on the talk's frame grid
   /// ([origin]) and a stage pressed live begins on a frame of it.

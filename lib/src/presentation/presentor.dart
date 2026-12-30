@@ -381,6 +381,57 @@ class Presentor with ChangeNotifier {
     };
   }
 
+  final _waits = <bool Function()>[];
+  Duration _held = Duration.zero;
+
+  /// How long the clock stands still at most for a [holdWhile], so a talk
+  /// goes on without what never gets ready.
+  static const patience = Duration(seconds: 5);
+
+  /// Lets the clock stand still while something plays and [isWaiting] says
+  /// that a slide cannot show it yet, such as a scene that still loads, so
+  /// nothing of a move is missed. The callback that comes back ends it.
+  VoidCallback holdWhile(bool Function() isWaiting) {
+    bool entry() => isWaiting();
+    _waits.add(entry);
+    return () => _waits.remove(entry);
+  }
+
+  /// Whether the time that [passed] is not to be played ([holdWhile]).
+  bool _holds(Duration passed) {
+    if (_waits.isEmpty) return false;
+    if (_isSettled || !_waits.any((isWaiting) => isWaiting())) {
+      _held = Duration.zero;
+      return false;
+    }
+    _held += passed;
+    return _held <= patience;
+  }
+
+  int _between = 0;
+
+  /// The press that waits for the next frame of the talk, with the stage it
+  /// was pressed on, while the clock plays between frames.
+  ({Animator animator, int stage})? _press;
+
+  /// Plays all the real time that passes, and not only whole frames of the
+  /// talk ([framesPerSecond]), until the returned callback is called.
+  ///
+  /// On a screen with another pace than the talk, whole frames come now two
+  /// and then three refreshes apart, which shows in a move that fills the
+  /// screen, such as that of a camera. Stages still begin on a frame of the
+  /// talk: a press waits for it, at most a sixtieth of a second in which
+  /// everything moves on.
+  VoidCallback playBetweenFrames() {
+    _between++;
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      _between--;
+    };
+  }
+
   /// Whether the time since the last [tick] was spent resting.
   bool get _isResting => _resuming || !_awake.value;
 
@@ -526,7 +577,7 @@ class Presentor with ChangeNotifier {
   /// The animation plays whole frames of the talk
   /// ([framesPerSecond]): the frames nearest to the real time that
   /// passed, so a press of the presenter lands on a frame of the talk's
-  /// grid as a film's does.
+  /// grid as a film's does. See [playBetweenFrames] for the time in between.
   ///
   /// When the animation finishes after the presenter has moved past at least
   /// one stage of the slide (an exit animation), the presentation continues
@@ -535,18 +586,15 @@ class Presentor with ChangeNotifier {
   void tick(Duration elapsed) {
     if (elapsed < _elapsed) return;
     final passed = elapsed - _elapsed;
-    final deltaTime = _resuming ? Duration.zero : passed;
+    final deltaTime = _resuming || _holds(passed) ? Duration.zero : passed;
     _resuming = false;
     _countRest(passed);
     _elapsed = elapsed;
     _soughtTime = null;
-    const second = 1000000;
     _partFrame += deltaTime.inMicroseconds * framesPerSecond;
-    final frames = (_partFrame + second ~/ 2) ~/ second;
-    _partFrame -= frames * second;
     _tellRestingCues();
     _forward(() {
-      _play(frames);
+      _playPassed();
       _playOnByItself();
     });
     if (_scripts case final scripts?) scripts.advance(scripts.now + deltaTime);
@@ -579,7 +627,7 @@ class Presentor with ChangeNotifier {
     if (!animator.waitsForInput) return;
     final steps = playthrough.steps(_currentSlideIndex);
     final step = steps[min(animator.stage, steps.length - 1)];
-    if (animator.stageFrames < step.lengthFrames) return;
+    if (_press != null || animator.stageFrames < step.lengthFrames) return;
     final last =
         _currentSlideIndex == slides.length - 1 &&
         animator.stage >= steps.length - 1;
@@ -608,13 +656,50 @@ class Presentor with ChangeNotifier {
 
   static void _cancel(ScriptHandle handle) => handle.cancel();
 
-  void _play(int frames) {
+  /// Plays the time of [_partFrame]: all of it between frames of the talk,
+  /// and otherwise the whole frames nearest to it.
+  void _playPassed() {
+    const second = Duration.microsecondsPerSecond;
+    if (_between == 0) {
+      _pressNow();
+      final frames = (_partFrame + second ~/ 2) ~/ second;
+      _partFrame -= frames * second;
+      return _play(frames);
+    }
+    if (_partFrame < 0) return _play(0);
+    var time = Duration(microseconds: _partFrame ~/ framesPerSecond);
+    _partFrame -= time.inMicroseconds * framesPerSecond;
+    final left = _press?.animator.timeToFrame;
+    if (left != null && left <= time) {
+      _playFor(left);
+      _pressNow();
+      time -= left;
+    }
+    _playFor(time);
+  }
+
+  /// Makes the press that waited, unless the presenter has gone elsewhere.
+  void _pressNow() {
+    final press = _press;
+    _press = null;
+    final animator = _activeAnimator;
+    if (press == null || !identical(press.animator, animator)) return;
+    if (press.stage == animator!.stage) _goOn(animator);
+  }
+
+  void _play(int frames) =>
+      _advance((animator, ref) => animator.tickFrames(ref, frames));
+
+  void _playFor(Duration time) =>
+      _advance((animator, ref) => animator.tick(ref, time));
+
+  void _advance(
+    AnimatorResult Function(Animator animator, AnimationRef ref) play,
+  ) {
     final animator = _activeAnimator;
     if (animator == null) return;
 
-    final result = _seeded(
-      () => animator.tickFrames(animator.refIn(this), frames),
-    );
+    final result = _seeded(() => play(animator, animator.refIn(this)));
     if (result is! Finished || animator.stage == 0) return;
     _nextSlide();
   }
@@ -918,6 +1003,17 @@ class Presentor with ChangeNotifier {
         )) {
       return;
     }
+    if (_between > 0 && !_isResting && _press == null) {
+      if (animator.timeToFrame > Duration.zero) {
+        _press = (animator: animator, stage: animator.stage);
+        return;
+      }
+    }
+    _press = null;
+    _goOn(animator);
+  }
+
+  void _goOn(Animator animator) {
     _soughtTime = null;
     _hurrying = !animator.waitsForInput;
     if (_hurrying) _emit(PresentationHurry(isReview: _parked != null));

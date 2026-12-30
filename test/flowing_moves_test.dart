@@ -91,10 +91,17 @@ void main() {
       final how = speed == null ? "" : " in a stage at $speed times its speed";
       test("a press after $wait s$how flows on into the next move", () {
         final show = _Show([tour], speeds: {"tour/first": ?speed});
-        show
-          ..play((wait * 1000).round().ms);
-        final reached = const FlowCurve().transform(wait / 2 * (speed ?? 1) > 1 ? 1 : wait / 2 * (speed ?? 1)) * 100;
-        expect(show.camera, closeTo(reached, 2), reason: "The stage should play at its own speed");
+        show.play((wait * 1000).round().ms);
+        final reached =
+            const FlowCurve().transform(
+              wait / 2 * (speed ?? 1) > 1 ? 1 : wait / 2 * (speed ?? 1),
+            ) *
+            100;
+        expect(
+          show.camera,
+          closeTo(reached, 2),
+          reason: "The stage should play at its own speed",
+        );
         show.press();
         final stage = show.presentor.animationRef.animator.stage;
         show.play(4.seconds);
