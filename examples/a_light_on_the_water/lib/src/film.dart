@@ -58,6 +58,9 @@ class Chapter extends Slide {
   bool get hasFooter => false;
 
   @override
+  bool get movesWhileWaiting => true;
+
+  @override
   Turn turn(AnimationRef ref) => const Turn.cut();
 
   @override
