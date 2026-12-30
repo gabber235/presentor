@@ -51,6 +51,8 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_show(GTK_WIDGET(window));
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+  // Presentor: a talk with 3D (package:presentor_3d) draws with Flutter GPU.
+  fl_dart_project_set_enable_flutter_gpu(project, TRUE);
   // Flutter's windowing API, which opens every window but this first one
   // (runPresentor in package:presentor), needs Dart on the platform thread.
   fl_dart_project_set_ui_thread_policy(project,

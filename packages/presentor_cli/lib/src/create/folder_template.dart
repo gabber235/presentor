@@ -284,16 +284,19 @@ by `presentor generate`; `lib/main.dart` hands it to `runLauncher`.
 
 The platform folders are what `flutter create` makes, with these files
 written over by `presentor create` so the presenter view opens in a window
-of its own. Each says so at its top; keep them when you update the runner.
+of its own and a talk can draw in 3D. Each says so at its top; keep them when
+you update the runner.
 
 - `macos/Runner/AppDelegate.swift` starts the engine without a window.
 - `macos/Runner/Base.lproj/MainMenu.xib` has no window.
 - `macos/Runner/DebugProfile.entitlements` and `Release.entitlements` turn
   the sandbox off, so rehearsals can be recorded, and allow downloads for
   handouts.
-- `windows/runner/main.cpp` starts the engine without a window.
-
-Linux needs no change.
+- `macos/Runner/Info.plist` gives the reason for the microphone and switches
+  on Flutter GPU, which 3D is drawn with.
+- `windows/runner/main.cpp` starts the engine without a window and switches
+  on Flutter GPU.
+- `linux/runner/my_application.cc` switches on Flutter GPU.
 """;
 
   /// The `lib/main.dart` of the launcher package called [launcher].

@@ -1,0 +1,57 @@
+import "dart:io";
+
+import "package:path/path.dart" as p;
+import "package:presentor_cli/src/create/folder_template.dart";
+import "package:presentor_cli/src/doctor/doctor_finding.dart";
+import "package:presentor_cli/src/talks_folder.dart";
+
+/// The package that draws 3D on a slide.
+const spacePackage = "presentor_3d";
+
+/// The runner files that switch on Flutter GPU, which 3D draws with, by
+/// their path in the launcher, and what they say then. The web needs nothing.
+final _gpuSwitches = {
+  "linux/runner/my_application.cc": RegExp(
+    r"^\s*fl_dart_project_set_enable_flutter_gpu\(\s*\w+,\s*TRUE\)",
+    multiLine: true,
+  ),
+  "macos/Runner/Info.plist": RegExp(
+    r"<key>FLTEnableFlutterGPU</key>\s*<true\s*/>",
+  ),
+  "windows/runner/main.cpp": RegExp(
+    r"^\s*\w+\.set_enable_flutter_gpu\(true\)",
+    multiLine: true,
+  ),
+};
+
+/// Whether the launcher of [folder] can draw the 3D its talks hold, or `null`
+/// when no talk holds any.
+DoctorFinding? spaceFinding(TalksFolder folder) {
+  const check = "3D";
+  if (!folder.packages.any((it) => it.dependencies.contains(spacePackage))) {
+    return null;
+  }
+  final missing = [
+    for (final MapEntry(key: path, value: isOn) in _gpuSwitches.entries)
+      if (File(p.join(folder.root, FolderTemplate.launcherFolder, path))
+          case final file when file.existsSync())
+        if (!isOn.hasMatch(file.readAsStringSync()))
+          "${FolderTemplate.launcherFolder}/$path",
+  ];
+  if (missing.isEmpty) {
+    return const DoctorFinding(
+      check,
+      DoctorLevel.ok,
+      "The launcher can draw talks with 3D.",
+    );
+  }
+  return DoctorFinding(
+    check,
+    DoctorLevel.problem,
+    "A talk uses $spacePackage, but ${missing.join(" and ")} "
+        "${missing.length == 1 ? "does" : "do"} not switch on Flutter GPU, so "
+        "its 3D cannot be drawn.",
+    "Run presentor upgrade. Where it leaves a .presentor-new file, copy the "
+        "Flutter GPU lines from it.",
+  );
+}

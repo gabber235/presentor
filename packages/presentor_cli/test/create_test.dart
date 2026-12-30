@@ -255,6 +255,23 @@ void main() {
       }
     });
 
+    test("switches on Flutter GPU on every desktop, for talks with 3D", () {
+      for (final (path, line) in const [
+        (
+          "linux/runner/my_application.cc",
+          "fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+        ),
+        ("macos/Runner/Info.plist", "<key>FLTEnableFlutterGPU</key>"),
+        ("windows/runner/main.cpp", "project.set_enable_flutter_gpu(true);"),
+      ]) {
+        expect(
+          files["launcher/$path"],
+          contains(line),
+          reason: "$path lets the launcher draw 3D",
+        );
+      }
+    });
+
     test("refuses a talk name the folder uses itself", () {
       for (final name in ["launcher", "presentor", "talks_folder", "class"]) {
         expect(
@@ -459,6 +476,29 @@ void main() {
     );
   });
 
+  test("an upgrade replaces the Linux runner flutter create makes", () {
+    final root = Directory.systemTemp.createTempSync("stock_linux");
+    addTearDown(() => root.deleteSync(recursive: true));
+    const file = "linux/runner/my_application.cc";
+    final path = "${FolderTemplate.launcherFolder}/$file";
+    final gpu = RegExp(
+      "^.*(3D|flutter_gpu|Managed by Presentor).*\n",
+      multiLine: true,
+    );
+    File("${root.path}/$path")
+      ..createSync(recursive: true)
+      ..writeAsStringSync(runnerFiles[file]!.replaceAll(gpu, ""));
+    final change = planRunnerFiles(
+      root.path,
+      ManagedState(),
+    ).firstWhere((change) => change.path == path);
+    expect(
+      change.outcome,
+      ManagedOutcome.replaced,
+      reason: "a folder made before 3D gets the switch without a merge",
+    );
+  });
+
   test("runner files match the launcher of this repository", () {
     final launcher = Directory("../../apps/launcher");
     if (!launcher.existsSync()) {
@@ -481,7 +521,7 @@ void main() {
 }
 
 final _noteLines = RegExp(
-  "^(// (Managed by Presentor|view can open|talks folder)|<!-- Managed by Presentor)",
+  "^(// (Managed by Presentor|view can open|talks folder|draw in 3D)|<!-- Managed by Presentor)",
 );
 
 bool _isNote(String line) => _noteLines.hasMatch(line);

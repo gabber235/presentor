@@ -4,6 +4,7 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/doctor/doctor_finding.dart";
+import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/doctor/studio_checks.dart";
 import "package:presentor_cli/src/doctor/video_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
@@ -52,6 +53,7 @@ List<DoctorFinding> doctorFolder(
     if (Platform.isLinux &&
         folder.packages.any((p) => p.dependencies.contains("presentor_video")))
       linuxVideoFinding(),
+    ?spaceFinding(folder),
     talks,
     ...style,
     if (talks.level != DoctorLevel.problem &&

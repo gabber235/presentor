@@ -213,6 +213,64 @@ void main() {
       );
     }, skip: !Platform.isLinux);
 
+    group("a talk with 3D", () {
+      const linux = "launcher/linux/runner/my_application.cc";
+      void useSpace() {
+        const path = "talks/intro/pubspec.yaml";
+        write(
+          path,
+          read(
+            path,
+          ).replaceFirst("dependencies:", "dependencies:\n  presentor_3d: any"),
+        );
+      }
+
+      Iterable<DoctorFinding> spaceFindings() => doctorFolder(
+        root.path,
+        flutterVersion: "3.50.3",
+      ).where((finding) => finding.check == "3D");
+
+      test("is fine with the runner files Presentor writes", () {
+        makeFolder();
+        useSpace();
+        expect(
+          spaceFindings().single.level,
+          DoctorLevel.ok,
+          reason: "every desktop runner switches on Flutter GPU",
+        );
+      });
+
+      test("needs Flutter GPU in every runner the launcher has", () {
+        makeFolder();
+        useSpace();
+        write(
+          linux,
+          read(linux).replaceFirst("project, TRUE", "project, FALSE"),
+        );
+        final finding = spaceFindings().single;
+        expect(
+          finding.level,
+          DoctorLevel.problem,
+          reason: "without Flutter GPU the talk has no 3D",
+        );
+        expect(
+          finding.message,
+          allOf(contains(linux), isNot(contains("windows"))),
+          reason: "only the runner without the switch is named",
+        );
+      });
+
+      test("is not asked about in a folder without one", () {
+        makeFolder();
+        write(linux, "");
+        expect(
+          spaceFindings(),
+          isEmpty,
+          reason: "a folder without 3D hears nothing about it",
+        );
+      });
+    });
+
     test("names each problem with a fix", () {
       makeFolder();
       write(
