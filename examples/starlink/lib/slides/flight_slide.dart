@@ -6,6 +6,7 @@ import "package:presentor/style.dart";
 import "package:starlink/sky/flight.dart";
 import "package:starlink/sky/flight_art.dart";
 import "package:starlink/sky/tile_planet.dart";
+import "package:starlink/sky/title_controls.dart";
 import "package:starlink/sky/title_planet.dart";
 import "package:starlink/slides/title_slide.dart";
 import "package:starlink/sounds.dart";
@@ -211,7 +212,8 @@ class _Flight extends ConsumerWidget {
         focus: ref.watch(flightFocus),
         approach: ref.watch(flightApproach),
         dive: dive,
-        skyTime: ref.watch(skyTime),
+        skyTime: ref.watch(skyTime) + ref.watch(skyStart),
+        sun: titleSun(ref),
       ),
     );
     final lift = Curves.easeInCubic.transform(_part(dive, 0, 0.4));
@@ -219,12 +221,13 @@ class _Flight extends ConsumerWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = constraints.maxWidth / skyCanvas.width;
+        final place = ref.watch(titlePlace);
         return Stack(
           children: [
             Positioned.fill(child: painter),
             Positioned(
-              left: 134 * scale,
-              top: (300 - 90 * lift) * scale,
+              left: place.dx * scale,
+              top: (place.dy - 90 * lift) * scale,
               width: (textRight - 134) * scale,
               child: Opacity(opacity: 1 - lift, child: const TitleWords()),
             ),
@@ -279,6 +282,7 @@ class _FlightPainter extends CustomPainter {
     required this.approach,
     required this.dive,
     required this.skyTime,
+    required this.sun,
   });
 
   final SkyLook look;
@@ -300,6 +304,7 @@ class _FlightPainter extends CustomPainter {
   final double approach;
   final double dive;
   final double skyTime;
+  final TitleSun? sun;
 
   /// How visible the parts off the house's path to the Internet stay once
   /// the house is in focus.
@@ -410,6 +415,7 @@ class _FlightPainter extends CustomPainter {
     final title = TitlePlanetPainter(
       time: skyTime,
       look: look,
+      sun: sun,
       extras: 1 - Curves.easeOut.transform(_part(dive, 0, 0.35)),
     );
     canvas.drawFaded(alpha, () {
@@ -461,5 +467,6 @@ class _FlightPainter extends CustomPainter {
       old.approach != approach ||
       old.dive != dive ||
       old.skyTime != skyTime ||
+      old.sun != sun ||
       old.look != look;
 }
