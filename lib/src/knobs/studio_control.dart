@@ -401,6 +401,15 @@ class _RenderSizedAnyway extends RenderProxyBox {
     if (child?.hasSize ?? false) super.paint(context, offset);
   }
 
+  /// Leaves it to the child what is hit, as a handle can lie outside the
+  /// space it is measured in.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       (child?.hasSize ?? false) &&

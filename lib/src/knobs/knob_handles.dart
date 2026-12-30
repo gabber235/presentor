@@ -1,6 +1,7 @@
 import "dart:math";
 
 import "package:flutter/gestures.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -144,13 +145,18 @@ class KnobHandles extends StatefulWidget {
       1 /
       (context.dependOnInheritedWidgetOfExactType<_HandleScope>()?.scale ?? 1);
 
+  /// The slide around [context] in the units a handle there is drawn in, so
+  /// it can stay in sight, or null outside a slide, such as in a control.
+  static Rect? slideIn(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_HandleScope>()?.slide;
+
   @override
   State<KnobHandles> createState() => _KnobHandlesState();
 }
 
 /// Where the space of a knob lies on the slide, and how large one of its
 /// units is on the screen.
-typedef _Lie = ({Size size, Matrix4 transform, double scale});
+typedef _Lie = ({Size size, Matrix4 transform, double scale, Rect slide});
 
 class _KnobHandlesState extends State<KnobHandles> {
   Map<StudioControl, _Lie> _lies = const {};
@@ -204,13 +210,19 @@ class _KnobHandlesState extends State<KnobHandles> {
     if (!same) setState(() => _lies = lies);
   }
 
-  static _Lie _lieOf(RenderBox space, RenderBox own) => (
-    size: space.size,
-    transform: identical(space, own)
+  static _Lie _lieOf(RenderBox space, RenderBox own) {
+    final transform = identical(space, own)
         ? Matrix4.identity()
-        : space.getTransformTo(own),
-    scale: max(_widthOn(space.getTransformTo(null)), 0.0001),
-  );
+        : space.getTransformTo(own);
+    return (
+      size: space.size,
+      transform: transform,
+      scale: max(_widthOn(space.getTransformTo(null)), 0.0001),
+      slide: transform.determinant() == 0
+          ? Offset.zero & space.size
+          : MatrixUtils.inverseTransformRect(transform, Offset.zero & own.size),
+    );
+  }
 
   /// How wide [transform] draws one unit, also where it makes it smaller.
   static double _widthOn(Matrix4 transform) =>
@@ -222,31 +234,40 @@ class _KnobHandlesState extends State<KnobHandles> {
     children: [
       for (final MapEntry(key: control, value: edit) in widget.controls.entries)
         if (_lies[control] case final lie?)
-          Positioned(
+          Positioned.fill(
             key: ObjectKey(control),
-            left: 0,
-            top: 0,
-            width: lie.size.width,
-            height: lie.size.height,
-            child: Transform(
-              transform: lie.transform,
-              child: _HandleScope(
-                scale: lie.scale,
-                active: control == widget.active,
-                child: Listener(
-                  onPointerDown: (_) => _take(control),
-                  onPointerUp: (_) => _letGo(),
-                  onPointerCancel: (_) => _letGo(),
-                  child: MouseRegion(
-                    hitTestBehavior: HitTestBehavior.deferToChild,
-                    onEnter: (_) => _point(control, on: true),
-                    onExit: (_) => _point(control, on: false),
-                    child: ControlGuard(
-                      label: control.label,
-                      small: true,
-                      builder: (context) => control.buildHandle(context, edit),
+            child: Listener(
+              onPointerDown: (_) => _take(control),
+              onPointerUp: (_) => _letGo(),
+              onPointerCancel: (_) => _letGo(),
+              child: MouseRegion(
+                hitTestBehavior: HitTestBehavior.deferToChild,
+                onEnter: (_) => _point(control, on: true),
+                onExit: (_) => _point(control, on: false),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      width: lie.size.width,
+                      height: lie.size.height,
+                      child: Transform(
+                        transform: lie.transform,
+                        child: _HandleScope(
+                          scale: lie.scale,
+                          slide: lie.slide,
+                          active: control == widget.active,
+                          child: ControlGuard(
+                            label: control.label,
+                            small: true,
+                            builder: (context) =>
+                                control.buildHandle(context, edit),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -258,22 +279,55 @@ class _KnobHandlesState extends State<KnobHandles> {
 class _HandleScope extends InheritedWidget {
   const _HandleScope({
     required this.scale,
+    required this.slide,
     required this.active,
     required super.child,
   });
 
   final double scale;
+  final Rect slide;
   final bool active;
 
   @override
   bool updateShouldNotify(_HandleScope oldWidget) =>
-      scale != oldWidget.scale || active != oldWidget.active;
+      scale != oldWidget.scale ||
+      slide != oldWidget.slide ||
+      active != oldWidget.active;
+}
+
+/// The [KnobGrip]s of a handle that has several, such as the corners of a
+/// box. Each can be taken also where it lies outside the [KnobSpace] it is
+/// measured in.
+class KnobGrips extends Stack {
+  /// Holds [children], each as large as the slide or the space.
+  const KnobGrips({required super.children, super.key})
+    : super(fit: StackFit.expand, clipBehavior: Clip.none);
+
+  @override
+  RenderStack createRenderObject(BuildContext context) => _RenderGrips(
+    textDirection: textDirection ?? Directionality.maybeOf(context),
+    fit: fit,
+    clipBehavior: clipBehavior,
+  );
+}
+
+class _RenderGrips extends RenderStack {
+  _RenderGrips({super.textDirection, super.fit, super.clipBehavior});
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!hitTestChildren(result, position: position)) return false;
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
 }
 
 /// Something to take hold of, on the slide in Studio or in a control: a dot
-/// at a place, or a whole area. It keeps its size on the screen however small the slide is
-/// drawn, says its name while it is pointed at, and moves with the arrow
-/// keys once it was taken.
+/// beside a place, or a whole area. A dot points at its place and leaves in
+/// sight what lies there ([anchor]). It keeps its size on the screen however
+/// small the slide is drawn, stays on the slide when its place does not,
+/// says its name while it is pointed at, and moves with the arrow keys once
+/// it was taken.
 class KnobGrip<T extends Object> extends StatefulWidget {
   /// Creates a grip that changes [edit].
   const KnobGrip(
@@ -281,6 +335,7 @@ class KnobGrip<T extends Object> extends StatefulWidget {
     required this.at,
     required this.move,
     this.area,
+    this.anchor = Alignment.topLeft,
     this.shape = BoxShape.circle,
     this.cursor = SystemMouseCursors.move,
     super.key,
@@ -300,7 +355,13 @@ class KnobGrip<T extends Object> extends StatefulWidget {
   /// The area that can be taken hold of, outlined, or null for a dot.
   final Rect Function(T value)? area;
 
-  /// Whether the dot is round or square.
+  /// Which point of what is moved lies at the place, so the dot can stay
+  /// outside it: above and to the left of something placed by its top left
+  /// corner. With [Alignment.center] the dot is a ring around the place that
+  /// shows what is under it.
+  final Alignment anchor;
+
+  /// Whether the dot is round, with a tip at its place, or square.
   final BoxShape shape;
 
   /// The pointer over it.
@@ -316,6 +377,28 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
   (T, Offset)? _taken;
 
   static const _reach = 26.0;
+
+  /// How far the middle of a dot is from its place, on the screen.
+  double get _away => switch (widget.shape) {
+    BoxShape.circle => 2 + 8 * sqrt2,
+    BoxShape.rectangle => 7 * sqrt2,
+  };
+
+  /// Where the middle of the dot of [place] is, beside it and on [slide].
+  Offset _dotAt(Offset place, double unit, Rect? slide) {
+    final side = Offset(widget.anchor.x, widget.anchor.y);
+    final beside = side == Offset.zero
+        ? place
+        : place + side / side.distance * _away * unit;
+    final inside = slide?.deflate(
+      min(_GripPainter.radius * unit, slide.shortestSide / 2),
+    );
+    if (inside == null) return beside;
+    return Offset(
+      beside.dx.clamp(inside.left, inside.right),
+      beside.dy.clamp(inside.top, inside.bottom),
+    );
+  }
 
   @override
   void dispose() {
@@ -355,16 +438,12 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
     final area = widget.area?.call(value);
     final strong =
         _hovered || _taken != null || KnobHandles.isActiveIn(context);
+    final dot = _dotAt(at, unit, KnobHandles.slideIn(context));
     final reach =
-        area ??
-        Rect.fromCenter(
-          center: at,
-          width: _reach * unit,
-          height: _reach * unit,
-        );
+        area ?? Rect.fromCircle(center: dot, radius: _reach / 2 * unit);
     final named = widget.shape == BoxShape.circle && strong;
-    return Stack(
-      clipBehavior: Clip.none,
+    final below = area == null && widget.anchor.y > 0;
+    return KnobGrips(
       children: [
         Positioned.fromRect(
           rect: reach,
@@ -390,6 +469,8 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
                     painter: _GripPainter(
                       area: area != null,
                       shape: widget.shape,
+                      place: at - dot,
+                      isRing: widget.anchor == Alignment.center,
                       strong: strong,
                       unit: unit,
                     ),
@@ -401,15 +482,18 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
         ),
         if (named)
           Positioned(
-            left: at.dx,
+            left: area == null ? dot.dx : at.dx,
             top: at.dy,
             child: IgnorePointer(
               child: FractionalTranslation(
-                translation: const Offset(0, -1),
+                translation: Offset(0, below ? 0 : -1),
                 child: Transform.scale(
                   scale: unit,
-                  alignment: Alignment.bottomLeft,
-                  child: _GripName(widget.edit.label, dot: area == null),
+                  alignment: below ? Alignment.topLeft : Alignment.bottomLeft,
+                  child: _GripName(
+                    widget.edit.label,
+                    left: area == null ? 13 : 0,
+                  ),
                 ),
               ),
             ),
@@ -420,14 +504,14 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
 }
 
 class _GripName extends StatelessWidget {
-  const _GripName(this.name, {required this.dot});
+  const _GripName(this.name, {required this.left});
 
   final String name;
-  final bool dot;
+  final double left;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(left: dot ? 10 : 0, bottom: dot ? 8 : 6),
+    padding: EdgeInsets.only(left: left, top: 6, bottom: 6),
     child: DecoratedBox(
       decoration: BoxDecoration(
         color: const Color(0xF0191C23),
@@ -445,12 +529,21 @@ class _GripPainter extends CustomPainter {
   const _GripPainter({
     required this.area,
     required this.shape,
+    required this.place,
+    required this.isRing,
     required this.strong,
     required this.unit,
   });
 
+  /// How far the largest dot reaches from its middle, on the screen.
+  static const radius = 9.5;
+
   final bool area;
   final BoxShape shape;
+
+  /// The place, from the middle of the dot.
+  final Offset place;
+  final bool isRing;
   final bool strong;
   final double unit;
 
@@ -472,26 +565,56 @@ class _GripPainter extends CustomPainter {
       }
       return;
     }
-    final radius = (strong ? 7.0 : 5.5) * unit;
-    for (final (grown, color) in [
-      (2.5 * unit, const Color(0x99191C23)),
-      (1.5 * unit, const Color(0xFFFFFFFF)),
-      (0.0, strong ? const Color(0xFF7C6BE8) : const Color(0xFF9C8DF2)),
-    ]) {
+    const dark = Color(0x99191C23);
+    const light = Color(0xFFFFFFFF);
+    final ink = strong ? const Color(0xFF7C6BE8) : const Color(0xFF9C8DF2);
+    if (isRing) {
+      for (final (width, color) in [(5.0, dark), (3.5, light), (2.0, ink)]) {
+        canvas.drawCircle(
+          box.center,
+          (radius - 2.5) * unit,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = (strong ? width : width * .8) * unit
+            ..color = color,
+        );
+      }
+      return;
+    }
+    final inner = strong ? 7.0 : 5.5;
+    for (final (grown, color) in [(2.5, dark), (1.5, light), (0.0, ink)]) {
       final paint = Paint()..color = color;
       shape == BoxShape.circle
-          ? canvas.drawCircle(box.center, radius + grown, paint)
+          ? canvas.drawPath(_drop(box.center, (inner + grown) * unit), paint)
           : canvas.drawRect(
-              Rect.fromCircle(center: box.center, radius: radius * .8 + grown),
+              Rect.fromCircle(
+                center: box.center,
+                radius: (inner * .8 + grown) * unit,
+              ),
               paint,
             );
     }
+  }
+
+  /// A round dot of [radius] whose tip points at the place.
+  Path _drop(Offset center, double radius) {
+    final circle = Rect.fromCircle(center: center, radius: radius);
+    final far = min(radius * sqrt2, place.distance);
+    if (far <= radius * 1.05) return Path()..addOval(circle);
+    final half = acos(radius / far);
+    final tip = center + Offset.fromDirection(place.direction, far);
+    return Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..arcTo(circle, place.direction + half, 2 * (pi - half), false)
+      ..close();
   }
 
   @override
   bool shouldRepaint(_GripPainter old) =>
       old.area != area ||
       old.shape != shape ||
+      old.place != place ||
+      old.isRing != isRing ||
       old.strong != strong ||
       old.unit != unit;
 }

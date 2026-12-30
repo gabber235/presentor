@@ -134,9 +134,19 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   );
 
   /// A knob of a place on the slide, from the top left of the slide or of
-  /// the [KnobSpace] that names it. Studio offers it to drag.
-  static Knob<Offset> position(String name, Offset fallback, {String? label}) =>
-      Knob(name, fallback, label: label, kind: const PositionKind());
+  /// the [KnobSpace] that names it. Studio offers it to drag, with a dot
+  /// beside what lies there: say with [anchor] which point of it does.
+  static Knob<Offset> position(
+    String name,
+    Offset fallback, {
+    Alignment anchor = Alignment.topLeft,
+    String? label,
+  }) => Knob(
+    name,
+    fallback,
+    label: label,
+    kind: PositionKind(anchor: anchor),
+  );
 
   /// A knob of a place and a size on the slide, from the top left of the
   /// slide or of the [KnobSpace] that names it. Studio offers it to drag and

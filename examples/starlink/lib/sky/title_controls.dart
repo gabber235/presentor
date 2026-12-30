@@ -110,6 +110,7 @@ final _sunPanel = StudioPanel(
   handle: (context, sun) => sun.of(_sunUp).value
       ? KnobGrip(
           sun,
+          anchor: Alignment.center,
           at: (values) => sunPosition(
             values.read(_sunTurn) * math.pi / 180,
             values.read(_sunHeight),

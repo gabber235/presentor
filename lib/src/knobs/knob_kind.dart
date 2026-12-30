@@ -333,7 +333,10 @@ class ColorKind extends KnobKind<Color> {
 /// A place on the slide, in its units, dragged with a dot.
 class PositionKind extends KnobKind<Offset> {
   /// Creates a kind of place.
-  const PositionKind();
+  const PositionKind({this.anchor = Alignment.topLeft});
+
+  /// Which point of what is moved lies at the place ([KnobGrip.anchor]).
+  final Alignment anchor;
 
   @override
   Offset load(Object saved) => switch (saved) {
@@ -356,7 +359,7 @@ class PositionKind extends KnobKind<Offset> {
 
   @override
   Widget handle(KnobEdit<Offset> edit) =>
-      KnobGrip(edit, at: (at) => at, move: (_, to) => to);
+      KnobGrip(edit, at: (at) => at, move: (_, to) => to, anchor: anchor);
 }
 
 /// A place and a size on the slide, in its units, dragged by its middle and
@@ -437,9 +440,7 @@ class BoxKind extends KnobKind<Rect> {
   );
 
   @override
-  Widget handle(KnobEdit<Rect> edit) => Stack(
-    fit: StackFit.expand,
-    clipBehavior: Clip.none,
+  Widget handle(KnobEdit<Rect> edit) => KnobGrips(
     children: [
       KnobGrip(
         edit,
@@ -454,6 +455,7 @@ class BoxKind extends KnobKind<Rect> {
           cursor: x == y
               ? SystemMouseCursors.resizeUpLeftDownRight
               : SystemMouseCursors.resizeUpRightDownLeft,
+          anchor: Alignment(x.toDouble(), y.toDouble()),
           shape: BoxShape.rectangle,
           move: (box, to) => Rect.fromLTRB(
             x < 0 ? min(to.dx, box.right - _least) : box.left,

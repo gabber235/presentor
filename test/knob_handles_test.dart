@@ -6,9 +6,16 @@ final _place = Knob.position("place", const Offset(20, 30));
 
 /// A slide whose camera shows the space of [_place] at [zoom].
 class _Zoomed extends StatefulWidget {
-  const _Zoomed({required this.zoom});
+  const _Zoomed({
+    super.key,
+    this.zoom = 1,
+    this.knob,
+    this.offset = const Offset(100, 40),
+  });
 
   final double zoom;
+  final Knob<Offset>? knob;
+  final Offset offset;
 
   @override
   State<_Zoomed> createState() => _ZoomedState();
@@ -18,13 +25,15 @@ class _ZoomedState extends State<_Zoomed> {
   KnobValues values = KnobValues();
   int kept = 0;
 
+  Knob<Offset> get knob => widget.knob ?? _place;
+
   @override
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.ltr,
     child: SlideOverlay(
       overlay: KnobHandles(
         controls: {
-          _place: KnobEdit(
+          knob: KnobEdit(
             label: "Place",
             value: () => values,
             original: KnobValues.new,
@@ -35,16 +44,21 @@ class _ZoomedState extends State<_Zoomed> {
         },
       ),
       child: Transform.translate(
-        offset: const Offset(100, 40),
+        offset: widget.offset,
         child: Transform.scale(
           scale: widget.zoom,
           alignment: Alignment.topLeft,
-          child: KnobSpace(knobs: [_place], child: const SizedBox.expand()),
+          child: KnobSpace(knobs: [knob], child: const SizedBox.expand()),
         ),
       ),
     ),
   );
 }
+
+Finder get _dot => find.descendant(
+  of: find.byType(KnobGrip<Offset>),
+  matching: find.byType(CustomPaint),
+);
 
 void main() {
   testWidgets("a handle in a zoomed space lies and moves in its units", (
@@ -52,16 +66,14 @@ void main() {
   ) async {
     await tester.pumpWidget(const _Zoomed(zoom: 2));
     await tester.pump();
-    final grip = find.byType(KnobGrip<Offset>);
-    Offset dot() => tester.getCenter(
-      find.descendant(of: grip, matching: find.byType(CustomPaint)),
-    );
+    const place = Offset(100 + 2 * 20, 40 + 2 * 30);
+    final beside = tester.getCenter(_dot) - place;
     expect(
-      dot(),
-      const Offset(100 + 2 * 20, 40 + 2 * 30),
+      beside,
+      within(distance: 15, from: Offset.zero),
       reason: "the dot should lie where the camera shows the place",
     );
-    await tester.dragFrom(dot(), const Offset(80, 0));
+    await tester.dragFrom(tester.getCenter(_dot), const Offset(80, 0));
     await tester.pump();
     final state = tester.state<_ZoomedState>(find.byType(_Zoomed));
     expect(
@@ -75,9 +87,74 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(
-      dot(),
-      const Offset(160, 70),
+      tester.getCenter(_dot),
+      within(distance: 0.01, from: const Offset(160, 70) + beside),
       reason: "the dot should follow the camera",
     );
+  });
+
+  testWidgets("a dot leaves in sight what lies at its place", (tester) async {
+    for (final anchor in const [
+      Alignment.topLeft,
+      Alignment.topRight,
+      Alignment.bottomCenter,
+    ]) {
+      final knob = Knob.position("at", const Offset(90, 80), anchor: anchor);
+      await tester.pumpWidget(_Zoomed(key: ValueKey(anchor), knob: knob));
+      await tester.pump();
+      final label =
+          const Offset(190, 120) - anchor.alongSize(const Size(60, 20)) &
+          const Size(60, 20);
+      final dot = Rect.fromCircle(center: tester.getCenter(_dot), radius: 8);
+      expect(
+        dot.overlaps(label),
+        isFalse,
+        reason: "a label hung by its $anchor should not be under the dot",
+      );
+    }
+    final knob = Knob.position(
+      "at",
+      const Offset(90, 80),
+      anchor: Alignment.center,
+    );
+    await tester.pumpWidget(_Zoomed(key: const ValueKey("sun"), knob: knob));
+    await tester.pump();
+    expect(
+      tester.getCenter(_dot),
+      const Offset(190, 120),
+      reason: "the ring of something held by its middle lies around it",
+    );
+  });
+
+  testWidgets("a dot can be taken at the edge of the slide and of a space", (
+    tester,
+  ) async {
+    for (final (name, at, offset) in const [
+      ("in the corner of the slide", Offset.zero, Offset.zero),
+      ("off the slide", Offset(-90, 700), Offset.zero),
+      ("in the corner of a space", Offset.zero, Offset(100, 40)),
+    ]) {
+      final knob = Knob.position("at", at);
+      await tester.pumpWidget(
+        _Zoomed(key: ValueKey(name), knob: knob, offset: offset),
+      );
+      await tester.pump();
+      final dot = Rect.fromCircle(center: tester.getCenter(_dot), radius: 8);
+      expect(
+        (Offset.zero & const Size(800, 600)).expandToInclude(dot),
+        Offset.zero & const Size(800, 600),
+        reason: "the dot of a place $name should be whole on the slide",
+      );
+      await tester.dragFrom(
+        dot.center - const Offset(5, 5),
+        const Offset(30, 20),
+      );
+      await tester.pump();
+      expect(
+        tester.state<_ZoomedState>(find.byType(_Zoomed)).values.read(knob),
+        at + const Offset(30, 20),
+        reason: "the dot of a place $name should be there to take",
+      );
+    }
   });
 }
