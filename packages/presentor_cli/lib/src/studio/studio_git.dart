@@ -261,12 +261,19 @@ class _RowSide {
   Versions wholeSince(_RowSide base) => Versions(
     row,
     open: whole.open,
-    isChosen:
+    isTouched:
         row != null &&
-        base.open.keys.any(
-          (column) => column.isNotEmpty && !open.containsKey(column),
-        ),
+        {
+          ...open.keys,
+          ...base.open.keys,
+        }.any((column) => column.isNotEmpty && !_isOpenAs(base, column)),
   );
+
+  /// Whether the same versions of [column] are open as on [other].
+  bool _isOpenAs(_RowSide other, String column) => Versions(
+    null,
+    open: at(column).open,
+  ).sameAs(Versions(null, open: other.at(column).open));
 
   /// What it holds of [column].
   Versions at(String column) =>
@@ -519,20 +526,23 @@ class _Merge {
         theirs.at(column),
       );
       final held = row?[column];
+      final inRows = [
+        for (final row in rows) ?row,
+      ].map((row) => row[column]).toList();
+      final isInRows = left.length < 2 && left.every(inRows.holds);
+      final inUse = row != null || inRows.isEmpty ? [held] : inRows;
       _settle(
         table,
         key,
         column,
         sides,
-        left.length < 2 &&
-                left.every(
-                  (version) => rows.any((row) => _same(row?[column], version)),
-                )
+        isInRows
             ? Versions(held)
             : Versions(
                 held,
                 open: [
-                  if (left.length == 1 || left.holds(held)) held,
+                  for (final version in inUse)
+                    if (left.length == 1 || left.holds(version)) version,
                   ...left,
                 ].distinct,
               ),
@@ -634,8 +644,6 @@ String _literal(Object? value) => switch (value) {
     "X'${value.map((byte) => byte.toRadixString(16).padLeft(2, "0")).join()}'",
   _ => throw StateError("No SQL value: $value"),
 };
-
-bool _same(Object? a, Object? b) => [a].holds(b);
 
 String _where(StudioTable table, String key) {
   final values = jsonDecode(key) as List;

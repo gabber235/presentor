@@ -337,6 +337,35 @@ void main() {
     ], reason: "someone chose how loud it is, and someone else removed it");
   });
 
+  test("a row that is gone adds no version to a value of it", () {
+    void keep() => repository
+      ..write(repository.rows.conflicts.single.keepingIn)
+      ..commit();
+
+    repository
+      ..forkBell()
+      ..git(["merge", "louder"], stops: true)
+      ..commit()
+      ..branch("removed");
+    keep();
+    repository
+      ..commit(_bell(null))
+      ..branch("quiet", from: "louder~1")
+      ..commit(_bell(-3))
+      ..on("main");
+    keep();
+    repository
+      ..git(["merge", "quiet"], stops: true)
+      ..commit()
+      ..on("removed")
+      ..git(["merge", "main"], stops: true);
+
+    expect(repository.open, [
+      "bell none of none, clip -6",
+      "bell none of -6, -3",
+    ], reason: "without the bell it is not set to no volume");
+  });
+
   test("a setting that is removed later is one choice with the values", () {
     repository
       ..fork()

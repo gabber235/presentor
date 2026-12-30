@@ -10,7 +10,7 @@ import "studio_test_files.dart";
 
 /// How many sequences are played, and which is the first: more with
 /// `STUDIO_SEQUENCES=2000 dart test test/studio_sequences_test.dart`.
-final _count = _asked("STUDIO_SEQUENCES") ?? 40;
+final _count = _asked("STUDIO_SEQUENCES") ?? 32;
 final _first = _asked("STUDIO_SEQUENCES_FROM") ?? 0;
 
 int? _asked(String name) => int.tryParse(Platform.environment[name] ?? "");

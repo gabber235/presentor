@@ -375,7 +375,7 @@ extension StudioConflictSettling on StudioConflict {
 @immutable
 class Versions {
   /// The [value] in use, with the versions that are [open].
-  const Versions(this.value, {this.open = const [], this.isChosen = false});
+  const Versions(this.value, {this.open = const [], this.isTouched = false});
 
   /// What [ours] and [theirs], both from [base], hold together: the one rule
   /// of a merge of a value and of what is open on it.
@@ -414,9 +414,10 @@ class Versions {
   /// The versions to choose from, none where nothing is left to choose.
   final List<Object?> open;
 
-  /// Whether someone chose a part of the value since the merge base, such as
-  /// one value of a row: it is set then, also where they kept what there was.
-  final bool isChosen;
+  /// Whether other versions are open on a part of the value than in the merge
+  /// base, such as on one value of a row: it is set then, also where someone
+  /// chose what there was, or where a merge left more to choose.
+  final bool isTouched;
 
   /// Whether it holds [version], in use or to choose.
   bool has(Object? version) => _same(value, version) || open.holds(version);
@@ -424,7 +425,7 @@ class Versions {
   /// Whether it holds the same as [other], in any order.
   bool sameAs(Versions other) =>
       _same(value, other.value) &&
-      isChosen == other.isChosen &&
+      isTouched == other.isTouched &&
       open.length == other.open.length &&
       open.every(other.open.holds);
 
@@ -439,7 +440,7 @@ class Versions {
   static bool _isNever(Object? version) => false;
 
   bool _isSetSince(Versions base, bool Function(Object? version) unknown) {
-    if (isChosen || open.isEmpty && base.open.isNotEmpty) return true;
+    if (isTouched || open.isEmpty && base.open.isNotEmpty) return true;
     if (unknown(base.value)) return open.isEmpty || !base.open.holds(value);
     return !_same(value, base.value);
   }

@@ -288,6 +288,13 @@ class _Sequence {
         () => "it leaves nothing to choose, or the same twice: $conflict",
       );
       if (versions.length > 2) count("several");
+      check(
+        !versions.contains(null) ||
+            conflict.column == null ||
+            conflict.column == ClipField.cutOut.columnName ||
+            conflict.table == StudioTable.settings.name,
+        () => "nothing is no value of $conflict",
+      );
       final row = rows
           .rowsOf(StudioTable.clips)
           .where((row) => row["id"] == conflict.key.first)
