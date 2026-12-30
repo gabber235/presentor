@@ -2,10 +2,13 @@ import "dart:math";
 
 import "package:flutter/animation.dart";
 import "package:flutter/foundation.dart";
+import "package:presentor/presentor.dart" show FlowCurve;
 import "package:presentor_3d/src/axes.dart";
 import "package:presentor_3d/src/solid.dart";
 import "package:vector_math/vector_math.dart"
     show Matrix4, Vector3, degrees2Radians;
+
+part "shots/path.dart";
 
 /// What the camera of a space shows: a subject, how large it is in the
 /// picture and from where it is seen.
@@ -75,6 +78,10 @@ sealed class Shot {
   static Tween<Shot> tween(Shot begin, Shot end) =>
       _ShotTween(begin: begin, end: end);
 
+  /// This shot with the camera, and what it looks at, [x], [y] and [z] pixels
+  /// further on: for a camera that shakes with what it stands on.
+  Shot shifted(double x, double y, double z) => _ShiftedShot(this, x, y, z);
+
   /// Where the camera is for a picture of [size], when [around] gives the
   /// middle of a solid and how far it reaches from there, in the engine's
   /// axes.
@@ -120,7 +127,30 @@ class Sight {
     required this.tilt,
     required this.height,
     required this.lens,
+    this.roll = 0,
   });
+
+  /// Looks from [eye] at something [far] away.
+  factory Sight.from(
+    Vector3 eye, {
+    required double far,
+    required double turn,
+    required double tilt,
+    required double lens,
+    double roll = 0,
+  }) => Sight(
+    middle: eye - engineWayAt(turn, tilt).scaled(far),
+    turn: turn,
+    tilt: tilt,
+    height: heightAt(far, lens),
+    lens: lens,
+    roll: roll,
+  );
+
+  /// How much [lens] shows from the top to the bottom of the picture of what
+  /// is [far] away.
+  static double heightAt(double far, double lens) =>
+      2 * far * tan(lens / 2 * degrees2Radians);
 
   /// The point in the middle of the picture.
   final Vector3 middle;
@@ -137,6 +167,9 @@ class Sight {
   /// Degrees from the top to the bottom of the picture.
   final double lens;
 
+  /// Degrees the camera leans over to its right.
+  final double roll;
+
   /// How far the camera is from [middle].
   double get distance => height / 2 / tan(lens / 2 * degrees2Radians);
 
@@ -147,7 +180,24 @@ class Sight {
   Vector3 get eye => middle + back.scaled(distance);
 
   /// What is up in the picture.
-  Vector3 get up => engineWayAt(turn, tilt - 90);
+  Vector3 get up {
+    final level = engineWayAt(turn, tilt - 90);
+    if (roll == 0) return level;
+    return level.scaled(cosOf(roll)) + level.cross(back).scaled(sinOf(roll));
+  }
+
+  /// What is to the right in the picture.
+  Vector3 get right => up.cross(back);
+
+  /// This view from a place that is [by] further on.
+  Sight shifted(Vector3 by) => Sight(
+    middle: middle + by,
+    turn: turn,
+    tilt: tilt,
+    height: height,
+    lens: lens,
+    roll: roll,
+  );
 
   /// This view and [other] mixed, [t] of the way. The height grows by equal
   /// factors, which looks like an even pace towards or away from something.
@@ -159,6 +209,7 @@ class Sight {
       tilt: mix(tilt, other.tilt),
       height: height * pow(other.height / height, t),
       lens: mix(lens, other.lens),
+      roll: mix(roll, other.roll),
     );
   }
 
@@ -188,7 +239,7 @@ class Sight {
   }) {
     final scale = size.height * distance / height;
     final way =
-        up.cross(back).scaled((at.dx - size.width / 2) / scale) +
+        right.scaled((at.dx - size.width / 2) / scale) +
         up.scaled((size.height / 2 - at.dy) / scale) -
         back;
     final along = way.dot(facing);
@@ -482,7 +533,7 @@ class _ExactShot extends Shot {
       middle: middle,
       turn: atan2(back.x, back.z) / degrees2Radians,
       tilt: acos((back.y / far).clamp(-1.0, 1.0)) / degrees2Radians,
-      height: 2 * far * tan(lens / 2 * degrees2Radians),
+      height: Sight.heightAt(far, lens),
       lens: lens,
     );
   }
@@ -555,16 +606,10 @@ class _ExactShot extends Shot {
   String toString() => "Shot.from($from, to: $to)";
 }
 
-class _BetweenShots extends Shot {
-  const _BetweenShots(this.a, this.b, this.t);
-
-  final Shot a;
-  final Shot b;
-  final double t;
-
-  @override
-  Sight resolve(Size size, (Vector3, double)? Function(Solid solid) around) =>
-      a.resolve(size, around).towards(b.resolve(size, around), t);
+/// A shot that is worked out from others, so that it has no numbers that
+/// anyone could change.
+abstract class _MadeShot extends Shot {
+  const _MadeShot();
 
   @override
   Map<String, double> get numbers => throw _unnamed;
@@ -576,7 +621,46 @@ class _BetweenShots extends Shot {
   Shot closer(double factor) => throw _unnamed;
 
   static StateError get _unnamed =>
-      StateError("A shot halfway a move has no numbers of its own");
+      StateError("A shot on the way has no numbers of its own");
+}
+
+class _ShiftedShot extends _MadeShot {
+  const _ShiftedShot(this.shot, this.x, this.y, this.z);
+
+  final Shot shot;
+  final double x;
+  final double y;
+  final double z;
+
+  @override
+  Sight resolve(Size size, (Vector3, double)? Function(Solid solid) around) =>
+      shot.resolve(size, around).shifted(enginePoint(x, y, z));
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ShiftedShot &&
+      other.shot == shot &&
+      other.x == x &&
+      other.y == y &&
+      other.z == z;
+
+  @override
+  int get hashCode => Object.hash(shot, x, y, z);
+
+  @override
+  String toString() => "$shot, shifted by $x, $y, $z";
+}
+
+class _BetweenShots extends _MadeShot {
+  const _BetweenShots(this.a, this.b, this.t);
+
+  final Shot a;
+  final Shot b;
+  final double t;
+
+  @override
+  Sight resolve(Size size, (Vector3, double)? Function(Solid solid) around) =>
+      a.resolve(size, around).towards(b.resolve(size, around), t);
 
   @override
   bool operator ==(Object other) =>

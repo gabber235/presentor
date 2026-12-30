@@ -17,3 +17,4 @@ export "src/space.dart";
 export "src/spaces.dart";
 export "src/spot.dart";
 export "src/studio/space_knobs.dart";
+export "src/viewpoint.dart" show Viewpoint;
