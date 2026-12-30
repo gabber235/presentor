@@ -515,6 +515,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     return (toSpace.transformed3(middle), reach * toSpace.getMaxScaleOnAxis());
   }
 
+  /// From where the space is seen now.
+  Sight get sight => _now.view;
+
   /// Whether the solids are ordinary drawings on the slide now.
   bool get isFlat => _now.isFlat || _drawn == null;
 

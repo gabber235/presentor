@@ -14,4 +14,5 @@ export "src/shape.dart" hide LinearColor, ModelShape, Piece, RoughForm;
 export "src/shot.dart" hide Sight;
 export "src/solid.dart";
 export "src/space.dart";
+export "src/spaces.dart";
 export "src/spot.dart";
