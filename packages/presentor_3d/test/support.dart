@@ -53,6 +53,20 @@ class Stage {
     await settle();
   }
 
+  /// Waits until the solids can come without a stop.
+  Future<void> warm() => tester.runAsync(() async {
+    while (!space.isWarm) {
+      await tester.pump(const Duration(milliseconds: 16));
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+  });
+
+  /// Goes on by one frame.
+  Future<void> step() => tester.runAsync(() async {
+    await tester.pump(const Duration(milliseconds: 16));
+    await _look();
+  });
+
   /// Lets pages, pictures and light come to rest.
   Future<void> settle() => tester.runAsync(() async {
     do {

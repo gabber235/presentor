@@ -84,6 +84,7 @@ class _Diagram extends Slide {
         _unit.to(const Spot(960, 360, z: 210, turn: -20, tilt: -50), 3200.ms),
         [wait(900.ms), _portsName.enter()].sequence(),
         [wait(1800.ms), _chart.enter()].sequence(),
+        [wait(2000.ms), _switchName.leave()].sequence(),
       ].all();
     });
   }
@@ -105,17 +106,16 @@ class _Room extends Slide {
     yield ref.stage("low", (ref) sync* {
       yield [
         _desk.fadeIn(duration: 0.ms),
-        _switchName.leave(),
         _curl(7, 3.seconds),
         _unit.to(const Spot(960, 350, z: 30, turn: -8), 3400.ms),
         _room.look(Shot.of(_unit, turn: 24, tilt: 58, fill: .62), 4.seconds),
       ].all();
     });
     yield ref.stage("past", (ref) sync* {
-      yield _room.look(
-        Shot.of(_unit, turn: -38, tilt: 66, fill: .95),
-        4.seconds,
-      );
+      yield [
+        _room.look(Shot.of(_unit, turn: -38, tilt: 66, fill: .95), 4.seconds),
+        _portsName.to(_portsSpot(80), 3.seconds),
+      ].all();
     });
     yield ref.stage("over", (ref) sync* {
       yield _room.look(

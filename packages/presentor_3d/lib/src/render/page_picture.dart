@@ -194,7 +194,8 @@ class PageLayer extends OffsetLayer {
 
   bool _drawing = false;
 
-  /// The page of [size] as a picture with [density] dots per pixel.
+  /// The page of [size] as a picture with [density] dots per pixel. What the
+  /// slide shows of it stays as it was.
   Future<ui.Image> draw(Size size, double density) {
     _drawing = true;
     try {
@@ -206,7 +207,12 @@ class PageLayer extends OffsetLayer {
 
   @override
   void addToScene(ui.SceneBuilder builder) {
-    if (_drawing) return super.addToScene(builder);
+    if (_drawing) {
+      builder.pushOffset(offset.dx, offset.dy);
+      addChildrenToScene(builder);
+      builder.pop();
+      return;
+    }
     if (isOnSlide) return super.addToScene(builder);
     final aside = ui.SceneBuilder();
     super.addToScene(aside);

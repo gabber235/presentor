@@ -30,7 +30,7 @@ Shape _cable(_Device device, Spot unit, double curl) {
   final halfway = device.x * .4 + outX * .6;
   return Shape.tube(
     [
-      (device.x, _row - 90, low(device.x)),
+      (device.x, _row - 90, low(device.x) - 3 * _wire * unit.depth),
       (device.x * .97 + outX * .03, _row - 150, low(device.x)),
       (halfway, outY * .45 + (_row - 150) * .55, low(halfway)),
       (outX, outY, max(low(outX), outZ * .8)),
@@ -59,16 +59,18 @@ final _names = [
 
 final _switchName = _name("Switch", const Offset(230, -350));
 
+Place _portsSpot(double lower) => _unit.point(
+  -280,
+  120,
+  46,
+  pivot: Alignment.centerRight,
+  gap: Offset(-36, lower),
+);
+
 /// It stands beside the front of the switch, clear of the cables.
 final _portsName = BoxActor(
   "name of the ports",
-  _unit.point(
-    -280,
-    120,
-    46,
-    pivot: Alignment.centerRight,
-    gap: const Offset(-36, 20),
-  ),
+  _portsSpot(20),
   (context) => const _Name("Eight ports"),
   order: 1,
 );

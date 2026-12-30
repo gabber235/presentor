@@ -100,20 +100,12 @@ class SpaceScene {
     bool isMoving = false,
   }) {
     _reach(page);
-    var farthest = view.distance;
     final gone = _bodies.keys.toSet()..removeAll(_expected);
     _pages.clear();
     for (final stance in stances) {
       if (stance.presence <= 0) continue;
       gone.remove(stance.solid);
       _expected.remove(stance.solid);
-      final (middle, reach) = boundsOf(stance) ?? stance.shape.around;
-      final toSpace = stance.toSpace;
-      farthest = max(
-        farthest,
-        toSpace.transformed3(middle).distanceTo(view.eye) +
-            reach * toSpace.getMaxScaleOnAxis(),
-      );
       final body = _bodies[stance.solid] ??= _Body(_scene, _changed);
       final page = pictureOf(stance.solid);
       if (page != null && stance.solid.page != null) {
@@ -140,7 +132,11 @@ class SpaceScene {
             (stance.shape, _sink * stance.toSpace as Matrix4),
       ]);
     }
-    _light(light, min(farthest, view.distance * 6));
+    _light(
+      light,
+      farthest: _groundIn(view),
+      softness: page.height * unitsPerPixel * _sunSize,
+    );
     _camera = PerspectiveCamera(
       position: _sink.transformed3(view.eye),
       target: _sink.transformed3(view.middle),
@@ -191,7 +187,23 @@ class SpaceScene {
   /// highlights from burning out.
   static const _bright = 1.15;
 
-  void _light(Light light, double farthest) {
+  /// How wide the edge of a shadow gets, as a part of the height of the page.
+  static const _sunSize = .0075;
+
+  /// How far the ground in [view] is seen, so that shadows reach as far
+  /// whatever stands there.
+  static double _groundIn(Sight view) {
+    final middle = cosOf(view.tilt);
+    final top = cosOf(min(90, view.tilt + view.lens / 2));
+    final nearness = middle <= 0 ? 0.0 : top / middle;
+    return 1.2 * view.distance / max(nearness, .25);
+  }
+
+  void _light(
+    Light light, {
+    required double farthest,
+    required double softness,
+  }) {
     final color = light.sunColor.linear;
     final real = 1 - light.flat;
     _sun
@@ -206,7 +218,7 @@ class SpaceScene {
       ..shadowFadeRange = farthest * .1
       ..shadowDepthBias = farthest * .0007
       ..shadowNormalBias = farthest * .001
-      ..shadowSoftness = farthest * .003;
+      ..shadowSoftness = softness;
     _scene
       ..environmentIntensity = _bright * real * (1 - light.sun)
       ..toneMappingStrength = real

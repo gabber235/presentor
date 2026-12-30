@@ -28,10 +28,10 @@ double _portX(int index) => (index - (_ports - 1) / 2) * 62;
 /// A socket in the front of the switch, that lights up when it is clicked.
 Solid _port(int index) => Solid(
   "port ${index + 1}",
-  Spot(_portX(index), 120, z: 46, tilt: 90),
+  Spot(_portX(index), 118, z: 46, tilt: 90),
   (read) => Shape.group([
-    Shape.outline(_socket, 5, edge: 2, surface: _rim),
-    Shape.box(40, 30, 1, surface: read(_chosen) == index ? _lit : _dark),
+    Shape.outline(_socket, 3, edge: 1, surface: _rim),
+    Shape.box(40, 30, 2.2, surface: read(_chosen) == index ? _lit : _dark),
   ]),
   onTap: (ref) => ref.set(_chosen, ref.read(_chosen) == index ? null : index),
 );

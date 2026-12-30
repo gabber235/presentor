@@ -766,6 +766,11 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   bool _isWarming = false;
 
+  /// The faintest light there is. The light that bounces around is remembered
+  /// from picture to picture, so getting ready in a bright one would make the
+  /// first pictures too bright.
+  static final _firstLight = Light.lerp(Light.page, const Light(), .001);
+
   /// Gets everything ready that the solids need, while the slide still shows
   /// them as drawings.
   void _warm(SpaceScene scene) {
@@ -775,7 +780,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       scene,
       now,
       _dotsPerPixel,
-      light: now.light.isFlat ? const Light() : null,
+      light: now.light.isFlat ? _firstLight : null,
     );
     // The pages and models come first; each asks for another look.
     if (!scene.isReady && error == null) return;

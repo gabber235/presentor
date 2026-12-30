@@ -1,8 +1,12 @@
+import "dart:math" hide Rectangle;
+
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Switch;
 import "package:presentor_3d/presentor_3d.dart";
 
 import "support.dart";
+
+const blue = Surface(Color(0xff2f6fb0));
 
 void main() {
   testWidgets("a red wall colours the white floor beside it", (tester) async {
@@ -97,4 +101,84 @@ void main() {
       }
     });
   }
+
+  testWidgets("the first light on a drawing does not change its brightness", (
+    tester,
+  ) async {
+    final room = Space("room");
+    const paper = Color(0xffb0a890);
+    final sheet = Solid(
+      "sheet",
+      const Spot(320, 180),
+      (read) => const Shape.sheet(640, 360, surface: Surface(paper)),
+      space: room,
+    );
+    final stage = Stage(tester, [room, sheet]);
+    await stage.show();
+    await stage.warm();
+    for (final light in [.001, .002, .004]) {
+      stage.signals.set(
+        room.light,
+        Light.lerp(Light.page, const Light(), light),
+      );
+      await stage.step();
+      expect(stage.space.isFlat, isFalse, reason: "The light has come");
+      for (final x in [40.0, 320.0, 600.0]) {
+        expect(
+          stage.at(x, 180),
+          looksLike(paper, within: 3),
+          reason: "Hardly any light has come yet at $x",
+        );
+      }
+    }
+  });
+
+  testWidgets("a thing that comes in elsewhere leaves a shadow as it is", (
+    tester,
+  ) async {
+    final room = Space(
+      "room",
+      camera: const Shot.at(320, 180, height: 360, tilt: 20),
+      light: const Light(turn: -90, tilt: 50, sun: .8),
+    );
+    final floor = Solid(
+      "floor",
+      const Spot(320, 180),
+      (read) =>
+          const Shape.sheet(640, 360, surface: Surface(Color(0xffd0d0d0))),
+      space: room,
+    );
+    final box = Solid(
+      "box",
+      const Spot(320, 180, z: 30),
+      (read) => const Shape.box(120, 80, 30, surface: blue),
+      space: room,
+    );
+    final desk = Solid(
+      "desk",
+      const Spot(320, 180, z: -60),
+      (read) => const Shape.box(6000, 6000, 40, surface: blue),
+      space: room,
+    );
+    final stage = Stage(tester, [room, floor, box, desk]);
+    stage.signals.set(desk.presence, 0.0);
+    await stage.show();
+    final before = [
+      for (var x = 340.0; x < 600; x += 2) stage.at(x, 180),
+    ];
+    expect(
+      before.map((it) => it.g).reduce(min),
+      lessThan(.6),
+      reason: "The box throws a shadow there",
+    );
+    stage.signals.set(desk.presence, 1.0);
+    await stage.settle();
+    for (final (index, color) in before.indexed) {
+      expect(
+        stage.at(340.0 + index * 2, 180),
+        looksLike(color, within: 5),
+        reason: "The desk lies under it all, out of the light at $index",
+      );
+    }
+  });
 }
