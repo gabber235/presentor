@@ -80,6 +80,31 @@ jobs:
             exit 1
           fi
 
+  # Without a graphics card: the test engine draws in software here.
+  space:
+    name: 3D ${{ matrix.shard }}/3
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - name: Tests of the 3D package
+        run: >-
+          flutter test --enable-impeller --enable-flutter-gpu
+          --total-shards 3 --shard-index $(( ${{ matrix.shard }} - 1 ))
+        working-directory: packages/presentor_3d
+      - name: Tests of its example
+        if: matrix.shard == 1 && (success() || failure())
+        run: flutter test --enable-impeller --enable-flutter-gpu test/network_switch_test.dart
+        working-directory: packages/presentor_3d/example
+
   publish:
     name: publish dry run
     runs-on: ubuntu-latest
