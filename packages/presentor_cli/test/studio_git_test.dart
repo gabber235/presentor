@@ -576,6 +576,43 @@ void main() {
       }, reason: "both sides' changes should be merged");
     });
 
+    test("rows both sides changed are one conflict with both lists", () {
+      final scores = StudioSetting.knob.on("scores");
+      List<Map<String, Object>> rows(Map<String, int> points) => [
+        for (final MapEntry(key: player, :value) in points.entries)
+          {"player": player, "points": value},
+      ];
+      final ours = rows({"Blue": 5});
+      final theirs = rows({"Blue": 3, "Red": 1});
+      studioSides(
+        {scores: rows({"Blue": 3})},
+        {scores: ours},
+        {scores: theirs},
+      );
+      final found = merge();
+      final (kept, stored) = readOnce(at("ours.db"));
+      expect(
+        [for (final conflict in found) conflict.key],
+        [
+          [scores.key, scores.setting.name],
+        ],
+        reason: "a list is one value, so nothing of it merges by itself",
+      );
+      expect(
+        kept.valueOf<Object>(StudioSetting.knob, "scores"),
+        ours,
+        reason: "the file should hold ours until someone chooses",
+      );
+      expect(
+        [
+          for (final side in [stored.single.ours, stored.single.theirs])
+            jsonDecode("$side"),
+        ],
+        [ours, theirs],
+        reason: "the file should keep both lists whole",
+      );
+    });
+
     test("a real git merge keeps them in the file, and abort removes them", () {
       final repo = Directory(at("repo"))..createSync();
       final cli = Directory.current.path;
