@@ -1274,6 +1274,15 @@ highp vec4 EvaluateLighting(MaterialInputs material) {
         continue;
       }
 #endif
+#if !defined(FLUTTER_SCENE_LIGHTING_HOOKS) && \
+    !defined(FLUTTER_SCENE_PHYSICAL_DIFFUSE_TRANSMISSION) && \
+    !defined(FLUTTER_SCENE_PHYSICAL_CLEARCOAT)
+      // An opaque surface that faces away gets nothing from this light, so
+      // its shadow is not looked up either.
+      if (dot(normal, punctual_light_vector) <= 0.0) {
+        continue;
+      }
+#endif
       // spot offset, shadow slot, falloff exponent
       highp vec4 l3 = FetchPunctualTexel(light_row, 3);
 #ifdef FLUTTER_SCENE_LIGHTING_HOOKS

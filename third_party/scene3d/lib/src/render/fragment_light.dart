@@ -65,6 +65,48 @@ class FragmentLight {
     _stillTexture = null;
   }
 
+  Float32List _met = Float32List(0);
+  EnvironmentMap? _metEnvironment;
+  int _unchanged = 0;
+
+  /// Whether the light of a frame like this one is in the field already, so
+  /// that it needs no rays. Asked once for each frame.
+  bool rests({
+    required IrradianceFieldState field,
+    required RenderScene renderScene,
+    required EnvironmentMap environment,
+    required Matrix3 environmentTransform,
+    required double environmentIntensity,
+  }) {
+    if (LightTuning.restsAfter == 0) return false;
+    final placement = field.placement!;
+    final sun = renderScene.primaryDirectionalLight;
+    final met = Float32List.fromList([
+      ...placement.spacing.storage,
+      ...placement.anchor.storage,
+      ...field.layout!.resolution.storage,
+      ...environmentTransform.storage,
+      environmentIntensity,
+      if (sun != null) ...[
+        ...sun.worldDirection.storage,
+        ...sun.light.color.storage,
+        sun.light.intensity,
+      ],
+      ...GiScene.packLights(renderScene).$1,
+    ]);
+    final isSame =
+        !_movingChanged &&
+        _stillTexture != null &&
+        !field.resetPending &&
+        identical(environment, _metEnvironment) &&
+        met.length == _met.length &&
+        Iterable<int>.generate(met.length).every((at) => met[at] == _met[at]);
+    _met = met;
+    _metEnvironment = environment;
+    _unchanged = isSame ? _unchanged + 1 : 0;
+    return _unchanged > LightTuning.restsAfter;
+  }
+
   /// Hands over the moved shapes for the next frame.
   void move(LightTreeData tree) {
     _moving = tree;

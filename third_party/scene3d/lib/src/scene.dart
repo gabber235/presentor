@@ -6565,7 +6565,17 @@ base class Scene implements SceneGraph {
     _irradianceCameraPosition = camera.position.clone();
     _irradianceCameraForward = cameraForward.clone();
     final solve =
-        !settings.bakeOnly && !(settings.updateWhenIdleOnly && cameraMoved);
+        !settings.bakeOnly &&
+        !(settings.updateWhenIdleOnly && cameraMoved) &&
+        !(traced &&
+            (fragmentLight?.rests(
+                  field: _irradianceField,
+                  renderScene: renderScene,
+                  environment: environmentMap,
+                  environmentTransform: environmentTransform,
+                  environmentIntensity: environmentIntensity,
+                ) ??
+                false));
     final quality = resolveIrradianceFieldQuality(
       settings: settings,
       automaticSh: automaticReceiverUsesSh(

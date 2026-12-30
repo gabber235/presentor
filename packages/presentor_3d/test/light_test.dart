@@ -3,6 +3,7 @@ import "dart:math" hide Rectangle;
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Switch;
 import "package:presentor_3d/presentor_3d.dart";
+import "package:scene3d/src/render/irradiance_field.dart";
 
 import "support.dart";
 
@@ -40,6 +41,49 @@ void main() {
       near.r / near.g,
       greaterThan(far.r / far.g * 1.05),
       reason: "Light from the wall should redden the floor next to it",
+    );
+  });
+
+  testWidgets("light that has come to rest follows a wall that moves", (
+    tester,
+  ) async {
+    final usual = LightTuning.restsAfter;
+    addTearDown(() => LightTuning.restsAfter = usual);
+    final room = Space(
+      "room",
+      camera: const Shot.at(320, 180, height: 380, tilt: 35),
+      light: const Light(turn: -90, tilt: 50, sun: .8),
+    );
+    final floor = Solid(
+      "floor",
+      const Spot(320, 180),
+      (read) =>
+          const Shape.sheet(620, 340, surface: Surface(Color(0xffe8e8e8))),
+      space: room,
+    );
+    final wall = Solid(
+      "wall",
+      const Spot(420, 180),
+      (read) =>
+          const Shape.box(20, 240, 160, surface: Surface(Color(0xffd02020))),
+      space: room,
+    );
+    final stage = Stage(tester, [room, floor, wall]);
+    await stage.show();
+    LightTuning.restsAfter = 24;
+    double redAt(double x) => stage.at(x, 200).r / stage.at(x, 200).g;
+    await stage.settle();
+    expect(
+      redAt(385),
+      greaterThan(redAt(120) * 1.05),
+      reason: "The floor should be red beside the wall",
+    );
+    stage.signals.set(wall.place, const Spot(220, 180));
+    await stage.settle();
+    expect(
+      redAt(185),
+      greaterThan(redAt(520) * 1.05),
+      reason: "The red should have gone along with the wall",
     );
   });
 

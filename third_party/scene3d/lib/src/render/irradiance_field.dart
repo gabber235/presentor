@@ -43,6 +43,11 @@ abstract final class LightTuning {
   /// surfaces, or 0 to go on for ever.
   static int movingRounds = 0;
 
+  /// After how many frames in which nothing changed that the rays of a
+  /// `FragmentLight` meet the light stays as it is, until something does. The
+  /// camera may go on moving. 0 traces in every frame.
+  static int restsAfter = 0;
+
   /// How many ray rotations repeat, or 0 for a new one every frame.
   static int turns = 0;
 
