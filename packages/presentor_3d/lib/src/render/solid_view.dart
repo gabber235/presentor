@@ -228,6 +228,7 @@ class RenderSolid extends _RenderPage {
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (this.child == null && solid.onTap == null) return false;
     final hit = _find()?.hit(position);
     if (hit == null || !_holds(hit.solid)) return false;
     final child = this.child;

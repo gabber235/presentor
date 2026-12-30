@@ -1,3 +1,5 @@
+import "dart:math";
+
 import "package:flutter/animation.dart";
 import "package:flutter/foundation.dart";
 import "package:presentor_3d/src/axes.dart";
@@ -22,6 +24,25 @@ class Spot {
     this.scale = 1,
     this.depth = 1,
   });
+
+  /// The spot at [x], [y], [z] of something that stands up from a surface
+  /// facing the way [out], as a knob does on the front of a radio.
+  factory Spot.facing(
+    double x,
+    double y,
+    double z, {
+    required (double, double, double) out,
+  }) {
+    final (across, down, high) = out;
+    final aside = sqrt(across * across + down * down);
+    return Spot(
+      x,
+      y,
+      z: z,
+      turn: aside == 0 ? 0 : atan2(-across, down) / degrees2Radians,
+      tilt: atan2(aside, high) / degrees2Radians,
+    );
+  }
 
   /// The spot [t] of the way from [a] to [b], each value on its own.
   factory Spot.lerp(Spot a, Spot b, double t) {

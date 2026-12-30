@@ -1,3 +1,5 @@
+import "dart:math";
+
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/light.dart";
@@ -168,13 +170,27 @@ class LightKind extends KnobKind<Light> {
 
   @override
   Light load(Object saved) {
-    final numbers = _numbersIn(saved, const ["turn", "tilt", "sun", "flat"]);
+    final numbers = _numbersIn(saved, const [
+      "turn",
+      "tilt",
+      "sun",
+      "power",
+      "flat",
+    ]);
+    Color color(String name) =>
+        _color.load((saved as Map)[name] as Object? ?? "");
     return Light(
+      power: max(0, numbers["power"]!),
+      sky: Sky(
+        zenith: color("zenith"),
+        horizon: color("horizon"),
+        ground: color("ground"),
+      ),
       turn: numbers["turn"]!,
       tilt: numbers["tilt"]!,
       sun: numbers["sun"]!.clamp(0, 1),
       flat: numbers["flat"]!.clamp(0, 1),
-      sunColor: _color.load((saved as Map)["color"] as Object? ?? ""),
+      sunColor: color("color"),
     );
   }
 
@@ -184,7 +200,11 @@ class LightKind extends KnobKind<Light> {
     "tilt": value.tilt,
     "sun": value.sun,
     "flat": value.flat,
+    "power": value.power,
     "color": _color.save(value.sunColor),
+    "zenith": _color.save(value.sky.zenith),
+    "horizon": _color.save(value.sky.horizon),
+    "ground": _color.save(value.sky.ground),
   };
 
   @override
@@ -215,20 +235,44 @@ class LightKind extends KnobKind<Light> {
         _share,
       ),
       edit.line(
+        "Strength",
+        (it) => it.power,
+        (it, power) => it.copyWith(power: power),
+        const NumberKind(min: 0, max: 2, step: .01),
+      ),
+      edit.line(
         "Drawing",
         (it) => it.flat,
         (it, flat) => it.copyWith(flat: flat),
         _share,
       ),
-      KnobControl(
-        edit.part(
-          (it) => it.sunColor,
-          (it, color) => it.copyWith(sunColor: color),
-          label: "Colour",
-          kind: _color,
+      for (final (label, read, write)
+          in <(String, Color Function(Light), Light Function(Light, Color))>[
+            (
+              "Colour",
+              (it) => it.sunColor,
+              (it, color) => it.copyWith(sunColor: color),
+            ),
+            (
+              "Sky above",
+              (it) => it.sky.zenith,
+              (it, color) => it.copyWith(sky: it.sky.copyWith(zenith: color)),
+            ),
+            (
+              "Horizon",
+              (it) => it.sky.horizon,
+              (it, color) => it.copyWith(sky: it.sky.copyWith(horizon: color)),
+            ),
+            (
+              "From below",
+              (it) => it.sky.ground,
+              (it, color) => it.copyWith(sky: it.sky.copyWith(ground: color)),
+            ),
+          ])
+        KnobControl(
+          edit.part(read, write, label: label, kind: _color),
+          beside: true,
         ),
-        beside: true,
-      ),
     ],
   );
 }

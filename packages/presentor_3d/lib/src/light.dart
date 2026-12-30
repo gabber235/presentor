@@ -1,11 +1,69 @@
 import "package:flutter/animation.dart";
 import "package:flutter/foundation.dart";
+import "package:presentor_3d/src/shape.dart";
+
+/// The even light from all around: what shines from straight above, from the
+/// horizon and from below.
+@immutable
+class Sky {
+  /// Creates a sky of three colours. What it is in between blends over.
+  const Sky({
+    required this.zenith,
+    required this.horizon,
+    required this.ground,
+  });
+
+  /// The sky [t] of the way from [a] to [b].
+  factory Sky.lerp(Sky a, Sky b, double t) => Sky(
+    zenith: Color.lerp(a.zenith, b.zenith, t)!,
+    horizon: Color.lerp(a.horizon, b.horizon, t)!,
+    ground: Color.lerp(a.ground, b.ground, t)!,
+  );
+
+  /// Daylight indoors: a trace of blue from above and of warmth from below.
+  static const day = Sky(
+    zenith: Color.from(alpha: 1, red: .935741, green: .968577, blue: 1.025928),
+    horizon: Color(0xffffffff),
+    ground: Color.from(alpha: 1, red: .809468, green: .785777, blue: .761112),
+  );
+
+  /// The colour of the light from straight above the page.
+  final Color zenith;
+
+  /// The colour of the light from beside the page.
+  final Color horizon;
+
+  /// The colour of the light from below, which the ground throws back.
+  final Color ground;
+
+  /// This sky with some colours replaced.
+  Sky copyWith({Color? zenith, Color? horizon, Color? ground}) => Sky(
+    zenith: zenith ?? this.zenith,
+    horizon: horizon ?? this.horizon,
+    ground: ground ?? this.ground,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is Sky &&
+      other.zenith == zenith &&
+      other.horizon == horizon &&
+      other.ground == ground;
+
+  @override
+  int get hashCode => Object.hash(zenith, horizon, ground);
+
+  @override
+  String toString() => "Sky($zenith, $horizon, $ground)";
+}
 
 /// The light in a space: a sun from one side and the even light of a sky.
 ///
-/// The page of the slide keeps its brightness in every light, so a drawing
-/// that turns into a real thing does not get lighter or darker. What the
-/// light changes is how the sides of things and their shadows look.
+/// The page of the slide keeps its brightness in every light of a [power] of
+/// 1, so a drawing that turns into a real thing does not get lighter or
+/// darker. What the light changes is how the sides of things and their shadows
+/// look. With less power it gets darker, down to a night in which only the
+/// lamps in the shapes shine ([Shape.lamp]).
 ///
 /// ```dart
 /// yield room.shine(const Light(turn: -40, tilt: 50), 2.seconds);
@@ -19,6 +77,8 @@ class Light {
     this.tilt = 45,
     this.sun = .7,
     this.sunColor = const Color(0xfffff6ea),
+    this.sky = Sky.day,
+    this.power = 1,
     this.flat = 0,
   });
 
@@ -34,6 +94,8 @@ class Light {
       tilt: mix(a.tilt, b.tilt),
       sun: mix(a.sun, b.sun),
       sunColor: Color.lerp(a.sunColor, b.sunColor, t)!,
+      sky: Sky.lerp(a.sky, b.sky, t),
+      power: mix(a.power, b.power),
       flat: mix(a.flat, b.flat),
     );
   }
@@ -56,6 +118,14 @@ class Light {
   /// The colour of the sun.
   final Color sunColor;
 
+  /// The light from all around.
+  final Sky sky;
+
+  /// How strong the sun and the sky are together. Below 1 it is darker than
+  /// the slide; at half and less the picture shows dark things the way film
+  /// does, which keeps what is hardly lit apart from black.
+  final double power;
+
   /// How much every surface shows its own colour whatever the light is, from
   /// 0 for a real thing to 1 for a drawing.
   final double flat;
@@ -69,12 +139,16 @@ class Light {
     double? tilt,
     double? sun,
     Color? sunColor,
+    Sky? sky,
+    double? power,
     double? flat,
   }) => Light(
     turn: turn ?? this.turn,
     tilt: tilt ?? this.tilt,
     sun: sun ?? this.sun,
     sunColor: sunColor ?? this.sunColor,
+    sky: sky ?? this.sky,
+    power: power ?? this.power,
     flat: flat ?? this.flat,
   );
 
@@ -89,14 +163,16 @@ class Light {
       other.tilt == tilt &&
       other.sun == sun &&
       other.sunColor == sunColor &&
+      other.sky == sky &&
+      other.power == power &&
       other.flat == flat;
 
   @override
-  int get hashCode => Object.hash(turn, tilt, sun, sunColor, flat);
+  int get hashCode => Object.hash(turn, tilt, sun, sunColor, sky, power, flat);
 
   @override
   String toString() =>
-      "Light(turn: $turn, tilt: $tilt, sun: $sun, flat: $flat)";
+      "Light(turn: $turn, tilt: $tilt, sun: $sun, power: $power, flat: $flat)";
 }
 
 class _LightTween extends Tween<Light> {

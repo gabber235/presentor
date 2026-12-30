@@ -40,7 +40,7 @@ class PagePicture {
   gpu.Texture? _kept;
   LiveTexture? _live;
 
-  static const _densities = [1.0, 1.5, 2.0, 3.0, 4.0];
+  static const _densities = [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0];
   static const _widest = 4096.0;
 
   bool _movesHouse = false;

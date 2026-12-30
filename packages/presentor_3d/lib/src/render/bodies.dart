@@ -54,12 +54,23 @@ class SpaceScene {
   final _bodies = <Solid, _Body>{};
   final _pages = <PagePicture>{};
 
-  static final _sky = GradientSkySource(
-    zenithColor: Vector3(.86, .93, 1.06),
-    horizonColor: Vector3(1, 1, 1),
-    groundColor: Vector3(.62, .58, .54),
+  final _sky = GradientSkySource(
+    zenithColor: Sky.day.zenith.linear,
+    horizonColor: Sky.day.horizon.linear,
+    groundColor: Sky.day.ground.linear,
     sunColor: Vector3.zero(),
   );
+  Sky _skyShown = Sky.day;
+
+  void _paintSky(Sky sky) {
+    if (sky == _skyShown) return;
+    _skyShown = sky;
+    _sky
+      ..zenithColor = sky.zenith.linear
+      ..horizonColor = sky.horizon.linear
+      ..groundColor = sky.ground.linear;
+    _scene.skyEnvironment!.invalidate();
+  }
 
   final _sun = DirectionalLight(
     castsShadow: true,
@@ -97,9 +108,15 @@ class SpaceScene {
     PagePicture? Function(Solid solid) pictureOf, {
     required double dotsPerUnit,
     required ui.Size page,
+    ((double, double, double), (double, double, double))? within,
     bool isMoving = false,
   }) {
-    _reach(page);
+    if (within == null) {
+      _reach(page);
+    } else {
+      _reachWithin(within);
+    }
+    final hasLamps = stances.any((it) => it.shape.lamps.isNotEmpty);
     final gone = _bodies.keys.toSet()..removeAll(_expected);
     _pages.clear();
     for (final stance in stances) {
@@ -120,6 +137,7 @@ class SpaceScene {
         _sink * stance.toSpace as Matrix4,
         light,
         stance.solid.page == null ? null : page,
+        keepsShadows: hasLamps,
       );
     }
     for (final solid in gone) {
@@ -179,6 +197,32 @@ class SpaceScene {
 
   static const _margin = 1.3;
 
+  /// Lets light bounce between two corners of a box instead, with about as
+  /// many cells as the room above the page has. What stands on an open page
+  /// has the same light all around it, but a room has walls, so there every
+  /// surface asks which of the light around it can reach it.
+  void _reachWithin(((double, double, double), (double, double, double)) box) {
+    final ((ax, ay, az), (bx, by, bz)) = box;
+    final a = enginePoint(ax, ay, az);
+    final b = enginePoint(bx, by, bz);
+    final size = (b - a)..absolute();
+    final cell = pow(size.x * size.y * size.z / _cells, 1 / 3);
+    double count(double length) => (length / cell).ceilToDouble().clamp(4, 22);
+    final counts = Vector3(count(size.x), count(size.y), count(size.z));
+    // The outermost cell fades to the light of the open sky, so that one lies
+    // around the box.
+    final extents = (size + (size.clone()..divide(counts)) * 2).scaled(.5);
+    if (_volume.extents == extents) return;
+    _volume
+      ..extents = extents
+      ..resolution = counts + Vector3.all(3)
+      ..node.localTransform = Matrix4.translation((a + b).scaled(.5));
+    _sink.setIdentity();
+    _scene.globalIllumination.receiver = IrradianceFieldReceiver.full;
+  }
+
+  static const _cells = 600;
+
   /// Moves everything a little under where the engine gathers light, which it
   /// does at whole steps from 0: in the page itself that light would be dark.
   final _sink = Matrix4.identity();
@@ -206,11 +250,12 @@ class SpaceScene {
   }) {
     final color = light.sunColor.linear;
     final real = 1 - light.flat;
+    final bright = _bright * light.power;
+    _paintSky(light.sky);
     _sun
       ..direction = -engineWayAt(light.turn, light.tilt)
       ..color = color
-      ..intensity =
-          pi * _bright * real * light.sun / max(.25, cosOf(light.tilt))
+      ..intensity = pi * bright * real * light.sun / max(.25, cosOf(light.tilt))
       // Also in light too weak for a shadow: without one the card needs
       // another program, which would stop the first move.
       ..castsShadow = !light.isFlat
@@ -220,8 +265,11 @@ class SpaceScene {
       ..shadowNormalBias = farthest * .001
       ..shadowSoftness = softness;
     _scene
-      ..environmentIntensity = _bright * real * (1 - light.sun)
+      ..environmentIntensity = bright * real * (1 - light.sun)
       ..toneMappingStrength = real
+      ..filmStrength = real * (2 * (1 - light.power)).clamp(0, 1)
+      // A dark picture has so few steps of light left that they would show.
+      ..postProcess.dither = light.power < 1
       ..ambientOcclusion.enabled = !light.isFlat
       ..globalIllumination.enabled = !light.isFlat;
   }
@@ -345,6 +393,7 @@ class _Body {
   final Node _node = Node();
   final _pieces = <_PieceBody>[];
   final _paints = <_ModelPaint>[];
+  final _lamps = <_LampBody>[];
   Shape? _shape;
   bool _isGone = false;
 
@@ -380,7 +429,15 @@ class _Body {
     _reshape(shape);
   }
 
-  void follow(Stance stance, Matrix4 place, Light light, PagePicture? page) {
+  /// Brings it to where it is now. With [keepsShadows] the shadows that lamps
+  /// throw of it are kept from picture to picture while it stands still.
+  void follow(
+    Stance stance,
+    Matrix4 place,
+    Light light,
+    PagePicture? page, {
+    required bool keepsShadows,
+  }) {
     _node.visible = true;
     if (stance.shape != _shape) _reshape(stance.shape);
     _node.localTransform = place;
@@ -390,6 +447,10 @@ class _Body {
         light.flat,
         piece.piece.top ? page?.source : null,
       );
+      piece.node.shadowStatic = keepsShadows && !piece.isBending;
+    }
+    for (final lamp in _lamps) {
+      lamp.shine(stance.presence * (1 - light.flat));
     }
     for (final paint in _paints) {
       paint.follow(stance.presence, light.flat);
@@ -400,6 +461,7 @@ class _Body {
     final first = _shape == null;
     _shape = shape;
     if (shape is ModelShape) return load(shape);
+    _hang(shape.lamps);
     final pieces = shape.pieces;
     final fits =
         !first &&
@@ -411,11 +473,24 @@ class _Body {
       }
       return;
     }
-    _clear();
+    _clearForm();
     for (final piece in pieces) {
       final body = _PieceBody(piece);
       _pieces.add(body);
       _node.add(body.node);
+    }
+  }
+
+  void _hang(List<LampForm> lamps) {
+    if (listEquals([for (final lamp in _lamps) lamp.form], lamps)) return;
+    for (final lamp in _lamps) {
+      _node.remove(lamp.node);
+    }
+    _lamps
+      ..clear()
+      ..addAll(lamps.map(_LampBody.new));
+    for (final lamp in _lamps) {
+      _node.add(lamp.node);
     }
   }
 
@@ -456,7 +531,7 @@ class _Body {
     model.detach();
     final scale = shape.scale * unitsPerPixel;
     model.localTransform = Matrix4.diagonal3Values(scale, scale, scale);
-    _clear();
+    _clearForm();
     _node.add(model);
     _paints.addAll(_ModelPaint.of(model));
     final bounds = model.combinedWorldBounds;
@@ -469,9 +544,11 @@ class _Body {
     }
   }
 
-  void _clear() {
+  void _clearForm() {
     for (final child in _node.children.toList()) {
-      _node.remove(child);
+      if (!_lamps.any((lamp) => identical(lamp.node, child))) {
+        _node.remove(child);
+      }
     }
     _pieces.clear();
     _paints.clear();
@@ -479,9 +556,55 @@ class _Body {
 
   void dispose() {
     _isGone = true;
-    _clear();
+    _clearForm();
+    _hang(const []);
     _scene.remove(_node);
   }
+}
+
+/// A light of a shape in the engine.
+class _LampBody {
+  _LampBody(this.form) {
+    final color = form.color.linear;
+    final range = form.reach * unitsPerPixel;
+    final panel = form.panel;
+    node = Node(localTransform: form.place);
+    if (panel == null) {
+      final light = PointLight(
+        color: color,
+        range: range,
+        radius: form.radius * unitsPerPixel,
+        castsShadow: true,
+        shadowMapResolution: 256,
+        shadowNear: .02,
+        shadowNormalBias: .01,
+      );
+      node.addComponent(PointLightComponent(light));
+      _setIntensity = (strength) => light.intensity = pi * strength;
+      return;
+    }
+    final width = panel.width * unitsPerPixel;
+    final height = panel.height * unitsPerPixel;
+    final light = RectAreaLight(
+      color: color,
+      width: width,
+      height: height,
+      range: range,
+    );
+    // The panel of the engine shines along its own -z, ours out of the page.
+    node
+      ..localTransform = form.place * Matrix4.rotationX(pi / 2) as Matrix4
+      ..addComponent(RectAreaLightComponent(light));
+    _setIntensity = (strength) =>
+        light.intensity = pi * strength / (width * height);
+  }
+
+  final LampForm form;
+  late final Node node;
+  late final void Function(double strength) _setIntensity;
+
+  /// Lets it shine with the share [much] of its strength.
+  void shine(double much) => _setIntensity(form.strength * much);
 }
 
 /// A material of a finished model, with the looks it was made with.
@@ -533,6 +656,10 @@ class _PieceBody {
   Piece piece;
   late final Node node;
 
+  /// Whether its form has changed since it was made, as that of a sheet that
+  /// bends does.
+  bool isBending = false;
+
   late final MeshGeometry _geometry = MeshGeometry.fromArrays(
     positions: piece.positions,
     normals: piece.normals,
@@ -551,6 +678,7 @@ class _PieceBody {
 
   void become(Piece other) {
     piece = other;
+    isBending = true;
     _geometry
       ..updatePositions(other.positions)
       ..updateNormals(other.normals);

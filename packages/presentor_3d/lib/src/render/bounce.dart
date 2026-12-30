@@ -37,11 +37,16 @@ class Bounce {
     orders: tree.orders,
   );
 
+  List<(Shape, Matrix4)> _last = const [];
+  final _rough = Expando<List<RoughForm>>();
+
   /// Puts the forms of all [solids] where they are now.
-  void follow(Iterable<(Shape shape, Matrix4 toSpace)> solids) {
+  void follow(List<(Shape shape, Matrix4 toSpace)> solids) {
+    if (listEquals(solids, _last)) return;
+    _last = solids;
     final parts = [
       for (final (shape, toSpace) in solids)
-        for (final part in shape.rough) (part, toSpace),
+        for (final part in _rough[shape] ??= shape.rough) (part, toSpace),
     ];
     final surfaces = [
       for (final (form, _) in parts) (form.surface, form.isOpen),

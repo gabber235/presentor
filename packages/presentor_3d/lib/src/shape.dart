@@ -9,6 +9,9 @@ import "package:presentor_3d/src/spot.dart";
 import "package:scene3d/src/canvas/earcut.dart";
 import "package:vector_math/vector_math.dart" show Matrix4, Vector3;
 
+part "shapes/lamp.dart";
+part "shapes/skin.dart";
+
 /// What a surface looks like: its colour and how light behaves on it.
 @immutable
 class Surface {
@@ -101,14 +104,94 @@ sealed class Shape {
   }) = _SheetShape;
 
   /// A round tube through the middle of [points], each x, y and z from where
-  /// the solid stands, with [radius] pixels to its side. [depth] presses it
-  /// flat, down to a line drawn on the page at 0.
+  /// the solid stands, with [radius] pixels to its side, or at each point the
+  /// one of [radii]. [depth] presses it flat, down to a line drawn on the
+  /// page at 0.
   const factory Shape.tube(
     List<(double, double, double)> points, {
     required Surface surface,
     double radius,
+    List<double>? radii,
     double depth,
   }) = _TubeShape;
+
+  /// A skin over [rows] of points, each x, y and z from where the solid
+  /// stands, for any form that has no name of its own. Every row has as many
+  /// points. The skin shows its front where the points of a row run to the
+  /// right and the rows down.
+  ///
+  /// With [isAround] every row is a ring, whose outside shows, and with
+  /// [hasEnds] the first and the last ring are closed. Without it the skin is
+  /// a sheet with two sides.
+  ///
+  /// The page of the solid lies on it as [print] says; without one it has
+  /// the colour of its surface only.
+  factory Shape.skin(
+    List<List<(double, double, double)>> rows, {
+    required Surface surface,
+    bool isAround,
+    bool hasEnds,
+    double crease,
+    Print? print,
+  }) = _SkinShape.of;
+
+  /// What a lathe makes: [profile] turned around the way out of the page, in
+  /// [sides] steps. The profile names a radius and a height for each point,
+  /// from the lower end to the upper one.
+  factory Shape.turned(
+    List<(double radius, double z)> profile, {
+    required Surface surface,
+    int sides = 48,
+    double crease = usualCrease,
+  }) => _SkinShape.turned(
+    profile,
+    surface: surface,
+    sides: sides,
+    crease: crease,
+  );
+
+  /// A flat bar along [points], [width] wide and [thickness] thick, with its
+  /// edges rounded by [corner]. Its wide side is turned the way [facing], or
+  /// [towards] a point, all along.
+  factory Shape.rail(
+    List<(double, double, double)> points, {
+    required double width,
+    required double thickness,
+    required Surface surface,
+    double corner = 0,
+    (double, double, double)? facing,
+    (double, double, double)? towards,
+  }) => _SkinShape.rail(
+    points,
+    width: width,
+    thickness: thickness,
+    corner: corner,
+    surface: surface,
+    facing: facing,
+    towards: towards,
+  );
+
+  /// A lamp without a form of its own that shines all around and throws
+  /// shadows. At a [strength] of 1 it lights white paper 100 pixels away as
+  /// bright as the page is; its light has faded [reach] pixels away. The
+  /// larger its [radius], the softer its shadows.
+  const factory Shape.lamp({
+    Color color,
+    double strength,
+    double radius,
+    double reach,
+  }) = _LampShape;
+
+  /// A panel [width] by [height] that shines out of the page and throws no
+  /// shadows, as light from a slit does. It has no form of its own either. Its
+  /// [strength] counts as that of a [Shape.lamp] right in front of it.
+  const factory Shape.panel(
+    double width,
+    double height, {
+    Color color,
+    double strength,
+    double reach,
+  }) = _LampShape.panel;
 
   /// Several shapes as one.
   const factory Shape.group(List<Shape> shapes) = _GroupShape;
@@ -117,6 +200,10 @@ sealed class Shape {
   /// it called [part]. One unit of the model is [scale] pixels.
   const factory Shape.model(String asset, {String? part, double scale}) =
       ModelShape;
+
+  /// Two sides of a shape that meet at less than this many degrees are one
+  /// smooth side.
+  static const usualCrease = 38.0;
 
   /// This shape moved to [spot] within its solid.
   Shape at(Spot spot) => _PlacedShape(this, spot);
@@ -140,6 +227,10 @@ sealed class Shape {
         isOpen: false,
       ),
   ];
+
+  /// The lights in it.
+  @internal
+  List<LampForm> get lamps => const [];
 
   /// How far it rises from the page, in pixels.
   @internal
@@ -220,6 +311,38 @@ class Piece {
     this.isOpen = false,
   });
 
+  /// All of [pieces], which have one surface, as one.
+  factory Piece.of(List<Piece> pieces) {
+    if (pieces.length == 1) return pieces.single;
+    Float32List all(Float32List Function(Piece piece) of) {
+      final lists = pieces.map(of);
+      final joined = Float32List(lists.map((it) => it.length).sum);
+      var at = 0;
+      for (final list in lists) {
+        joined.setAll(at, list);
+        at += list.length;
+      }
+      return joined;
+    }
+
+    final first = pieces.first;
+    var before = 0;
+    final indices = <int>[];
+    for (final piece in pieces) {
+      indices.addAll(piece.indices.map((index) => index + before));
+      before += piece.positions.length ~/ 3;
+    }
+    return Piece(
+      positions: all((it) => it.positions),
+      normals: all((it) => it.normals),
+      onPage: all((it) => it.onPage),
+      indices: indices,
+      surface: first.surface,
+      top: first.top,
+      isOpen: first.isOpen,
+    );
+  }
+
   /// Three numbers per corner.
   final Float32List positions;
   final Float32List normals;
@@ -281,6 +404,15 @@ class _CornerList {
     positions.addAll([place.x, place.y, place.z]);
     normals.addAll([way.x, way.y, way.z]);
     onPage.addAll([u, v]);
+    return positions.length ~/ 3 - 1;
+  }
+
+  /// Adds a corner that is in the engine's axes already.
+  int addPlaced(Vector3 place, Vector3 normal) {
+    final way = engineWay(normal.x, normal.y, normal.z);
+    positions.addAll([place.x, place.y, place.z]);
+    normals.addAll([way.x, way.y, way.z]);
+    onPage.addAll([0, 0]);
     return positions.length ~/ 3 - 1;
   }
 
@@ -688,16 +820,34 @@ class _TubeShape extends Shape {
     this.points, {
     required this.surface,
     this.radius = 4,
+    this.radii,
     this.depth = 1,
   });
 
   final List<(double, double, double)> points;
   final double radius;
+  final List<double>? radii;
   final double depth;
   final Surface surface;
 
-  static const _around = 12;
   static const _perPart = 10;
+
+  double get _widest => radii?.reduce(max) ?? radius;
+
+  int get _around => _widest > 8 ? 24 : 12;
+
+  /// The radius at the point [index] of [_line].
+  double _radiusAt(int index) {
+    final radii = this.radii;
+    if (radii == null) return radius;
+    assert(
+      radii.length == points.length,
+      "A tube has one radius for each point",
+    );
+    final at = points.length < 3 ? index.toDouble() : index / _perPart;
+    final before = radii[at.floor()];
+    return before + (radii[at.ceil()] - before) * (at - at.floor());
+  }
 
   /// The points of the smooth line through [points].
   List<Vector3> get _line {
@@ -745,6 +895,8 @@ class _TubeShape extends Shape {
     final corners = _CornerList();
     final line = _line;
     final high = max(depth, Spot.flat);
+    final sides = _around;
+    final ends = <(int, Vector3)>[];
     Vector3? side;
     for (final (index, point) in line.indexed) {
       final way =
@@ -754,21 +906,53 @@ class _TubeShape extends Shape {
           side ?? (way.z.abs() < .9 ? Vector3(0, 0, 1) : Vector3(1, 0, 0));
       final next = (before - way.scaled(before.dot(way)))..normalize();
       final other = way.cross(next);
+      final reach = _radiusAt(index);
       side = next;
-      for (var step = 0; step <= _around; step++) {
-        final angle = 360 / _around * step;
-        final out = next.scaled(cosOf(angle)) + other.scaled(sinOf(angle));
+      Vector3 out(int step) {
+        final angle = 360 / sides * step;
+        return next.scaled(cosOf(angle)) + other.scaled(sinOf(angle));
+      }
+
+      Vector3 edge(int step) {
+        final way = out(step);
+        return point + Vector3(way.x, way.y, way.z * high).scaled(reach);
+      }
+
+      for (var step = 0; step <= sides; step++) {
+        final way = out(step);
         corners.add(
-          point + Vector3(out.x, out.y, out.z * high).scaled(radius),
-          Vector3(out.x * high, out.y * high, out.z)..normalize(),
+          edge(step),
+          Vector3(way.x * high, way.y * high, way.z)..normalize(),
         );
       }
+      if (index > 0 && index < line.length - 1) continue;
+      ends.add((index, index == 0 ? -way : way));
     }
     for (var ring = 0; ring < line.length - 1; ring++) {
-      for (var step = 0; step < _around; step++) {
-        final a = ring * (_around + 1) + step;
-        final c = a + _around + 1;
+      for (var step = 0; step < sides; step++) {
+        final a = ring * (sides + 1) + step;
+        final c = a + sides + 1;
         corners.indices.addAll([a, c, a + 1, a + 1, c, c + 1]);
+      }
+    }
+    for (final (index, way) in ends) {
+      final centre = corners.add(line[index], way);
+      for (var step = 0; step <= sides; step++) {
+        final at = (index * (sides + 1) + step) * 3;
+        corners.addPlaced(
+          Vector3(
+            corners.positions[at],
+            corners.positions[at + 1],
+            corners.positions[at + 2],
+          ),
+          way,
+        );
+      }
+      for (var step = 1; step <= sides; step++) {
+        final a = centre + step;
+        corners.indices.addAll(
+          index == 0 ? [centre, a, a + 1] : [centre, a + 1, a],
+        );
       }
     }
     return [corners.piece(surface)];
@@ -784,13 +968,14 @@ class _TubeShape extends Shape {
       final out = Vector3(way.y, -way.x, 0);
       if (out.length2 == 0) continue;
       final b = line[at];
-      final side = out.normalized().scaled(radius);
+      final reach = _radiusAt(at);
+      final side = out.normalized().scaled(reach);
       path
         ..addPolygon([
           for (final corner in [a + side, b + side, b - side, a - side])
             Offset(corner.x, corner.y),
         ], true)
-        ..addOval(Rect.fromCircle(center: Offset(b.x, b.y), radius: radius));
+        ..addOval(Rect.fromCircle(center: Offset(b.x, b.y), radius: reach));
     }
     return [(path, surface)];
   }
@@ -799,19 +984,25 @@ class _TubeShape extends Shape {
   List<RoughForm> get rough => const [];
 
   @override
-  double get rise => points.map((it) => it.$3).reduce(max) + radius * depth;
+  double get rise => points.map((it) => it.$3).reduce(max) + _widest * depth;
 
   @override
   bool operator ==(Object other) =>
       other is _TubeShape &&
       listEquals(other.points, points) &&
       other.radius == radius &&
+      listEquals(other.radii, radii) &&
       other.depth == depth &&
       other.surface == surface;
 
   @override
-  int get hashCode =>
-      Object.hash(Object.hashAll(points), radius, depth, surface);
+  int get hashCode => Object.hash(
+    Object.hashAll(points),
+    radius,
+    Object.hashAll(radii ?? const []),
+    depth,
+    surface,
+  );
 }
 
 class _GroupShape extends Shape {
@@ -819,8 +1010,20 @@ class _GroupShape extends Shape {
 
   final List<Shape> shapes;
 
+  /// Those that look the same are one piece, so that a shape of a hundred
+  /// parts is not drawn in a hundred goes.
   @override
-  List<Piece> get pieces => [for (final shape in shapes) ...shape.pieces];
+  List<Piece> get pieces => [
+    for (final pieces
+        in shapes
+            .expand((shape) => shape.pieces)
+            .groupListsBy((it) => (it.surface, it.isOpen, it.top))
+            .values)
+      Piece.of(pieces),
+  ];
+
+  @override
+  List<LampForm> get lamps => [for (final shape in shapes) ...shape.lamps];
 
   @override
   List<(Path, Surface)> get footprint => [
@@ -834,7 +1037,11 @@ class _GroupShape extends Shape {
   double get rise => shapes.map((it) => it.rise).fold(0, max);
 
   @override
+  Size get face => shapes.firstOrNull?.face ?? Size.zero;
+
+  @override
   bool operator ==(Object other) =>
+      identical(this, other) ||
       other is _GroupShape && listEquals(other.shapes, shapes);
 
   @override
@@ -869,7 +1076,15 @@ class _PlacedShape extends Shape {
   ];
 
   @override
+  List<LampForm> get lamps => [
+    for (final lamp in shape.lamps) lamp.moved(spot.toParent),
+  ];
+
+  @override
   double get rise => spot.z + shape.rise * spot.scale * spot.depth;
+
+  @override
+  Size get face => shape.face;
 
   @override
   bool operator ==(Object other) =>

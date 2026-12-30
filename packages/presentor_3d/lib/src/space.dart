@@ -4,14 +4,18 @@ import "package:presentor_3d/src/light.dart";
 import "package:presentor_3d/src/render/space_view.dart";
 import "package:presentor_3d/src/shot.dart";
 import "package:presentor_3d/src/solid.dart";
+import "package:presentor_3d/src/viewpoint.dart";
+
+/// Draws what is behind the solids of a space on a canvas of the size of the
+/// space, for a picture from [view].
+typedef SpaceBackdrop = void Function(Canvas canvas, Viewpoint view);
 
 /// A box of the slide with depth, in which [Solid]s stand: seen through a
 /// [camera], lit by a [light], with any other actor among them at a point of
 /// a solid.
 ///
 /// It is a [BoxActor], so it fills the slide or sits in a card, moves and
-/// carries on between slides. Nothing is drawn behind the solids, so what the
-/// slide shows there stays in view.
+/// carries on between slides. What the slide shows behind it stays in view.
 ///
 /// ```dart
 /// final room = Space("room");
@@ -24,14 +28,21 @@ import "package:presentor_3d/src/solid.dart";
 class Space extends BoxActor {
   /// A space called [name] that starts at [place], by default all of the
   /// slide, seen through [camera] in [light].
+  ///
+  /// With [follows] the camera is worked out by a signal of its own, such as
+  /// one that takes a [ShotPath], and [look] has nothing to move.
   Space(
     String name, {
     Place place = Place.fill,
     Shot camera = const Shot.page(),
+    Signal<Shot>? follows,
     Light light = Light.page,
+    this.loads,
+    this.behind,
+    this.within,
     super.parent,
     super.order,
-  }) : camera = Signal.constant(camera, debugLabel: "$name camera"),
+  }) : camera = follows ?? Signal.constant(camera, debugLabel: "$name camera"),
        light = Signal.constant(light, debugLabel: "$name light"),
        super(name, place, _nothing);
 
@@ -40,6 +51,28 @@ class Space extends BoxActor {
 
   /// The light in it.
   final Signal<Light> light;
+
+  /// Reads what [behind] draws with, such as pictures and shaders. The space
+  /// waits for it like for its own engine, and so does the clock of the talk.
+  final Future<void> Function()? loads;
+
+  /// Draws what is behind all solids, in the same picture as they are, from
+  /// the signals it reads and from where the camera is: a sky, a sea, a town
+  /// far away. Without it the slide shows there.
+  ///
+  /// ```dart
+  /// behind: (read) {
+  ///   final clouds = read(wind);
+  ///   return (canvas, view) => canvas.drawSky(view, clouds);
+  /// },
+  /// ```
+  final SpaceBackdrop Function(SignalReader read)? behind;
+
+  /// Two corners of the box in which light goes from one thing to the next,
+  /// each x, y and z of the slide. What stands outside gets the light of the
+  /// sky as it is. The smaller the box, the finer that light. By default it
+  /// holds the page and what stands on it.
+  final ((double, double, double), (double, double, double))? within;
 
   /// Moves the camera to [shot] in [duration], out of the move it may still be
   /// in ([Signal.flow]): pressing next early makes it swing on to the next

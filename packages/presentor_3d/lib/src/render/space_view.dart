@@ -21,6 +21,7 @@ import "package:presentor_3d/src/shot.dart";
 import "package:presentor_3d/src/solid.dart";
 import "package:presentor_3d/src/space.dart";
 import "package:presentor_3d/src/spot.dart";
+import "package:presentor_3d/src/viewpoint.dart";
 import "package:scene_core/src/gpu/gpu.dart" as gpu;
 import "package:vector_math/vector_math.dart" as v;
 
@@ -167,11 +168,18 @@ class Stance {
 
 /// All of a space at one moment.
 class _Moment {
-  _Moment(this.stances, this.view, this.light, {required this.isFlat});
+  _Moment(
+    this.stances,
+    this.view,
+    this.light, {
+    required this.behind,
+    required this.isFlat,
+  });
 
   final Map<Solid, Stance> stances;
   final Sight view;
   final Light light;
+  final SpaceBackdrop? behind;
 
   /// Whether it looks the same as an ordinary drawing on the slide.
   final bool isFlat;
@@ -184,6 +192,7 @@ class _Moment {
     if (view.eye.distanceTo(other.view.eye) > near) return true;
     if ((light.sun - other.light.sun).abs() > .1) return true;
     if ((light.flat - other.light.flat).abs() > .1) return true;
+    if ((light.power - other.light.power).abs() > .1) return true;
     if ((light.turn - other.light.turn).abs() > 6) return true;
     if ((light.tilt - other.light.tilt).abs() > 6) return true;
     return stances.values.any((it) {
@@ -435,7 +444,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     markNeedsPaint();
     for (final view in _views.values) {
       view.markNeedsPaint();
-      if (view.pageSize != pageSizeOf(view.solid) && view.child != null) {
+      if (view.child != null && view.pageSize != pageSizeOf(view.solid)) {
         view.markNeedsLayout();
       }
     }
@@ -454,6 +463,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     });
     return moment;
   }
+
+  final _isFlat = Expando<bool>();
 
   _Moment _lookAt(DerivedSignals reader) {
     final stances = <Solid, Stance>{};
@@ -483,7 +494,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
             under != null && under.isFlat && under._isPressed ||
             (under?.isFlat ?? true) &&
                 lies &&
-                (spot.depth == 0 || shape.isFlat),
+                (spot.depth == 0 || (_isFlat[shape] ??= shape.isFlat)),
       );
     }
 
@@ -496,6 +507,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       stances,
       view,
       light,
+      behind: space.behind?.call(reader.read),
       isFlat:
           view.tilt == 0 &&
           view.turn == 0 &&
@@ -522,8 +534,12 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   (v.Vector3, double) boundsOf(Stance stance) =>
       _scene?.boundsOf(stance) ?? stance.shape.around;
 
+  /// Whether it has shown its solids as drawings. A space that opens with depth
+  /// stays out of sight until it can show that.
+  bool _hasLain = false;
+
   /// Whether the solids are ordinary drawings on the slide now.
-  bool get isFlat => _now.isFlat || _drawn == null;
+  bool get isFlat => _now.isFlat || _drawn == null && _hasLain;
 
   /// From the slide about [solid] to this view while it is flat, or null
   /// when the solid is not there.
@@ -598,7 +614,10 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (_waking || _scene != null || _error != null || !attached) return;
     _waking = true;
     try {
-      final engine = await Engine.load();
+      final (engine, _) = await (
+        Engine.load(),
+        space.loads?.call() ?? Future<void>.value(),
+      ).wait;
       if (!attached) return;
       _scene = SpaceScene(engine, pageChanged);
       _error = null;
@@ -704,15 +723,18 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   @override
   void paint(PaintingContext context, Offset offset) {
     _wake();
-    _paintSolids(context, offset);
+    final scene = _scene;
+    if (scene != null && !size.isEmpty) _prepare(scene);
+    _paintBehind(context.canvas, offset);
+    _paintSolids(context.canvas, offset);
     if (error != null) _paintError(context.canvas, offset);
   }
 
-  void _paintSolids(PaintingContext context, Offset offset) {
-    final scene = _scene;
+  /// Draws a new picture when there is a turn for one.
+  void _prepare(SpaceScene scene) {
     final now = _now;
-    if (scene == null || size.isEmpty) return;
     if (now.isFlat) {
+      _hasLain = true;
       _drawn = null;
       _endBetween?.call();
       _endBetween = null;
@@ -723,16 +745,34 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (!_isWarm) return _warm(scene);
     if (_screen.isLive) _endBetween ??= _presentor?.playBetweenFrames();
     if (_isTurn) _draw(scene, now);
+    if (_drawn == null) return;
+    if (_rest <= _settling || !identical(_drawn, now)) return _goOn();
+    if (_screen.isLive) Pace.shared.rest();
+  }
+
+  /// Draws what is behind the solids as it was for the picture of them.
+  void _paintBehind(Canvas canvas, Offset offset) {
+    final moment = _seen;
+    final behind = moment.behind;
+    if (behind == null || _scene == null || size.isEmpty) return;
+    if (_drawn == null && !isFlat) return;
+    canvas
+      ..save()
+      ..translate(offset.dx, offset.dy)
+      ..clipRect(Offset.zero & size);
+    behind(canvas, viewpointOf(moment.view, size));
+    canvas.restore();
+  }
+
+  void _paintSolids(Canvas canvas, Offset offset) {
     final picture = _picture;
     if (picture == null || _drawn == null) return;
-    context.canvas.drawImageRect(
+    canvas.drawImageRect(
       picture,
       Offset.zero & Size(picture.width.toDouble(), picture.height.toDouble()),
       offset & size,
       Paint()..filterQuality = FilterQuality.medium,
     );
-    if (_rest <= _settling || !identical(_drawn, now)) return _goOn();
-    if (_screen.isLive) Pace.shared.rest();
   }
 
   void _goOn() => SchedulerBinding.instance.scheduleFrameCallback((_) {
@@ -759,6 +799,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         isMoving: _screen.isLive && _drawn != null,
         dotsPerUnit: ratio * size.height / now.view.height,
         page: size,
+        within: space.within,
       );
 
   void _draw(SpaceScene scene, _Moment now) {

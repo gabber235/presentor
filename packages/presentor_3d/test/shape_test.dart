@@ -59,6 +59,58 @@ void main() {
       (100, 40, 10),
       (200, 0, 60),
     ], surface: ink),
+    "a tube that grows": const Shape.tube(
+      [(0, 0, 10), (100, 40, 10), (200, 0, 60)],
+      radii: [4, 12, 8],
+      surface: ink,
+    ),
+    "a skin around rings": Shape.skin(
+      [
+        for (final (radius, z) in const [
+          (40.0, 0.0),
+          (60.0, 30.0),
+          (20.0, 80.0),
+        ])
+          [
+            for (final (x, y) in const [(1, 1), (-1, 1), (-1, -1), (1, -1)])
+              (radius * x, radius * y, z),
+          ],
+      ],
+      surface: ink,
+      isAround: true,
+      hasEnds: true,
+    ),
+    "a skin around rings the other way": Shape.skin(
+      [
+        for (final (radius, z) in const [
+          (40.0, 0.0),
+          (60.0, 30.0),
+          (20.0, 80.0),
+        ])
+          [
+            for (final (x, y) in const [(1, -1), (-1, -1), (-1, 1), (1, 1)])
+              (radius * x, radius * y, z),
+          ],
+      ],
+      surface: ink,
+      isAround: true,
+      hasEnds: true,
+    ),
+    "a turned knob": Shape.turned(const [
+      (30, 0),
+      (30, 10),
+      (18, 14),
+      (18, 40),
+      (0, 42),
+    ], surface: ink),
+    "a rail": Shape.rail(
+      const [(0, 0, 0), (80, 10, 20), (160, 60, 20)],
+      width: 20,
+      thickness: 6,
+      corner: 2,
+      facing: (0, 0, 1),
+      surface: ink,
+    ),
     "a turned box": const Shape.box(
       200,
       100,
@@ -148,5 +200,82 @@ void main() {
         reason: "Triangle ${at ~/ 3} should face out",
       );
     }
+  });
+
+  test("an open skin shows its front to who reads its rows", () {
+    final sheet = Shape.skin(const [
+      [(0, 0, 0), (100, 0, 0)],
+      [(0, 50, 0), (100, 50, 0)],
+    ], surface: ink);
+    final normal = Vector3.array(sheet.pieces.single.normals);
+    expect(
+      normal.dot(engineWay(0, 0, 1)),
+      closeTo(1, 1e-6),
+      reason: "Rows that run right and down face the viewer",
+    );
+  });
+
+  test("a print lies on a skin where its page was held", () {
+    final skin = Shape.skin(
+      const [
+        [(0, 0, 0), (100, 0, 30)],
+        [(0, 50, 0), (100, 50, 30)],
+      ],
+      surface: ink,
+      print: const Print.from(Spot(50, 25), Size(200, 100)),
+    );
+    final piece = skin.pieces.single;
+    expect(piece.top, isTrue, reason: "The page should show on it");
+    expect(
+      piece.onPage.reduce((a, b) => a < b ? a : b),
+      closeTo(.25, 1e-6),
+      reason: "A page twice as large should lie a quarter past each side",
+    );
+    expect(
+      piece.onPage.reduce((a, b) => a > b ? a : b),
+      closeTo(.75, 1e-6),
+      reason: "And that holds at its other end",
+    );
+  });
+
+  test("shapes of one surface in a group are drawn at once", () {
+    const box = Shape.box(20, 20, 20, surface: ink);
+    final group = Shape.group([
+      for (var at = 0; at < 30; at++) box.at(Spot(at * 30, 0)),
+      const Shape.box(
+        20,
+        20,
+        20,
+        surface: Surface(Color(0xffcc3311)),
+      ).at(const Spot(0, 40)),
+    ]);
+    expect(
+      group.pieces,
+      hasLength(2 * box.pieces.length),
+      reason: "A surface needs no more pieces for more boxes",
+    );
+    expect(
+      group.pieces.map((it) => it.area).reduce((a, b) => a + b),
+      closeTo(31 * box.pieces.map((it) => it.area).reduce((a, b) => a + b), .1),
+      reason: "And no box should be missing from it",
+    );
+  });
+
+  test("a lamp in a group shines from where it was put", () {
+    final group = Shape.group([
+      const Shape.lamp(strength: 2).at(const Spot(100, 50, z: 40)),
+    ]).at(const Spot(10, 0));
+    final lamp = group.lamps.single;
+    expect(
+      lamp.place.getTranslation().distanceTo(enginePoint(110, 50, 40)),
+      lessThan(1e-6),
+      reason: "It should move along with every shape it is in",
+    );
+    expect(lamp.strength, 2, reason: "Moving should not change its strength");
+    expect(
+      group.pieces,
+      isEmpty,
+      reason: "A lamp has no form of its own to draw",
+    );
   });
 }
