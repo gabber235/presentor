@@ -740,9 +740,6 @@ class StudioController extends ChangeNotifier {
   void _show() {
     final left = _kept.conflicts;
     var rows = _kept = _pending.fold(_file, _written);
-    _openConflict =
-        rows.conflicts.firstWhereOrNull((one) => !left.contains(one)) ??
-        _openConflict;
     if (_preview case final change?) rows = _apply(rows, change);
     if (_lookedAt case ConflictVersion(
       :final change?,
@@ -757,6 +754,9 @@ class StudioController extends ChangeNotifier {
       _layer = layer;
       _build();
     }
+    _openConflict =
+        conflicts.firstWhereOrNull((one) => !left.contains(one)) ??
+        _openConflict;
     _keepInside();
     if (changed && _playing) unawaited(_startAudio());
     _notify();

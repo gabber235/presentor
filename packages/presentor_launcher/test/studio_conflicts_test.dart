@@ -131,7 +131,7 @@ void main() {
   tearDown(() => folder.delete());
 
   void meet({bool rebase = false}) => git.meet(
-    folder,
+    folder.path,
     base: _base,
     ours: _mine,
     theirs: _other,
@@ -139,7 +139,7 @@ void main() {
   );
 
   void meetOnHeight({bool rebase = false}) => git.meet(
-    folder,
+    folder.path,
     base: _base,
     ours: (store) => _heightOnly(store, 60),
     theirs: (store) => _heightOnly(store, 80),
@@ -308,6 +308,11 @@ void main() {
       (_button.evaluate().length, _panel.evaluate().length, studio.toast),
       (1, 1, "A merge left two versions of 1 value"),
       reason: "the choice should show without opening the talk again",
+    );
+    expect(
+      find.text("One 60.0 Aurora"),
+      findsOne,
+      reason: "the slide should show what is called in use",
     );
     studio.select(const SelectedStage("One/start"));
     await tester.pumpAndSettle();

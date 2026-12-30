@@ -1,5 +1,9 @@
 part of "studio_screen.dart";
 
+final _tight = IconButton.styleFrom(
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
 /// What a git merge left with two versions, one at a time: what it is and
 /// where, and each version to look at on the slide and to choose.
 class _ConflictPanel extends StatefulWidget {
@@ -64,7 +68,9 @@ class _ConflictPanelState extends State<_ConflictPanel> {
     final versions = _studio.versionsOf(conflict);
     final (:what, :where) = _studio.describe(conflict);
     Widget step(String tip, IconData icon, int to) => IconButton(
-      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 26, height: 32),
+      style: _tight,
       tooltip: tip,
       icon: Icon(icon, size: 18),
       color: ChromeColors.text,
@@ -111,8 +117,7 @@ class _ConflictPanelState extends State<_ConflictPanel> {
               ),
             ),
             Text(
-              "A merge found this changed in two places. Both versions stay "
-              "until you choose.",
+              "A merge found two versions of this. Both stay until you choose.",
               style: 12.0.chrome(color: ChromeColors.muted),
             ),
             const SizedBox(height: 12),
@@ -138,7 +143,7 @@ class _ConflictPanelState extends State<_ConflictPanel> {
               ),
               for (final (origin, words) in [
                 (VersionOrigin.inUse, "Keep everything as it is now"),
-                (VersionOrigin.other, "Use every other version"),
+                (VersionOrigin.other, "Use the other version everywhere"),
               ])
                 TextButton(
                   key: ValueKey(("every", origin)),
@@ -216,28 +221,53 @@ class _VersionCard extends StatelessWidget {
                 spacing: 8,
                 children: [
                   Row(
+                    spacing: 6,
                     children: [
                       Expanded(
-                        child: Text(
-                          switch (version.origin) {
-                            VersionOrigin.inUse => "In use now",
-                            VersionOrigin.before =>
-                              "Before it was changed here",
-                            VersionOrigin.other => "The other version",
-                          },
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: 12.0.chrome(
-                            weight: 600,
-                            color: ChromeColors.muted,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              switch (version.origin) {
+                                VersionOrigin.inUse => "In use now",
+                                VersionOrigin.before => "Before the last edit",
+                                VersionOrigin.other => "The other version",
+                              },
+                              style: 12.0.chrome(
+                                weight: 600,
+                                color: ChromeColors.muted,
+                              ),
+                            ),
+                            Visibility.maintain(
+                              visible: shown,
+                              child: Text(
+                                onSlide ? "On the slide" : "On the timeline",
+                                style: 11.0.chrome(color: StudioColors.accent),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      if (shown)
-                        Text(
-                          onSlide ? "On the slide" : "On the timeline",
-                          style: 11.0.chrome(color: StudioColors.accent),
+                      if (sounds)
+                        IconButton(
+                          key: ValueKey(("listen", version.origin)),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 32,
+                            height: 32,
+                          ),
+                          style: _tight,
+                          tooltip: "Listen to this version",
+                          icon: const Icon(Icons.headphones_rounded, size: 17),
+                          color: ChromeColors.text,
+                          onPressed: () => studio.listenToVersion(version),
                         ),
+                      _ChromeButton(
+                        key: ValueKey(("choose", version.origin)),
+                        label: _inUse ? "Keep this" : "Use this",
+                        on: true,
+                        onPressed: version.change == null ? null : onChoose,
+                      ),
                     ],
                   ),
                   _VersionValue(
@@ -250,28 +280,6 @@ class _VersionCard extends StatelessWidget {
                       "This version does not fit any more. $problem",
                       style: 12.0.chrome(color: StudioColors.problem),
                     ),
-                  Row(
-                    spacing: 6,
-                    children: [
-                      Flexible(
-                        child: _ChromeButton(
-                          key: ValueKey(("choose", version.origin)),
-                          label: _inUse ? "Keep this" : "Use this",
-                          on: true,
-                          onPressed: version.change == null ? null : onChoose,
-                        ),
-                      ),
-                      if (sounds)
-                        Flexible(
-                          child: _ChromeButton(
-                            key: ValueKey(("listen", version.origin)),
-                            label: "Listen",
-                            icon: Icons.headphones_rounded,
-                            onPressed: () => studio.listenToVersion(version),
-                          ),
-                        ),
-                    ],
-                  ),
                 ],
               ),
             ),

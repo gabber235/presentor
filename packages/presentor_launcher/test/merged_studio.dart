@@ -2,8 +2,6 @@ import "dart:io";
 
 import "package:presentor_studio/presentor_studio.dart";
 
-import "knob_studio.dart";
-
 /// What one side of a git merge writes into the studio file of a talk.
 typedef StudioWrites = void Function(StudioStore store);
 
@@ -31,7 +29,7 @@ class StudioGit {
   /// brings them together: [theirs] merged into the branch of [ours], or with
   /// [rebase] replayed on it.
   void meet(
-    TalkFolder folder, {
+    String folder, {
     required StudioWrites base,
     required StudioWrites ours,
     required StudioWrites theirs,
@@ -42,7 +40,7 @@ class StudioGit {
       final done = Process.runSync(
         "git",
         arguments,
-        workingDirectory: folder.path,
+        workingDirectory: folder,
         environment: {"PATH": path},
       );
       if ((done.exitCode != 0) == conflicts) return done.exitCode;
@@ -50,7 +48,7 @@ class StudioGit {
     }
 
     void commit(StudioWrites writes) {
-      final store = StudioStore.open(folder.db);
+      final store = StudioStore.open("$folder/${StudioStore.file}");
       writes(store);
       store.close();
       git(["add", "-A"]);
@@ -66,7 +64,7 @@ class StudioGit {
       git(["config", key, value]);
     }
     File(
-      "${folder.path}/.gitattributes",
+      "$folder/.gitattributes",
     ).writeAsStringSync("studio.db -text merge=studio\n");
     commit(base);
     git(["checkout", "-qb", "other"]);
