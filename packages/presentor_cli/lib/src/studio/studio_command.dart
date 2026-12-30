@@ -145,9 +145,10 @@ Notes of the presenter
 
 For merges
   resolve <talk> <table> <row key as JSON> [<column>]
-                                keeps ours: clears one conflict on a value
-                                no command writes, such as a setting of a
-                                newer Presentor
+                                keeps what the file holds now: ends one
+                                conflict without changing the value. The
+                                Studio window shows both versions to choose
+                                from
 
 A write first brings a studio file of an older Presentor up to date.
 

@@ -43,10 +43,11 @@ const _timeline = <String, Object?>{
 };
 
 /// A made up sound of the folder's library called [name], whose hash is
-/// made of its name.
-StudioSound _pop(String name) => StudioSound(
+/// made of [audio], its name without one.
+StudioSound _pop(String name, {String? audio}) => StudioSound(
   hash: [
-    for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
+    for (final unit in (audio ?? name).codeUnits)
+      unit.toRadixString(16).padLeft(2, "0"),
   ].join().padRight(64, "0").substring(0, 64),
   name: name,
   format: "wav",
@@ -187,7 +188,7 @@ void main() {
     }
     File(
       p.join(root.path, ".gitattributes"),
-    ).writeAsStringSync("$studioAttributes\n*.wav -text\n");
+    ).writeAsStringSync("$studioAttributes\n$libraryAttributes\n*.wav -text\n");
     apply(base);
     make(["add", "."]);
     make(["commit", "-qm", "base"]);
@@ -411,6 +412,16 @@ void main() {
     if (row != null) store.apply(StudioChange([RowEdit.clip(row.id, row)]));
   });
 
+  /// The side that changes the folder's sound library by [edits].
+  _Side shelving(List<RowEdit> edits) => side((_) {
+    StudioStore.create(
+        TalksFolder.read(root.path).libraryFile,
+        schema: StudioSchema.library,
+      )
+      ..apply(StudioChange(edits))
+      ..close();
+  });
+
   /// The side that writes the pick row [row].
   _Side picking(StudioClip row) =>
       side((store) => store.apply(StudioChange([RowEdit.clip(row.id, row)])));
@@ -433,6 +444,65 @@ void main() {
       stderr: () => _Buffer(errors),
     );
     return (code, "$errors");
+  }
+
+  for (final how in _Meet.values) {
+    test("a ${how.name} of two sound libraries leaves nothing to choose", () {
+      final [a, b, c] = _pops;
+      final byOurs = _pop("called by ours", audio: "shared");
+      final byTheirs = _pop("called by theirs", audio: "shared");
+      meet(
+        how,
+        withPops(),
+        shelving([
+          RowEdit.sound(byOurs.hash, byOurs),
+          RowEdit.group("whoosh", byOurs.hash),
+          RowEdit.group("pop", a.hash, into: false),
+          RowEdit.group("pop", c.hash, into: false),
+          RowEdit.group("whoosh", c.hash),
+        ]),
+        shelving([
+          RowEdit.sound(byOurs.hash, byTheirs),
+          RowEdit.group("click", byOurs.hash),
+          RowEdit.group("pop", b.hash, into: false),
+          RowEdit.group("pop", c.hash, into: false),
+          RowEdit.group("click", c.hash),
+        ]),
+        clean: true,
+      );
+      final (library, conflicts) = StudioStore.read(
+        TalksFolder.read(root.path).libraryFile,
+        (store) => (store.library, store.conflicts),
+        schema: StudioSchema.library,
+      );
+      expect(
+        conflicts,
+        isEmpty,
+        reason: "a library should never hold a conflict",
+      );
+      expect(
+        library.sounds[byOurs.hash],
+        byOurs,
+        reason: "audio both sides named should keep the name in use",
+      );
+      expect(
+        library.sounds.keys,
+        unorderedEquals([a.hash, b.hash, c.hash, byOurs.hash]),
+        reason: "every sound of either side should stay",
+      );
+      expect(
+        {
+          for (final MapEntry(key: kind, value: sounds)
+              in library.groups.entries)
+            kind: {for (final sound in sounds) sound.hash},
+        },
+        {
+          "whoosh": {byOurs.hash, c.hash},
+          "click": {byOurs.hash, c.hash},
+        },
+        reason: "every change of a group on either side should be there",
+      );
+    });
   }
 
   test("the same audio added on two branches is one sound, and no "

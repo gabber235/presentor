@@ -839,9 +839,14 @@ the one command that takes either side, every word quoted for the shell,
 and each table owns its commands: `presentor studio set` or `unset` for a
 setting (`key setting=value` or `key:setting`), `clip set`, `clip put` or
 `clip rm` for a clip, and for a value no command writes, such as a setting
-of a newer Presentor, `presentor studio resolve` to keep ours or `git
-checkout --theirs` for their whole file. Run as printed, that command
+of a newer Presentor, `presentor studio resolve` to keep what the file holds
+or `git checkout --theirs` for their whole file. Run as printed, that command
 resolves the conflict, in a merge, a rebase or a cherry pick alike. The
+Studio window offers the same choice, see
+[Choosing after a merge](#choosing-after-a-merge). A
+value changed in Studio while its conflict is open leaves the conflict there:
+the report then also says what the file holds `now`, with the command that
+keeps that. A later merge adds its conflicts to the ones still open. The
 report says what ours and theirs are in the operation under way (in a
 rebase ours is the branch rebased onto and theirs your own commit being
 replayed) and ends with the step that finishes it: `git commit --no-edit`
@@ -853,6 +858,20 @@ remain, and `git merge --abort` removes them with the merged file. `git
 diff` and `git log -p` show one `table key column value` line per cell,
 conflicts included. The clean filter fails, and git says so, when it cannot
 copy the file under a lock.
+
+#### Choosing after a merge
+
+When a merge left two versions of something, the top bar of Studio shows how
+many there are to choose. The button opens them beside the slide, one at a
+time, in the order of the talk. Point at a version to see it on the slide, or
+listen to it when it is a sound. Nothing is saved until you choose.
+
+Choosing saves at once, and undo brings the choice back. When you change the
+value yourself while a choice is open, both versions stay until you choose.
+The film and a performance play the version in use now.
+
+The folder's sound library never asks for a choice: a merge keeps every sound
+and every group change of both sides.
 
 #### Studio clips
 
