@@ -56,10 +56,6 @@ abstract final class LightTuning {
   /// Half of the samples along the soft edge of the sun's shadow.
   static bool fewerShadowSamples = false;
 
-  /// Whether the scene pass draws depth alone first, so that each dot is lit
-  /// once however many surfaces lie behind each other.
-  static bool depthFirst = false;
-
   /// Whether surfaces look up the probes' light at all.
   static bool lookup = true;
 

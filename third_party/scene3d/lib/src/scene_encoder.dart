@@ -25,7 +25,6 @@ import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene3d/src/render/debug_view.dart';
 import 'package:scene3d/src/render/draw_recorder.dart';
 import 'package:scene3d/src/mesh_draw.dart';
-import 'package:scene3d/src/render/irradiance_field.dart' show LightTuning;
 import 'package:scene3d/src/render/mesh_draw_selection.dart';
 import 'package:scene3d/src/render/instance_packing.dart';
 import 'package:scene3d/src/render/lod.dart';
@@ -1132,7 +1131,7 @@ base class SceneEncoder {
 
     if (material.drawsOpaque) {
       gpu.RenderPipeline? coveragePipeline;
-      if (!fallback && (LightTuning.depthFirst || _cutsOut(material, fade))) {
+      if (!fallback && _cutsOut(material, fade)) {
         coveragePipeline = tryResolvePipeline(
           materialVertex ?? geometry.vertexShader,
           material.coverageSurfaceShader ?? _coverageShader,
@@ -2324,7 +2323,6 @@ base class SceneEncoder {
     });
     sortWatch?.stop();
     final encodeWatch = profileRendering ? (Stopwatch()..start()) : null;
-    if (LightTuning.depthFirst) _encodeDepthFirst();
     var index = 0;
     while (index < _opaqueRecords.length) {
       final record = _opaqueRecords[index];
@@ -2374,7 +2372,7 @@ base class SceneEncoder {
       // testing and hidden-surface removal on for every other draw. The
       // coverage carries the cross-fade, so the color draw shades at full
       // coverage.
-      final coverage = LightTuning.depthFirst ? null : record.coveragePipeline;
+      final coverage = record.coveragePipeline;
       if (coverage != null) {
         _coveragePass = true;
         _renderPass.setStencilReference(1);
@@ -2389,12 +2387,7 @@ base class SceneEncoder {
         _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
         _renderPass.setDepthWriteEnable(true);
       } else {
-        // What drew its depth first only tests it now: a second write of the same
-        // depth is of no use, and one graphics driver loses parts of it.
-        final isThere = LightTuning.depthFirst && _drewDepth(index, end);
-        if (isThere) _renderPass.setDepthWriteEnable(false);
         _encodeOpaqueRun(index, end, record.pipeline, 1.0, batchBreak);
-        if (isThere) _renderPass.setDepthWriteEnable(true);
       }
       index = end;
     }
@@ -2409,31 +2402,6 @@ base class SceneEncoder {
       _opaqueRecordPool.add(record);
     }
     _opaqueRecords.clear();
-  }
-
-  bool _drewDepth(int index, int end) {
-    for (var at = index; at < end; at++) {
-      if (_opaqueRecords[at].coveragePipeline == null) return false;
-    }
-    return true;
-  }
-
-  // Draws the depth of every opaque record, the nearest first, so that the
-  // color draws after it only light what is seen.
-  // TODO(depth-first): surfaces that share a draw or cut themselves out.
-  void _encodeDepthFirst() {
-    final order = List<int>.generate(_opaqueRecords.length, (i) => i)
-      ..sort((a, b) => _opaqueDepth(_opaqueRecords[a]).compareTo(_opaqueDepth(_opaqueRecords[b])));
-    _coveragePass = true;
-    for (final index in order) {
-      final record = _opaqueRecords[index];
-      final coverage = record.coveragePipeline;
-      if (coverage == null) continue;
-      record.item.applyJointsTexture(record.geometry);
-      record.item.applyMorphWeights(record.geometry);
-      _encodeOpaqueRun(index, index + 1, coverage, record.fade, BatchBreakReason.none);
-    }
-    _coveragePass = false;
   }
 
   // Encodes the opaque records [index, end) (one batchable run) with

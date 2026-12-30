@@ -9,7 +9,7 @@ The settings of `LightTuning` start at the values of the original, except where 
 ## Live bounced light without compute shaders
 
 - `lib/src/render/fragment_light.dart` and `shaders/flutter_scene_light_*.frag` (new): the probes of the irradiance field are fed by rays traced in fragment shaders, through a tree of triangles or cubes that the app hands over (`FragmentLight`). It works on OpenGL and WebGL2 as well.
-- `irradiance_field.dart`, `irradiance_pass.dart`, `irradiance_trace.dart`, `gi_scene.dart`, `scene.dart`, `scene_encoder.dart`, `render_graph.dart`: connect that feed, remember directions instead of shooting random ones (`remembered`, `fresh`, `turns`), follow changes at one pace (`changeSigmas`), let probes settle (`movingRounds`), and spread the distances over frames (`depthSlices`).
+- `irradiance_field.dart`, `irradiance_pass.dart`, `irradiance_trace.dart`, `gi_scene.dart`, `scene.dart`, `render_graph.dart`: connect that feed, remember directions instead of shooting random ones (`remembered`, `fresh`, `turns`), follow changes at one pace (`changeSigmas`), let probes settle (`movingRounds`), and spread the distances over frames (`depthSlices`).
 - `irradiance_receiver.glsl`, `material_lighting.glsl`: the exact lookup for the materials named in `fullLookup`, and no lookup at all without `lookup`.
 
 ## Getting ready
@@ -20,7 +20,6 @@ The settings of `LightTuning` start at the values of the original, except where 
 ## A calmer and cheaper picture
 
 - `quickShadows`, `fewerShadowSamples`, `smoothShadows` (`material_shadow_sampling.glsl`, `light.dart`, `punctual_lights.dart`): stop early inside a shadow, and hide the steps of a thin edge.
-- `depthFirst`: draw depth alone first, so each dot is lit once. The lit draw then only tests depth and does not write it again; with the second write, whole tiles of depth got lost for a frame now and then on an AMD card under OpenGL (Mesa 25.2, Navi 10).
 - `dimsMirror`: rough surfaces mirror less where little light arrives.
 - `lens`, `edgeFinish`, `Scene.toneMappingStrength` (`resolve_pass.dart`, `resolve_info.dart`, `flutter_scene_resolve.frag`): soften the finest edges, choose the last edge filter, and fade the tone mapping out for a picture that has to match flat colors.
 

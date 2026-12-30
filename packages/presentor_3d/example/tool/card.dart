@@ -8,6 +8,7 @@ import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 import "package:network_switch/network_switch.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_3d/presentor_3d.dart";
 import "package:presentor_3d/src/render/pace.dart";
 import "package:presentor_3d/src/render/space_view.dart";
 
@@ -19,6 +20,9 @@ import "package:presentor_3d/src/render/space_view.dart";
 /// * `FILM`: the width of the pictures to keep, for a film in even steps of a
 ///   sixtieth of a second. Without it the talk plays at its real speed.
 /// * `OPEN`: a slide and a stage to open directly first, such as `1:1`.
+/// * `PLAIN`: puts a slide of plain text before the talk, and `Spaces` in it.
+/// * `ROUNDS`: opens the talk, plays it to the room and leaves it again, this
+///   many times, and reports the memory after each.
 /// * `FROM`: the first second of the film to keep.
 /// * `OUT`: the folder for pictures and `report.json`.
 Future<void> main() async {
@@ -31,20 +35,16 @@ Future<void> main() async {
     return true;
   };
   final picture = GlobalKey();
-  runApp(
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: RepaintBoundary(
-        key: picture,
-        child: DeckApp(deck: networkSwitchDeck),
-      ),
-    ),
-  );
+  _show(picture);
   await binding.endOfFrame;
   final play = _Play(binding, picture, out);
   final wide = int.tryParse(_env("FILM", ""));
   try {
-    final report = wide == null ? await play.live() : await play.film(wide);
+    final report = switch (wide) {
+      _ when _env("ROUNDS", "").isNotEmpty => await play.rounds(),
+      null => await play.live(),
+      _ => await play.film(wide),
+    };
     File("${out.path}/report.json").writeAsStringSync(
       const JsonEncoder.withIndent("  ").convert({...report, "errors": errors}),
     );
@@ -54,6 +54,39 @@ Future<void> main() async {
   }
   stdout.writeln("DONE ${errors.length} errors ${errors.take(3)}");
   exit(errors.isEmpty ? 0 : 1);
+}
+
+void _show(GlobalKey picture) => runApp(
+  Directionality(
+    textDirection: TextDirection.ltr,
+    child: RepaintBoundary(
+      key: picture,
+      child: DeckApp(
+        deck: _env("PLAIN", "").isEmpty
+            ? networkSwitchDeck
+            : Deck(
+                title: networkSwitchDeck.title,
+                colors: networkSwitchDeck.colors,
+                extensions: const [Spaces()],
+                slides: [const _Words(), ...networkSwitchDeck.slides],
+              ),
+      ),
+    ),
+  ),
+);
+
+class _Words extends Slide {
+  const _Words();
+
+  @override
+  String get id => "words";
+
+  @override
+  Widget build(BuildContext context) =>
+      const Center(child: Text("Words", style: TextStyle(fontSize: 90)));
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {}
 }
 
 String _env(String name, String otherwise) =>
@@ -106,7 +139,7 @@ class _Play {
   RenderRepaintBoundary get _boundary =>
       _picture.currentContext!.findRenderObject()! as RenderRepaintBoundary;
 
-  T _find<T>(T? Function(Element element) of) {
+  T? _find<T>(T? Function(Element element) of) {
     T? found;
     void visit(Element element) {
       found ??= of(element);
@@ -114,19 +147,19 @@ class _Play {
     }
 
     (_picture.currentContext! as Element).visitChildren(visit);
-    return found!;
+    return found;
   }
 
-  Presentor get _presentor => _find(Presentation.maybePresentorOf);
+  Presentor get _presentor => _find(Presentation.maybePresentorOf)!;
 
-  RenderSpace get _space => _find(
+  RenderSpace? get _space => _find(
     (element) => switch (element.renderObject) {
       final RenderSpace space => space,
       _ => null,
     },
   );
 
-  void _open() {
+  void _jump() {
     final at = _env("OPEN", "");
     if (at.isEmpty) return;
     final [slide, stage] = at.split(":").map(int.parse).toList();
@@ -135,8 +168,8 @@ class _Play {
 
   Future<Map<String, Object?>> film(int wide) async {
     Pace.shared.isLive = false;
-    _open();
-    while (!_space.isWarm) {
+    _jump();
+    while (!(_space?.isWarm ?? false)) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     _binding.isSteady = true;
@@ -175,24 +208,53 @@ class _Play {
     return {"card": _card};
   }
 
+  /// Opens the talk and leaves it again a number of times.
+  Future<Map<String, Object?>> rounds() async {
+    final seen = <Map<String, Object?>>[];
+    Future<void> note(String when) async {
+      await Future<void>.delayed(const Duration(seconds: 3));
+      seen.add({
+        "when": when,
+        "memory MB": (ProcessInfo.currentRss / 1e6).round(),
+        "card MB": (_card["drm-total-vram MB"] as double? ?? 0).round(),
+      });
+    }
+
+    for (var round = 1; round <= int.parse(_env("ROUNDS", "1")); round++) {
+      if (round > 1) _show(_picture);
+      await _binding.endOfFrame;
+      while (!(_space?.isWarm ?? false)) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      for (var press = 0; press < 2; press++) {
+        _presentor.nextStage();
+        await Future<void>.delayed(const Duration(seconds: 4));
+      }
+      await note("open $round");
+      runApp(const SizedBox());
+      await note("left $round");
+    }
+    return {"renderer": Platform.environment["RENDERER"], "rounds": seen};
+  }
+
   /// Plays at real speed and reports every frame.
   Future<Map<String, Object?>> live() async {
     final timings = <FrameTiming>[];
     SchedulerBinding.instance.addTimingsCallback(timings.addAll);
-    _open();
+    _jump();
     final drawn = <double>[];
     final before = _card;
     final watch = Stopwatch()..start();
     final ticks = <double>[];
     void tick(Duration _) {
       ticks.add(watch.elapsedMicroseconds / 1e3);
+      _space?.onDrawn ??= () => drawn.add(watch.elapsedMicroseconds / 1e3);
       if (watch.elapsedMilliseconds < seconds * 1000) {
         SchedulerBinding.instance.scheduleFrameCallback(tick);
       }
     }
 
     SchedulerBinding.instance.scheduleFrameCallback(tick);
-    _space.onDrawn = () => drawn.add(watch.elapsedMicroseconds / 1e3);
     for (final press in presses) {
       await Future<void>.delayed(
         Duration(milliseconds: (press * 1000).round()) - watch.elapsed,

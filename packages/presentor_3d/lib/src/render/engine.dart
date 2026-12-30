@@ -48,7 +48,6 @@ class Engine {
     LightTuning.depthSlices = 6;
     LightTuning.movingRounds = 8;
     LightTuning.quickShadows = true;
-    LightTuning.depthFirst = true;
     LightTuning.dimsMirror = true;
     LightTuning.fullLookup = {thinName};
     LightTuning.lens = .15;
