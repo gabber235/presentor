@@ -25,7 +25,7 @@ mixin QuizOutcomes on PresentationExtension implements TakeOutcomeEditor {
   }
 
   @override
-  List<StudioParameter<Object>> outcomeFields(TakeOutcome outcome) {
+  List<StudioControl> outcomeFields(TakeOutcome outcome) {
     final result = outcome.result;
     if (outcome.operation != TakeScores.award ||
         players.isEmpty ||
@@ -36,13 +36,10 @@ mixin QuizOutcomes on PresentationExtension implements TakeOutcomeEditor {
       return const [];
     }
     return [
-      StudioParameter.choice(
-        "player",
-        "Recipient",
-        fallback: players.first.id,
-        choices: {for (final player in players) player.id: _name(player)},
-      ),
-      StudioParameter.integer("points", "Points", fallback: 1, min: 1),
+      Knob.choice("player", players.first.id, {
+        for (final player in players) player.id: _name(player),
+      }, label: "Recipient"),
+      Knob.integer("points", 1, min: 1),
     ];
   }
 

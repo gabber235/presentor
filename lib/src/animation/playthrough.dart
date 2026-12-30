@@ -112,8 +112,40 @@ class Playthrough {
     return Playthrough._after(this, overrides, _firstChanged(overrides));
   }
 
-  /// The first chapter that [overrides] could change. A knob and a beat of
-  /// an actor's behaviour can be in any chapter.
+  /// The play of [overrides] as chapter [chapter] shows them, at once: it
+  /// starts the chapter from the world this play left it, with the knobs of
+  /// [overrides], and plays nothing before it again. So something a chapter
+  /// before it moved by a changed value is still where it was; [withOverrides]
+  /// plays the whole deck as it is. Use it to show a slide while a value is
+  /// dragged.
+  Playthrough trying(Overrides overrides, {required int chapter}) {
+    _playTo(chapter);
+    final play = Playthrough._after(this, overrides, chapter);
+    if (chapter == 0) return play;
+    final start = Signals(overrides: this.overrides)
+      ..patchAll(_worlds[chapter])
+      ..giveKnobs(overrides);
+    play._worlds[chapter] = start.clone();
+    return play;
+  }
+
+  /// The first chapter whose script reads the knob called [name], also
+  /// through another signal, or none of those played so far.
+  int? _firstReading(String name) {
+    for (final (chapter, world) in _worlds.skip(1).indexed) {
+      for (final signal in world.keys) {
+        if (signal.identity case Knob(name: final read) when read == name) {
+          return chapter;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The first chapter that [overrides] could change. A beat of an actor's
+  /// behaviour can be in any chapter, and a knob changes the chapters from
+  /// the first whose script reads it: one that only widgets read changes
+  /// none.
   int _firstChanged(Overrides overrides) {
     final chapters = {
       for (final (index, slide) in slides.indexed) slide.id: index,
@@ -124,7 +156,11 @@ class Playthrough {
       ...overrides.cells.keys,
     }) {
       if (this.overrides.cells[cell] == overrides.cells[cell]) continue;
-      if (!cell.setting.kind.scripted || cell.key.startsWith("@")) return 0;
+      if (cell.setting == StudioSetting.knob) {
+        first = min(first, _firstReading(cell.key) ?? first);
+        continue;
+      }
+      if (cell.key.startsWith("@")) return 0;
       final id = cell.key.split(RegExp("[/@#]")).first;
       first = min(first, chapters[id] ?? first);
     }

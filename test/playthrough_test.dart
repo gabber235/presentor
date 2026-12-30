@@ -407,16 +407,61 @@ void main() {
       });
     }
 
-    test("a knob can change every chapter", () {
-      final before = Playthrough(slides)..playAhead(() => true);
-      final after = before.withOverrides(
-        Overrides({StudioSetting.knob.on("size"): 2.0}),
-      );
-      expect(
-        after.shares(0, before),
-        isFalse,
-        reason: "Any script can read a knob, so no chapter can be kept",
-      );
+    group("a changed knob", () {
+      final lift = Knob.number("lift", 1);
+      final chapters = [
+        const _Chapter(_counts, id: "before"),
+        _Chapter((ref) sync* {
+          yield ref.stage("lift", (ref) sync* {
+            yield _height(ref.read(lift), 1.seconds);
+          });
+        }, id: "lifts"),
+        const _Chapter(_counts, id: "after"),
+      ];
+      final higher = Overrides({StudioSetting.knob.on("lift"): 5});
+
+      test("plays the talk again from the first script that reads it", () {
+        final before = Playthrough(chapters)..playAhead(() => true);
+        final after = before.withOverrides(higher)..playAhead(() => true);
+        expect(
+          [for (var i = 0; i < 3; i++) after.shares(i, before)],
+          [true, false, false],
+          reason: "no script before that one can tell the difference",
+        );
+        expect(
+          after.worldAt(2)[_height]?.value,
+          5,
+          reason: "the slide after it should start from what it moved",
+        );
+      });
+
+      test("plays nothing again when only widgets read it", () {
+        final before = Playthrough(chapters)..playAhead(() => true);
+        final after = before.withOverrides(
+          Overrides({StudioSetting.knob.on("size"): 2.0}),
+        );
+        expect(
+          after.isPlayed,
+          isTrue,
+          reason: "the scripts of the talk go as they did",
+        );
+      });
+
+      test("is tried on one slide without playing what comes before", () {
+        final before = Playthrough(chapters)..playAhead(() => true);
+        final tried = before.trying(higher, chapter: 1);
+        expect(
+          tried.shares(0, before),
+          isTrue,
+          reason: "the slides before it should not play again",
+        );
+        tried.steps(1);
+        expect(
+          tried.worldAt(2)[_height]?.value,
+          5,
+          reason: "the slide that is shown should play with the new value",
+        );
+      });
     });
   });
 

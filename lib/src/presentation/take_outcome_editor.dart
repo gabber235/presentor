@@ -7,7 +7,7 @@ abstract interface class TakeOutcomeEditor {
   String? describeOutcome(TakeOutcome outcome);
 
   /// Editable fields of this result. All other fields stay as recorded.
-  List<StudioParameter<Object>> outcomeFields(TakeOutcome outcome);
+  List<StudioControl> outcomeFields(TakeOutcome outcome);
 
   /// Explains the effect of replacing [outcome] in [before] with the draft
   /// in [after]. The editor blocks the change when a problem is reported.

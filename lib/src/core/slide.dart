@@ -1,6 +1,7 @@
 import "package:flutter/widgets.dart";
 import "package:presentor/script.dart";
 import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/knobs/studio_control.dart";
 import "package:presentor/src/world/turn.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
@@ -87,6 +88,20 @@ abstract class Slide {
   /// a recording in a deck that otherwise resumes.
   ReviewAdvance? get reviewAdvance => null;
 
+  /// What the presenter can change of this slide in Studio, in the order
+  /// Studio shows it: how it looks and moves, and the data of this moment
+  /// of the talk, such as who got points here. A [Knob] brings its own
+  /// control, and a [StudioPanel] is one of the talk's own.
+  ///
+  /// ```dart
+  /// @override
+  /// List<StudioControl> get controls => [_label, _pour, _sunPanel];
+  /// ```
+  ///
+  /// A knob several slides read can be listed by each of them, and one of
+  /// the whole talk belongs in [Deck.controls].
+  List<StudioControl> get controls => const [];
+
   /// Metadata a presentation extension associates with this slide.
   Object? information(Object key) => null;
 
@@ -136,6 +151,9 @@ abstract class _SlideOf extends Slide {
 
   @override
   ReviewAdvance? get reviewAdvance => _slide.reviewAdvance;
+
+  @override
+  List<StudioControl> get controls => _slide.controls;
 
   @override
   Object? information(Object key) => _slide.information(key);

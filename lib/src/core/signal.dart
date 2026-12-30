@@ -1,3 +1,4 @@
+import "package:collection/collection.dart" show DeepCollectionEquality;
 import "package:flutter/foundation.dart" show setEquals;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -547,11 +548,37 @@ class Signals {
   /// Signals with no values yet, in which every [Knob], stage, beat and
   /// mark that [overrides] names has the value it gives instead of the one
   /// of its code.
-  Signals({this.overrides = Overrides.none});
+  Signals({Overrides overrides = Overrides.none}) : _overrides = overrides;
 
   /// The values from outside the code the deck plays these signals with:
   /// its knobs and the times of its stages, beats and marks, by key.
-  final Overrides overrides;
+  Overrides get overrides => _overrides;
+  Overrides _overrides;
+
+  /// Gives every [Knob] the value [given] has for it from here on, also one
+  /// that was read already, so a slide that shows it follows while it is
+  /// changed in Studio. A knob an animation set or moved keeps what the
+  /// animation gave it. The other settings of [given] are left alone.
+  void giveKnobs(Overrides given) {
+    final before = _overrides;
+    final next = before.replacing(StudioSetting.knob, given);
+    if (next == before) return;
+    _overrides = next;
+    final changed = [
+      for (final MapEntry(key: signal, value: data) in _signals.entries)
+        if (signal.identity case final Knob<Object> knob)
+          if (_sameValue.equals(data.value, knob.valueIn(before)))
+            if (!_sameValue.equals(data.value, knob.valueIn(next))) signal,
+    ];
+    if (changed.isEmpty) return;
+    _apply((change) {
+      for (final signal in changed) {
+        _write(change, signal, initialData(signal));
+      }
+    });
+  }
+
+  static const _sameValue = DeepCollectionEquality();
 
   final Map<Signal, SignalData> _signals = {};
 
@@ -1285,8 +1312,12 @@ class Signals {
   /// that was read, in the order they were first read.
   List<KnobSetting> get knobSettings => [
     for (final MapEntry(key: signal, value: data) in _signals.entries)
-      if (signal.identity case final Knob<Object?> knob)
-        KnobSetting(knob.name, data.value, knob.fallback),
+      if (signal.identity case final Knob<Object> knob)
+        KnobSetting(
+          knob,
+          data.value as Object,
+          problem: knob.problemIn(overrides),
+        ),
   ];
 
   /// The current value of every signal that has one, for debugging tools

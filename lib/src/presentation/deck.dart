@@ -34,6 +34,7 @@ class Deck {
     this.secrets = false,
     this.reducesMotion,
     this.presenter = PresenterInterface.standard,
+    this.controls = const [],
   });
 
   Deck._copy(
@@ -61,7 +62,8 @@ class Deck {
        extensions = deck.extensions,
        secrets = secrets ?? deck.secrets,
        reducesMotion = deck.reducesMotion,
-       presenter = deck.presenter;
+       presenter = deck.presenter,
+       controls = deck.controls;
 
   /// The name of the deck, used as the app title.
   final String title;
@@ -151,6 +153,21 @@ class Deck {
   /// What the deck adds to the presenter's tools: actions with a button and
   /// a shortcut, panels in the presenter view, or a layout of its own.
   final PresenterInterface presenter;
+
+  /// What the presenter can change in Studio of the talk as a whole, such as
+  /// an accent colour. What belongs to one slide is in its
+  /// [Slide.controls].
+  final List<StudioControl> controls;
+
+  /// Every knob Studio offers, each once: those of the talk and then those of
+  /// each slide.
+  Set<Knob<Object>> get knobs => {
+    for (final control in [
+      ...controls,
+      for (final slide in slides) ...slide.controls,
+    ])
+      ...control.knobs,
+  };
 
   /// What the deck plays with: [overrides] with the overrides of [studio]
   /// ([StudioLayer.overrides]) merged over them.
@@ -278,8 +295,8 @@ class Deck {
 
   /// Builds slide [slide] on its own, the way the presentation shows it at
   /// [stage], or at its last stage when [stage] is `null`. See
-  /// [SlideAtStage] for [time], [playthrough], [onSettled], [errorBuilder]
-  /// and [slice]. Without a [playthrough], the slide plays with the
+  /// [SlideAtStage] for [time], [playthrough], [onSettled], [errorBuilder],
+  /// [slice] and [overlay]. Without a [playthrough], the slide plays with the
   /// deck's [playedOverrides] and those of [overrides] merged over them
   /// ([Overrides.merge]), such as a knob to try.
   ///
@@ -301,6 +318,7 @@ class Deck {
     ValueChanged<int>? onSettled,
     Widget Function(BuildContext context, Exception error)? errorBuilder,
     Duration? slice,
+    Widget? overlay,
   }) {
     final still = Builder(
       builder: (context) => SlideAtStage(
@@ -316,6 +334,7 @@ class Deck {
         onSettled: onSettled,
         errorBuilder: errorBuilder,
         slice: slice,
+        overlay: overlay,
         state: PresentationContributions.stateOf(context),
       ),
     );

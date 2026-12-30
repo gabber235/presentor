@@ -41,6 +41,7 @@ class SlideAtStage extends StatefulWidget {
     this.errorBuilder,
     this.slice,
     this.state = const {},
+    this.overlay,
     super.key,
   }) : assert(stage == null || stage >= 0, "stage must not be negative"),
        assert(time == null || stage != null, "a time needs the stage it is in"),
@@ -98,12 +99,25 @@ class SlideAtStage extends StatefulWidget {
   /// They belong to this isolated preview and never change a live registry.
   final Map<Signal, SignalData> state;
 
+  /// What a tool draws over the slide, such as the [KnobHandles] of Studio.
+  /// It shares the signals of the slide, so it can follow them.
+  final Widget? overlay;
+
   @override
   State<SlideAtStage> createState() => _SlideAtStageState();
 }
 
 /// A slide, a stage of it and the time in that stage.
 typedef _Moment = (int, int?, Duration?);
+
+/// A view that plays to a moment of [play], and the frames it has still to
+/// play.
+typedef _Next = ({
+  _View view,
+  Iterator<void> frames,
+  _Moment moment,
+  Playthrough play,
+});
 
 /// A play of a deck on signals of its own, which shows one moment of it.
 class _View {
@@ -128,7 +142,7 @@ class _SlideAtStageState extends State<SlideAtStage> {
 
   /// The view that plays to the next moment to show, and the frames it has
   /// still to play.
-  ({_View view, Iterator<void> frames, _Moment moment})? _next;
+  _Next? _next;
   int? _frame;
 
   _Moment get _asked => (widget.index, widget.stage, widget.time);
@@ -157,8 +171,12 @@ class _SlideAtStageState extends State<SlideAtStage> {
         mapEquals(oldWidget.state, widget.state)) {
       return;
     }
-    if (_next != null && !sameDeck) _drop();
+    final sameSlides = listEquals(oldWidget.slides, widget.slides);
+    if (_next != null && !sameSlides) _drop();
     if (widget.slice case final slice? when widget.time != null) {
+      if (!sameDeck && sameSlides) {
+        _view.signals.giveKnobs(_createPlaythrough().overrides);
+      }
       return _settleIn(slice);
     }
     _drop();
@@ -203,8 +221,10 @@ class _SlideAtStageState extends State<SlideAtStage> {
 
   /// Shows the moment asked for, spending no more than about [slice] on it
   /// now and in each frame after this one until it is reached. A moment
-  /// asked for in the meantime waits for the one being played to, so what
-  /// is shown keeps up with a pointer that never rests.
+  /// asked for in the meantime, also one of the same slides with other
+  /// overrides, waits for the one being played to, so what is shown keeps up
+  /// with a pointer that never rests. The knobs a widget reads follow at
+  /// once.
   void _settleIn(Duration slice) {
     if (_frame != null) return;
     _next ??= _begin();
@@ -213,13 +233,15 @@ class _SlideAtStageState extends State<SlideAtStage> {
       if (spent.elapsed < slice) continue;
       return _goOn(slice);
     }
-    final (:view, frames: _, :moment) = _next!;
+    final (:view, frames: _, :moment, :play) = _next!;
     _next = null;
     if (!identical(view, _view)) _show(view);
+    final asked = _createPlaythrough();
+    view.signals.giveKnobs(asked.overrides);
     _applyState(view);
     view.signals.tick();
     _tellSettled();
-    if (moment != _asked) _goOn(slice);
+    if (moment != _asked || !identical(play, asked)) _goOn(slice);
   }
 
   void _goOn(Duration slice) {
@@ -234,21 +256,37 @@ class _SlideAtStageState extends State<SlideAtStage> {
   /// Begins to play to the moment asked for: on from the one shown where
   /// that leads there, and otherwise from the start of the slide in a view
   /// of its own.
-  ({_View view, Iterator<void> frames, _Moment moment}) _begin() {
-    final playthrough = _createPlaythrough();
+  _Next _begin() {
+    final play = _createPlaythrough();
     final at = PresentationPosition(widget.index, widget.stage!);
     final time = widget.time!;
     final same =
-        identical(playthrough, _view.playthrough) ||
-        playthrough.shares(widget.index, _view.playthrough);
+        identical(play, _view.playthrough) ||
+        play.shares(widget.index, _view.playthrough);
     final view = same && _view.presentor.playsOnTo(at, time)
         ? _view
-        : _View(playthrough, widget.index);
+        : _View(play, widget.index);
     return (
       view: view,
-      frames: view.presentor.jumpingTo(at, time: time).iterator,
+      frames: _framesTo(view, at, time).iterator,
       moment: _asked,
+      play: play,
     );
+  }
+
+  /// Plays the chapter of the slide first where its play has not yet, since
+  /// getting to a moment of it asks how long its stages take.
+  static Iterable<void> _framesTo(
+    _View view,
+    PresentationPosition at,
+    Duration time,
+  ) sync* {
+    while (view.playthrough.played <= at.slide) {
+      var asked = 0;
+      view.playthrough.playAhead(() => asked++ == 0);
+      yield null;
+    }
+    yield* view.presentor.jumpingTo(at, time: time);
   }
 
   /// Plays the deck to the stage before the slide is built, as a jump does:
@@ -283,10 +321,17 @@ class _SlideAtStageState extends State<SlideAtStage> {
 
   @override
   Widget build(BuildContext context) {
+    final world = DeckWorld(
+      title: widget.title,
+      errorBuilder: widget.errorBuilder,
+    );
     return PresentationData(
       presentor: _view.presentor,
       signals: _view.signals,
-      child: DeckWorld(title: widget.title, errorBuilder: widget.errorBuilder),
+      child: switch (widget.overlay) {
+        null => world,
+        final overlay => SlideOverlay(overlay: overlay, child: world),
+      },
     );
   }
 }

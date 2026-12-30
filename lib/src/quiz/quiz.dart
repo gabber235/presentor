@@ -306,7 +306,6 @@ class _QuizSessionState extends State<_QuizSession> {
                 ),
             ],
             layout: interface.layout,
-            parameters: interface.parameters,
             outcomeFields: interface.outcomeFields,
           ),
           child: TakeSources(
