@@ -9,6 +9,11 @@ import "package:yaml/yaml.dart";
 
 const _repository = "../..";
 
+bool _mayBePublished(Directory package) =>
+    (loadYaml(File("${package.path}/pubspec.yaml").readAsStringSync())
+        as Map)["publish_to"] !=
+    "none";
+
 void main() {
   final config =
       jsonDecode(
@@ -21,19 +26,20 @@ void main() {
       (package! as Map)["component"] as String: folder,
   };
 
-  test("every package of the repository is released", () {
+  test("every package that may be published is released", () {
     final packages = {
       "presentor": ".",
       for (final folder in Directory(
         "$_repository/packages",
       ).listSync().whereType<Directory>())
-        folder.uri.pathSegments.reversed.skip(1).first:
-            "packages/${folder.uri.pathSegments.reversed.skip(1).first}",
+        if (_mayBePublished(folder))
+          folder.uri.pathSegments.reversed.skip(1).first:
+              "packages/${folder.uri.pathSegments.reversed.skip(1).first}",
     };
     expect(
       released,
       packages,
-      reason: "release-please-config.json should name every package",
+      reason: "release-please-config.json should name every such package",
     );
     expect(
       ((config["plugins"]! as List).single as Map)["components"],
