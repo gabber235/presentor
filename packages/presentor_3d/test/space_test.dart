@@ -56,6 +56,43 @@ void main() {
     },
   );
 
+  testWidgets("a solid that says the same shape again keeps the one it had", (
+    tester,
+  ) async {
+    final wide = Signal.constant(200.0, debugLabel: "how wide");
+    final room = Space("room");
+    var asked = 0;
+    final box = Solid("box", const Spot(320, 180), (read) {
+      asked++;
+      return Shape.box(read(wide), 120, 40, surface: blue);
+    }, space: room);
+    final stage = Stage(tester, [room, box]);
+    await stage.show();
+    final first = stage.space.stanceOf(box)!.shape;
+    asked = 0;
+
+    stage.signals.set(box.place, const Spot(340, 180));
+    await stage.settle();
+    expect(
+      identical(stage.space.stanceOf(box)!.shape, first),
+      isTrue,
+      reason: "What was worked out from the shape should serve again",
+    );
+    expect(
+      asked,
+      0,
+      reason: "Nothing it reads has changed, so it should not be made anew",
+    );
+
+    stage.signals.set(wide, 240.0);
+    await stage.settle();
+    expect(
+      stage.space.stanceOf(box)!.shape,
+      const Shape.box(240, 120, 40, surface: blue),
+      reason: "A shape that says something else should come",
+    );
+  });
+
   testWidgets(
     "a click finds the solid and the button on its page while it is turned",
     (tester) async {

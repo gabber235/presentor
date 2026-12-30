@@ -50,6 +50,11 @@ class SpaceScene {
   final Scene _scene = Scene();
   late final _bounce = Bounce(_scene);
   final _volume = IrradianceVolumeComponent(resolution: Vector3(14, 6, 10));
+
+  /// What smooth things in a room mirror, or null on an open page.
+  ReflectionProbeComponent? _room;
+  (Light, int)? _mirrored;
+  int _toMirror = 0;
   final AwayPass _away;
   final _bodies = <Solid, _Body>{};
   final _pages = <PagePicture>{};
@@ -144,15 +149,19 @@ class SpaceScene {
       _bodies.remove(solid)!.dispose();
     }
     if (!light.isFlat) {
-      _bounce.follow([
-        for (final stance in stances)
-          if (stance.presence > .5)
-            (stance.shape, _sink * stance.toSpace as Matrix4),
-      ]);
+      _bounce.follow(
+        [
+          for (final stance in stances)
+            if (stance.presence > .5)
+              (stance.shape, _sink * stance.toSpace as Matrix4),
+        ],
+        room: _roomBox,
+        waits: _mirror(light, stances, takesTurns: isMoving),
+      );
     }
     _light(
       light,
-      farthest: _groundIn(view),
+      farthest: max(_groundIn(view), _acrossRoomFrom(view.eye)),
       softness: page.height * unitsPerPixel * _sunSize,
     );
     _camera = PerspectiveCamera(
@@ -206,6 +215,9 @@ class SpaceScene {
     final a = enginePoint(ax, ay, az);
     final b = enginePoint(bx, by, bz);
     final size = (b - a)..absolute();
+    _roomBox = (Vector3.zero(), Vector3.zero());
+    Vector3.min(a, b, _roomBox!.$1);
+    Vector3.max(a, b, _roomBox!.$2);
     final cell = pow(size.x * size.y * size.z / _cells, 1 / 3);
     double count(double length) => (length / cell).ceilToDouble().clamp(4, 22);
     final counts = Vector3(count(size.x), count(size.y), count(size.z));
@@ -218,8 +230,85 @@ class SpaceScene {
       ..resolution = counts + Vector3.all(3)
       ..node.localTransform = Matrix4.translation((a + b).scaled(.5));
     _sink.setIdentity();
-    _scene.globalIllumination.receiver = IrradianceFieldReceiver.full;
+    _scene
+      ..globalIllumination.receiver = IrradianceFieldReceiver.full
+      ..ambientOcclusion.radius = _roomReach
+      ..ambientOcclusion.power = 1.5;
+    final room = _room;
+    if (room != null) _scene.remove(room.node);
+    _room = ReflectionProbeComponent(
+      extents: size.scaled(.5),
+      perSurface: true,
+      affectDiffuse: false,
+      near: .02,
+    );
+    _scene.add(
+      Node(localTransform: Matrix4.translation((a + b).scaled(.5)))
+        ..addComponent(_room!),
+    );
   }
+
+  /// The lowest and the highest corner of the room, or null on an open page.
+  (Vector3, Vector3)? _roomBox;
+
+  /// How far the furthest corner of the room is from [eye]. Close to something
+  /// in a room its floor still shows, so shadows have to reach that far.
+  double _acrossRoomFrom(Vector3 eye) {
+    final room = _roomBox;
+    if (room == null) return 0;
+    final (from, to) = room;
+    final least = (eye - from)..absolute();
+    final most = (eye - to)..absolute();
+    Vector3.max(least, most, most);
+    return most.length;
+  }
+
+  static const _untilSettled = 144;
+
+  /// How far things in a room take light from each other in the smallest folds.
+  /// The bounced light knows what is larger than its cells.
+  static const _roomReach = 1.6;
+
+  /// Has the room mirror itself again when its light or what stands in it has
+  /// become visibly different, until the bounced light has settled too. What
+  /// only moves keeps the picture it had. While it [takesTurns], one side of
+  /// the room, the rays of the bounced light and neither come in one picture
+  /// each, as a picture with both would be late. Tells whether the rays have to
+  /// wait.
+  bool _mirror(
+    Light light,
+    Iterable<Stance> stances, {
+    required bool takesTurns,
+  }) {
+    final room = _room;
+    if (room == null) return false;
+    final solids = Object.hashAllUnordered([
+      for (final stance in stances)
+        if (stance.presence > .5) stance.solid,
+    ]);
+    final (mirrored, had) = _mirrored ?? (null, null);
+    if (mirrored == null || had != solids || light.showsFrom(mirrored)) {
+      _mirrored = (light, solids);
+      _toMirror = _untilSettled;
+    }
+    _step = takesTurns ? 1 : 3;
+    final turn = _toMirror % 3;
+    room.refreshMode = isMirroring && (turn == 1 || !takesTurns)
+        ? ReflectionProbeRefreshMode.everyFrame
+        : ReflectionProbeRefreshMode.onDemand;
+    return isMirroring && takesTurns && turn != 0;
+  }
+
+  int _step = 1;
+
+  /// Tells that a new picture has come. The engine leaves some out when the
+  /// card is late, and those are no turn of the room that mirrors itself.
+  void hasDrawn() {
+    if (isMirroring) _toMirror = max(0, _toMirror - _step);
+  }
+
+  /// Whether a room still takes pictures of itself.
+  bool get isMirroring => _toMirror > 0;
 
   static const _cells = 600;
 
@@ -235,12 +324,12 @@ class SpaceScene {
   static const _sunSize = .0075;
 
   /// How far the ground in [view] is seen, so that shadows reach as far
-  /// whatever stands there.
+  /// whatever stands there. What the camera looks at may stand well above it.
   static double _groundIn(Sight view) {
     final middle = cosOf(view.tilt);
     final top = cosOf(min(90, view.tilt + view.lens / 2));
     final nearness = middle <= 0 ? 0.0 : top / middle;
-    return 1.2 * view.distance / max(nearness, .25);
+    return view.distance * max(2, 1.2 / max(nearness, .25));
   }
 
   void _light(
@@ -255,6 +344,7 @@ class SpaceScene {
     _sun
       ..direction = -engineWayAt(light.turn, light.tilt)
       ..color = color
+      ..angularRadius = light.soft / 2 * degrees2Radians
       ..intensity = pi * bright * real * light.sun / max(.25, cosOf(light.tilt))
       // Also in light too weak for a shadow: without one the card needs
       // another program, which would stop the first move.
@@ -263,11 +353,12 @@ class SpaceScene {
       ..shadowFadeRange = farthest * .1
       ..shadowDepthBias = farthest * .0007
       ..shadowNormalBias = farthest * .001
-      ..shadowSoftness = softness;
+      ..shadowSoftness = softness * max(1, light.soft / 1.5);
     _scene
       ..environmentIntensity = bright * real * (1 - light.sun)
       ..toneMappingStrength = real
-      ..filmStrength = real * (2 * (1 - light.power)).clamp(0, 1)
+      ..filmStrength =
+          real * max(light.film, (2 * (1 - light.power)).clamp(0, 1))
       // A dark picture has so few steps of light left that they would show.
       ..postProcess.dither = light.power < 1
       ..ambientOcclusion.enabled = !light.isFlat
@@ -446,6 +537,7 @@ class _Body {
         stance.presence,
         light.flat,
         piece.piece.top ? page?.source : null,
+        place,
       );
       piece.node.shadowStatic = keepsShadows && !piece.isBending;
     }
@@ -673,22 +765,27 @@ class _PieceBody {
 
   bool fits(Piece other) =>
       other.top == piece.top &&
+      other.isOpen == piece.isOpen &&
       other.positions.length == piece.positions.length &&
       listEquals(other.indices, piece.indices);
 
   void become(Piece other) {
+    final isAsBefore = identical(other.positions, piece.positions);
     piece = other;
+    if (isAsBefore) return;
     isBending = true;
     _geometry
       ..updatePositions(other.positions)
       ..updateNormals(other.normals);
   }
 
-  void color(double presence, double flat, TextureSource? page) {
+  void color(double presence, double flat, TextureSource? page, Matrix4 place) {
     final surface = piece.surface;
-    final own = page == null ? surface.color.linear : Vector3.all(1);
-    final alpha = presence * (page == null ? surface.color.a : 1);
-    final shines = own.scaled(flat) + surface.color.linear.scaled(surface.glow);
+    final paint = surface.color.through(piece.tint);
+    final own = page == null ? paint.linear : piece.tint.linear;
+    final alpha = presence * (page == null ? paint.a : piece.tint.a);
+    final isClear = alpha < 1 || surface.color.a < 1;
+    final shines = own.scaled(flat) + paint.linear.scaled(surface.glow);
     _material
       ..baseColorTexture = page
       ..emissiveTexture = page
@@ -697,6 +794,50 @@ class _PieceBody {
       ..roughnessFactor = surface.rough
       ..metallicFactor = surface.metal
       ..doubleSided = piece.isOpen
-      ..alphaMode = alpha < 1 ? AlphaMode.blend : AlphaMode.opaque;
+      ..alphaMode = isClear ? AlphaMode.blend : AlphaMode.opaque;
+    _grain(surface.grain, flat, place);
+  }
+
+  Matrix4? _grainedAt;
+
+  void _grain(Grain? grain, double flat, Matrix4 place) {
+    if (grain == null || flat == 1) {
+      _material.grain = null;
+      _grainedAt = null;
+      return;
+    }
+    if (flat == 0 && _grainedAt == place) return;
+    _grainedAt = flat == 0 ? place.clone() : null;
+    _material.grain = SurfaceGrain(
+      place: Matrix4.inverted(place),
+      size: grain.size * unitsPerPixel,
+      depth: grain.depth * (1 - flat),
+      patchSize: grain.patches * unitsPerPixel,
+      uneven: grain.uneven * (1 - flat),
+    );
+  }
+}
+
+extension on Light {
+  /// Whether anybody would see in a mirror that this light is not [other].
+  bool showsFrom(Light other) {
+    bool differs(double a, double b, double much) => (a - b).abs() > much;
+    return engineWayAt(turn, tilt).dot(engineWayAt(other.turn, other.tilt)) <
+            .997 ||
+        differs(sun, other.sun, .03) ||
+        differs(film, other.film, .03) ||
+        differs(flat, other.flat, .03) ||
+        differs(power, other.power, .04 * max(power, other.power)) ||
+        sky.isUnlike(other.sky);
+  }
+}
+
+extension on Sky {
+  bool isUnlike(Sky other) {
+    double apart(ui.Color a, ui.Color b) =>
+        [a.r - b.r, a.g - b.g, a.b - b.b].map((it) => it.abs()).reduce(max);
+    return apart(zenith, other.zenith) > .03 ||
+        apart(horizon, other.horizon) > .03 ||
+        apart(ground, other.ground) > .03;
   }
 }

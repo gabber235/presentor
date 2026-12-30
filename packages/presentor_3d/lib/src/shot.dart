@@ -5,6 +5,7 @@ import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart" show FlowCurve;
 import "package:presentor_3d/src/axes.dart";
 import "package:presentor_3d/src/solid.dart";
+import "package:presentor_3d/src/spot.dart";
 import "package:vector_math/vector_math.dart"
     show Matrix4, Vector3, degrees2Radians;
 
@@ -81,6 +82,18 @@ sealed class Shot {
   /// This shot with the camera, and what it looks at, [x], [y] and [z] pixels
   /// further on: for a camera that shakes with what it stands on.
   Shot shifted(double x, double y, double z) => _ShiftedShot(this, x, y, z);
+
+  /// This shot as something has it that stands at [place]: for a space around a
+  /// thing that flies or drives, in which that thing stays where it is and the
+  /// camera moves instead.
+  ///
+  /// ```dart
+  /// follows: Signal.derived(
+  ///   (signals) => flight.at(signals.read(time)).relativeTo(signals.read(plane)),
+  ///   initialValue: flight.from,
+  /// ),
+  /// ```
+  Shot relativeTo(Spot place) => _RelativeShot(this, place);
 
   /// Where the camera is for a picture of [size], when [around] gives the
   /// middle of a solid and how far it reaches from there, in the engine's
@@ -649,6 +662,48 @@ class _ShiftedShot extends _MadeShot {
 
   @override
   String toString() => "$shot, shifted by $x, $y, $z";
+}
+
+class _RelativeShot extends _MadeShot {
+  const _RelativeShot(this.shot, this.place);
+
+  final Shot shot;
+  final Spot place;
+
+  @override
+  Sight resolve(Size size, (Vector3, double)? Function(Solid solid) around) {
+    final from = place.toParent;
+    final sight = shot.resolve(size, (solid) {
+      final found = around(solid);
+      if (found == null) return null;
+      return (from.transformed3(found.$1), found.$2 * place.scale);
+    });
+    final into = Matrix4.inverted(from);
+    Vector3 way(Vector3 way) => into.rotated3(way).normalized();
+    final back = way(sight.back);
+    final up = way(sight.up);
+    final turn = atan2(back.x, back.z) / degrees2Radians;
+    final tilt = acos(back.y.clamp(-1.0, 1.0)) / degrees2Radians;
+    final level = engineWayAt(turn, tilt - 90);
+    return Sight(
+      middle: into.transformed3(sight.middle),
+      turn: turn,
+      tilt: tilt,
+      height: sight.height / place.scale,
+      lens: sight.lens,
+      roll: atan2(up.dot(level.cross(back)), up.dot(level)) / degrees2Radians,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _RelativeShot && other.shot == shot && other.place == place;
+
+  @override
+  int get hashCode => Object.hash(shot, place);
+
+  @override
+  String toString() => "$shot, seen from $place";
 }
 
 class _BetweenShots extends _MadeShot {

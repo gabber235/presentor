@@ -30,20 +30,24 @@ class Space extends BoxActor {
   /// slide, seen through [camera] in [light].
   ///
   /// With [follows] the camera is worked out by a signal of its own, such as
-  /// one that takes a [ShotPath], and [look] has nothing to move.
+  /// one that takes a [ShotPath], and [look] has nothing to move. With
+  /// [shines] the light is, such as that of a day that breaks while a story
+  /// goes on, and [shine] has nothing to change.
   Space(
     String name, {
     Place place = Place.fill,
     Shot camera = const Shot.page(),
     Signal<Shot>? follows,
     Light light = Light.page,
+    Signal<Light>? shines,
     this.loads,
     this.behind,
+    this.front,
     this.within,
     super.parent,
     super.order,
   }) : camera = follows ?? Signal.constant(camera, debugLabel: "$name camera"),
-       light = Signal.constant(light, debugLabel: "$name light"),
+       light = shines ?? Signal.constant(light, debugLabel: "$name light"),
        super(name, place, _nothing);
 
   /// What its camera shows.
@@ -67,6 +71,11 @@ class Space extends BoxActor {
   /// },
   /// ```
   final SpaceBackdrop Function(SignalReader read)? behind;
+
+  /// Draws in front of all solids, in the same picture as they are, like
+  /// [behind] does behind them: a name next to a thing, a line drawn on it.
+  /// Nothing in the space can be in front of it.
+  final SpaceBackdrop Function(SignalReader read)? front;
 
   /// Two corners of the box in which light goes from one thing to the next,
   /// each x, y and z of the slide. What stands outside gets the light of the

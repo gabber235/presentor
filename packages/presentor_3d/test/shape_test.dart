@@ -26,6 +26,13 @@ extension on Piece {
     return true;
   }
 
+  /// How far its highest corner is from the page, in pixels.
+  double get highest =>
+      [
+        for (var at = 1; at < positions.length; at += 3) positions[at],
+      ].reduce((a, b) => a > b ? a : b) /
+      unitsPerPixel;
+
   double get area => [
     for (var triangle = 0; triangle < indices.length ~/ 3; triangle++)
       if (corners(triangle) case [final a, final b, final c])
@@ -111,6 +118,12 @@ void main() {
       facing: (0, 0, 1),
       surface: ink,
     ),
+    "a finger": Shape.grown(const [
+      Growth.bone((0, 0, 20), (60, 0, 20), 12, ending: 9),
+      Growth.egg((60, 0, 20), (11, 11, 10)),
+      Growth.bone((60, 0, 20), (90, 20, 14), 9, ending: 7),
+      Growth.groove((60, -8, 31), (60, 8, 31), 1),
+    ], surface: ink),
     "a turned box": const Shape.box(
       200,
       100,
@@ -143,6 +156,30 @@ void main() {
       closeTo(600 * 40 + 200 * 100, 1),
       reason: "The sides should be 40 high all around, and close it below",
     );
+  });
+
+  test("a box is closed whatever its corners and its edge are", () {
+    for (final (corner, edge) in const [(0, 3), (3, 3), (2.4, 2.4), (2, 5)]) {
+      final top = Shape.box(
+        80,
+        22,
+        6,
+        corner: corner.toDouble(),
+        edge: edge.toDouble(),
+        surface: ink,
+      ).pieces.firstWhere((it) => it.top);
+      Vector3 at(int index) =>
+          Vector3.array(top.positions, top.indices[index] * 3);
+      var area = 0.0;
+      for (var i = 0; i < top.indices.length; i += 3) {
+        area += (at(i + 1) - at(i)).cross(at(i + 2) - at(i)).y / 2;
+      }
+      expect(
+        area / unitsPerPixel / unitsPerPixel,
+        closeTo((80 - 2 * edge) * (22 - 2 * edge), 12),
+        reason: "All of the top of a box with $corner and $edge is there",
+      );
+    }
   });
 
   test("the page of a box covers its top from corner to corner", () {
@@ -215,6 +252,55 @@ void main() {
     );
   });
 
+  test("an egg on its own grows to its own size", () {
+    final ball = Shape.grown(const [
+      Growth.egg((0, 0, 0), (30, 30, 30)),
+    ], surface: ink).pieces.single;
+    expect(
+      ball.area / unitsPerPixel / unitsPerPixel,
+      closeTo(4 * 3.1416 * 30 * 30, 200),
+      reason: "It should be a closed ball of 30 pixels around",
+    );
+  });
+
+  test("two bones flow into each other", () {
+    double narrowest(double soft) {
+      final [piece] = Shape.grown([
+        const Growth.bone((-60, 0, 0), (0, 0, 0), 10),
+        Growth.bone(const (0, 0, 0), const (0, 60, 0), 10, soft: soft),
+      ], surface: ink).pieces;
+      // How close to the inner corner the skin gets.
+      var least = double.infinity;
+      for (var at = 0; at < piece.positions.length; at += 3) {
+        final x = piece.positions[at] / unitsPerPixel;
+        final y = piece.positions[at + 2] / unitsPerPixel;
+        final z = piece.positions[at + 1] / unitsPerPixel;
+        if (x > -8 || y < 8 || z.abs() > 3) continue;
+        least = least < y - x ? least : y - x;
+      }
+      return least;
+    }
+
+    expect(
+      narrowest(16),
+      greaterThan(narrowest(.1) + 1),
+      reason: "The corner between them should be filled",
+    );
+  });
+
+  test("a groove presses into what it is drawn on", () {
+    double top(List<Growth> grooves) => Shape.grown(
+      [const Growth.bone((-40, 0, 0), (40, 0, 0), 12), ...grooves],
+      surface: ink,
+      detail: 1,
+    ).pieces.single.highest;
+    expect(
+      top(const []) - top(const [Growth.groove((-40, 0, 12), (40, 0, 12), 3)]),
+      greaterThan(.5),
+      reason: "Along the groove the bone should be lower",
+    );
+  });
+
   test("a print lies on a skin where its page was held", () {
     final skin = Shape.skin(
       const [
@@ -258,6 +344,48 @@ void main() {
       group.pieces.map((it) => it.area).reduce((a, b) => a + b),
       closeTo(31 * box.pieces.map((it) => it.area).reduce((a, b) => a + b), .1),
       reason: "And no box should be missing from it",
+    );
+  });
+
+  test("a tint darkens a shape and keeps its form", () {
+    final shape = Shape.group([
+      const Shape.box(40, 40, 10, surface: Surface(Color(0xffffffff))),
+      const Shape.box(
+        20,
+        20,
+        10,
+        surface: Surface(Color(0xff800000)),
+      ).at(const Spot(60, 0)),
+    ]);
+    final tinted = [
+      for (final tint in const [Color(0xff808080), Color(0xffc0c0c0)])
+        shape.tinted(tint),
+    ];
+    final [dusk, dawn] = [for (final shape in tinted) shape.pieces];
+    final [rough, lighter] = [for (final shape in tinted) shape.rough];
+    for (final (index, form) in rough.indexed) {
+      expect(
+        identical(form.corners, lighter[index].corners),
+        isTrue,
+        reason: "Nor what light bounces off",
+      );
+    }
+    for (final (index, piece) in dusk.indexed) {
+      expect(
+        identical(piece.positions, dawn[index].positions),
+        isTrue,
+        reason: "Another tint should not make the form anew",
+      );
+      expect(
+        piece.tint.r,
+        lessThan(dawn[index].tint.r),
+        reason: "A darker tint should reach every piece",
+      );
+    }
+    expect(
+      shape.tinted(const Color(0xff808080)),
+      shape.tinted(const Color(0xff808080)),
+      reason: "The same shape in the same tint should be one shape",
     );
   });
 

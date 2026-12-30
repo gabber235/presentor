@@ -174,7 +174,9 @@ class LightKind extends KnobKind<Light> {
       "turn",
       "tilt",
       "sun",
+      "soft",
       "power",
+      "film",
       "flat",
     ]);
     Color color(String name) =>
@@ -189,6 +191,8 @@ class LightKind extends KnobKind<Light> {
       turn: numbers["turn"]!,
       tilt: numbers["tilt"]!,
       sun: numbers["sun"]!.clamp(0, 1),
+      soft: max(0, numbers["soft"]!),
+      film: numbers["film"]!.clamp(0, 1),
       flat: numbers["flat"]!.clamp(0, 1),
       sunColor: color("color"),
     );
@@ -199,6 +203,8 @@ class LightKind extends KnobKind<Light> {
     "turn": value.turn,
     "tilt": value.tilt,
     "sun": value.sun,
+    "soft": value.soft,
+    "film": value.film,
     "flat": value.flat,
     "power": value.power,
     "color": _color.save(value.sunColor),
@@ -238,7 +244,19 @@ class LightKind extends KnobKind<Light> {
         "Strength",
         (it) => it.power,
         (it, power) => it.copyWith(power: power),
-        const NumberKind(min: 0, max: 2, step: .01),
+        const NumberKind(min: 0, max: 4, step: .01),
+      ),
+      edit.line(
+        "Soft edges",
+        (it) => it.soft,
+        (it, soft) => it.copyWith(soft: soft),
+        const NumberKind(min: 0, max: 20, step: .1, unit: "°"),
+      ),
+      edit.line(
+        "Film",
+        (it) => it.film,
+        (it, film) => it.copyWith(film: film),
+        _share,
       ),
       edit.line(
         "Drawing",

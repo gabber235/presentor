@@ -249,14 +249,16 @@ class LightTree {
         }
         continue;
       }
+      final from = _first[node];
       for (var k = 0; k < 3; k++) {
         var low = double.infinity;
         var high = double.negativeInfinity;
-        for (var i = _first[node]; i < _first[node] + _size[node]; i++) {
-          for (var c = 0; c < 9; c += 3) {
-            final v = corners[_order[i] * 9 + c + k];
-            low = min(low, v);
-            high = max(high, v);
+        for (var i = from; i < from + _size[node]; i++) {
+          final corner = _order[i] * 9 + k;
+          for (var at = corner; at < corner + 9; at += 3) {
+            final v = corners[at];
+            if (v < low) low = v;
+            if (v > high) high = v;
           }
         }
         _boxes[box + k] = low;

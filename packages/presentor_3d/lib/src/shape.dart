@@ -1,6 +1,15 @@
 import "dart:math";
 import "dart:ui"
-    show Color, Offset, Path, PathMetric, RRect, Radius, Rect, Size;
+    show
+        Color,
+        Offset,
+        Path,
+        PathMetric,
+        PathOperation,
+        RRect,
+        Radius,
+        Rect,
+        Size;
 
 import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
@@ -9,14 +18,62 @@ import "package:presentor_3d/src/spot.dart";
 import "package:scene3d/src/canvas/earcut.dart";
 import "package:vector_math/vector_math.dart" show Matrix4, Vector3;
 
+part "shapes/grown.dart";
 part "shapes/lamp.dart";
 part "shapes/skin.dart";
+
+/// The small unevenness of a real material, such as the grain of leather or
+/// the cloudiness of old paint. Sizes are pixels of the slide.
+@immutable
+class Grain {
+  /// Creates grain of bumps that are [size] wide.
+  const Grain({
+    this.size = 2,
+    this.depth = .2,
+    this.patches = 60,
+    this.uneven = .15,
+  }) : assert(size > 0 && patches > 0, "Grain needs a size");
+
+  /// How wide one bump is.
+  final double size;
+
+  /// How far the bumps bend the light, from 0 for none to about 1.
+  final double depth;
+
+  /// How wide the patches are that look a little different from the rest.
+  final double patches;
+
+  /// How much lighter or darker, smoother or duller those patches are, from 0
+  /// to 1.
+  final double uneven;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Grain &&
+      other.size == size &&
+      other.depth == depth &&
+      other.patches == patches &&
+      other.uneven == uneven;
+
+  @override
+  int get hashCode => Object.hash(size, depth, patches, uneven);
+
+  @override
+  String toString() =>
+      "Grain(size: $size, depth: $depth, patches: $patches, uneven: $uneven)";
+}
 
 /// What a surface looks like: its colour and how light behaves on it.
 @immutable
 class Surface {
   /// Creates a surface of [color], matt unless told otherwise.
-  const Surface(this.color, {this.rough = .7, this.metal = 0, this.glow = 0});
+  const Surface(
+    this.color, {
+    this.rough = .7,
+    this.metal = 0,
+    this.glow = 0,
+    this.grain,
+  });
 
   /// Its own colour, as in a flat drawing.
   final Color color;
@@ -30,17 +87,22 @@ class Surface {
   /// How strongly it gives light of its own [color], 0 for none.
   final double glow;
 
+  /// How uneven it is, or null for a perfect surface.
+  final Grain? grain;
+
   /// This surface with some values replaced.
   Surface copyWith({
     Color? color,
     double? rough,
     double? metal,
     double? glow,
+    Grain? grain,
   }) => Surface(
     color ?? this.color,
     rough: rough ?? this.rough,
     metal: metal ?? this.metal,
     glow: glow ?? this.glow,
+    grain: grain ?? this.grain,
   );
 
   @override
@@ -49,14 +111,16 @@ class Surface {
       other.color == color &&
       other.rough == rough &&
       other.metal == metal &&
-      other.glow == glow;
+      other.glow == glow &&
+      other.grain == grain;
 
   @override
-  int get hashCode => Object.hash(color, rough, metal, glow);
+  int get hashCode => Object.hash(color, rough, metal, glow, grain);
 
   @override
   String toString() =>
-      "Surface($color, rough: $rough, metal: $metal, glow: $glow)";
+      "Surface($color, rough: $rough, metal: $metal, glow: $glow, "
+      "grain: $grain)";
 }
 
 /// A few triangles of one surface that light bounces off, 9 numbers each in the
@@ -171,6 +235,29 @@ sealed class Shape {
     towards: towards,
   );
 
+  /// Soft forms grown together under one skin, such as the bones, joints and
+  /// creases of a hand: every one of [growths] flows into those before it.
+  ///
+  /// The skin is worked out once, in steps of [detail] pixels. A step half as
+  /// large takes about six times as long, so leave it as coarse as looks good.
+  ///
+  /// ```dart
+  /// Shape.grown(const [
+  ///   Growth.bone((0, 0, 0), (0, -60, 10), 14, ending: 11),
+  ///   Growth.egg((0, -60, 10), (13, 13, 12)),
+  ///   Growth.bone((0, -60, 10), (0, -95, -8), 11, ending: 8),
+  /// ], surface: skin),
+  /// ```
+  ///
+  /// The page of the solid lies on it as [print] says, which must be a
+  /// [Print.from].
+  factory Shape.grown(
+    List<Growth> growths, {
+    required Surface surface,
+    double detail,
+    Print? print,
+  }) = _GrownShape.of;
+
   /// A lamp without a form of its own that shines all around and throws
   /// shadows. At a [strength] of 1 it lights white paper 100 pixels away as
   /// bright as the page is; its light has faded [reach] pixels away. The
@@ -207,6 +294,16 @@ sealed class Shape {
 
   /// This shape moved to [spot] within its solid.
   Shape at(Spot spot) => _PlacedShape(this, spot);
+
+  /// This shape with every colour of it, and what is printed on it, darkened
+  /// to [tint] as if behind a coloured glass. White leaves it as it is.
+  ///
+  /// It keeps its form, so a tint may change with every picture:
+  ///
+  /// ```dart
+  /// (read) => boat.tinted(Color.lerp(dusk, noon, read(day))!),
+  /// ```
+  Shape tinted(Color tint) => _TintedShape(this, tint);
 
   /// The pieces it is made of, one per surface.
   @internal
@@ -309,6 +406,7 @@ class Piece {
     required this.surface,
     this.top = false,
     this.isOpen = false,
+    this.tint = _untinted,
   });
 
   /// All of [pieces], which have one surface, as one.
@@ -340,6 +438,7 @@ class Piece {
       surface: first.surface,
       top: first.top,
       isOpen: first.isOpen,
+      tint: first.tint,
     );
   }
 
@@ -362,6 +461,23 @@ class Piece {
   /// Whether it is a thin sheet that also shows its back.
   final bool isOpen;
 
+  static const _untinted = Color(0xffffffff);
+
+  /// What its colours and its page are darkened to.
+  final Color tint;
+
+  /// This piece darkened to [tint], with the same corners.
+  Piece tinted(Color tint) => Piece(
+    positions: positions,
+    normals: normals,
+    onPage: onPage,
+    indices: indices,
+    surface: surface,
+    top: top,
+    isOpen: isOpen,
+    tint: this.tint.through(tint),
+  );
+
   /// This piece moved by [transform].
   Piece moved(Matrix4 transform) {
     final turn = Matrix4.copy(transform)..setTranslation(Vector3.zero());
@@ -377,6 +493,7 @@ class Piece {
       surface: surface,
       top: top,
       isOpen: isOpen,
+      tint: tint,
     );
   }
 
@@ -445,11 +562,15 @@ class _BoxShape extends Shape {
   final double edge;
   final Surface surface;
 
+  /// A round corner goes around the edge with some room to spare: the upper
+  /// edge would run into itself in a narrower one.
+  double get _bow => corner == 0 ? 0 : max(corner, edge * 1.25);
+
   Path get _path => Path()
     ..addRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(center: Offset.zero, width: width, height: height),
-        Radius.circular(corner),
+        Radius.circular(_bow),
       ),
     );
 
@@ -1026,7 +1147,7 @@ class _GroupShape extends Shape {
     for (final pieces
         in shapes
             .expand((shape) => shape.pieces)
-            .groupListsBy((it) => (it.surface, it.isOpen, it.top))
+            .groupListsBy((it) => (it.surface, it.isOpen, it.top, it.tint))
             .values)
       Piece.of(pieces),
   ];
@@ -1055,6 +1176,58 @@ class _GroupShape extends Shape {
 
   @override
   int get hashCode => Object.hashAll(shapes);
+}
+
+class _TintedShape extends Shape {
+  const _TintedShape(this.shape, this.tint);
+
+  final Shape shape;
+  final Color tint;
+
+  static final _formed = Expando<List<Piece>>();
+  static final _roughed = Expando<List<RoughForm>>();
+
+  @override
+  List<Piece> get pieces => [
+    for (final piece in _formed[shape] ??= shape.pieces) piece.tinted(tint),
+  ];
+
+  @override
+  List<(Path, Surface)> get footprint => [
+    for (final (path, surface) in shape.footprint) (path, _behind(surface)),
+  ];
+
+  @override
+  List<RoughForm> get rough => [
+    for (final form in _roughed[shape] ??= shape.rough)
+      (
+        corners: form.corners,
+        surface: _behind(form.surface),
+        isOpen: form.isOpen,
+      ),
+  ];
+
+  Surface _behind(Surface surface) =>
+      surface.copyWith(color: surface.color.through(tint));
+
+  @override
+  List<LampForm> get lamps => shape.lamps;
+
+  @override
+  double get rise => shape.rise;
+
+  @override
+  Size get face => shape.face;
+
+  @override
+  (Vector3, double) get around => shape.around;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _TintedShape && other.tint == tint && other.shape == shape;
+
+  @override
+  int get hashCode => Object.hash(shape, tint);
 }
 
 class _PlacedShape extends Shape {
@@ -1101,6 +1274,18 @@ class _PlacedShape extends Shape {
 
   @override
   int get hashCode => Object.hash(shape, spot);
+}
+
+/// A colour behind a glass of another one.
+@internal
+extension TintedColor on Color {
+  /// This colour as it looks through a glass of the colour [tint].
+  Color through(Color tint) => Color.from(
+    alpha: a * tint.a,
+    red: r * tint.r,
+    green: g * tint.g,
+    blue: b * tint.b,
+  );
 }
 
 /// A colour as the engine counts it.

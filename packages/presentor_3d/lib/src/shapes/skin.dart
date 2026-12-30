@@ -7,8 +7,9 @@ class Print {
   /// flat, as a drawing of the side of a thing is.
   const Print.from(Spot this.spot, Size this.size);
 
-  /// Wrapped around it, from its first point to its last.
-  const Print.wrapped() : spot = null, size = null;
+  /// Wrapped around it, from its first point to its last. Give a [size] to a
+  /// skin that bends, so that its page stays the same meanwhile.
+  const Print.wrapped([this.size]) : spot = null;
 
   /// Where the page lies before it is pressed on, or null when it is wrapped.
   final Spot? spot;
@@ -25,7 +26,7 @@ class Print {
 
   @override
   String toString() =>
-      spot == null ? "Print.wrapped()" : "Print.from($spot, $size)";
+      spot == null ? "Print.wrapped($size)" : "Print.from($spot, $size)";
 }
 
 /// Rows of points with a surface between them.
@@ -397,6 +398,49 @@ class _Mesh {
   Float32List get corners =>
       _corners([for (final corner in _triangles) _points[corner]]);
 
+  /// A number for the place of every point, the same for points in one place.
+  /// A mesh that bends is made for every picture, so it is found with plain
+  /// numbers: points whose numbers mix to the same one are told apart in a
+  /// chain.
+  List<int> _places() {
+    int rounded(double value) => (value * 1e5).round();
+    final firsts = <int, int>{};
+    final next = <int>[];
+    final spots = <int>[];
+    final placeOf = <int>[];
+    for (final point in _points) {
+      final x = rounded(point.x);
+      final y = rounded(point.y);
+      final z = rounded(point.z);
+      final mixed = x * 73856093 ^ y * 19349663 ^ z * 83492791;
+      final first = firsts[mixed] ?? -1;
+      var place = first;
+      while (place >= 0 &&
+          (spots[place * 3] != x ||
+              spots[place * 3 + 1] != y ||
+              spots[place * 3 + 2] != z)) {
+        place = next[place];
+      }
+      if (place < 0) {
+        place = next.length;
+        next.add(first);
+        firsts[mixed] = place;
+        spots
+          ..add(x)
+          ..add(y)
+          ..add(z);
+      }
+      placeOf.add(place);
+    }
+    return placeOf;
+  }
+
+  /// Which way [normal] points, in steps too small to see, as one number.
+  static int _packed(Vector3 normal) {
+    int step(double value) => (value * 512).round() + 512;
+    return step(normal.x) << 22 | step(normal.y) << 11 | step(normal.z);
+  }
+
   /// These triangles as a piece that is smooth wherever two of them meet at
   /// less than [crease] degrees.
   Piece piece(
@@ -405,19 +449,13 @@ class _Mesh {
     bool top = false,
     bool isOpen = false,
   }) {
-    final places = <(int, int, int), int>{};
-    int rounded(double value) => (value * 1e5).round();
-    final placeOf = [
-      for (final point in _points)
-        places.putIfAbsent((
-          rounded(point.x),
-          rounded(point.y),
-          rounded(point.z),
-        ), () => places.length),
-    ];
+    final placeOf = _places();
     final ways = <Vector3>[];
     final kept = <int>[];
-    final around = List.generate(places.length, (_) => <int>[]);
+    final around = List.generate(
+      placeOf.fold(0, (most, it) => max(most, it + 1)),
+      (_) => <int>[],
+    );
     for (var triangle = 0; triangle < _count; triangle++) {
       final way = _across(triangle);
       if (way.length2 < 1e-16) continue;
@@ -429,7 +467,7 @@ class _Mesh {
     }
     final facing = [for (final way in ways) way.normalized()];
     final least = cosOf(crease);
-    final made = <(int, int, int, int), int>{};
+    final made = List.generate(_points.length, (_) => <(int, int)>[]);
     final positions = <double>[];
     final normals = <double>[];
     final onPage = <double>[];
@@ -444,20 +482,20 @@ class _Mesh {
           }
         }
         normal.normalize();
-        final key = (
-          corner,
-          (normal.x * 512).round(),
-          (normal.y * 512).round(),
-          (normal.z * 512).round(),
-        );
-        indices.add(
-          made.putIfAbsent(key, () {
-            positions.addAll(_points[corner].storage);
-            normals.addAll(normal.storage);
-            onPage.addAll([_onPage[corner].dx, _onPage[corner].dy]);
-            return positions.length ~/ 3 - 1;
-          }),
-        );
+        final way = _packed(normal);
+        final known = made[corner];
+        var place = -1;
+        for (final (other, index) in known) {
+          if (other == way) place = index;
+        }
+        if (place < 0) {
+          place = positions.length ~/ 3;
+          known.add((way, place));
+          positions.addAll(_points[corner].storage);
+          normals.addAll(normal.storage);
+          onPage.addAll([_onPage[corner].dx, _onPage[corner].dy]);
+        }
+        indices.add(place);
       }
     }
     return Piece(

@@ -166,6 +166,16 @@ class Stance {
   }
 }
 
+/// A shape and whether what it was made from is still so.
+class _Shaped {
+  const _Shaped(this.shape, this._reads);
+
+  final Shape shape;
+  final List<bool Function(SignalReader read)> _reads;
+
+  bool holds(SignalReader read) => _reads.every((it) => it(read));
+}
+
 /// All of a space at one moment.
 class _Moment {
   _Moment(
@@ -173,6 +183,7 @@ class _Moment {
     this.view,
     this.light, {
     required this.behind,
+    required this.front,
     required this.isFlat,
   });
 
@@ -180,6 +191,7 @@ class _Moment {
   final Sight view;
   final Light light;
   final SpaceBackdrop? behind;
+  final SpaceBackdrop? front;
 
   /// Whether it looks the same as an ordinary drawing on the slide.
   final bool isFlat;
@@ -465,6 +477,33 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   }
 
   final _isFlat = Expando<bool>();
+  var _shapes = Expando<_Shaped>();
+
+  /// The shape of [solid] by what [read] gives. It is asked for anew only when
+  /// something it reads has changed, and one that says the same as before
+  /// stays the one it was, so that what was worked out from it serves again.
+  Shape _shapeOf(Solid solid, SignalReader read) {
+    final before = _shapes[solid];
+    if (before != null && before.holds(read)) return before.shape;
+    final reads = <bool Function(SignalReader read)>[];
+    T noted<T>(Signal<T> signal) {
+      final value = read(signal);
+      reads.add((read) => read(signal) == value);
+      return value;
+    }
+
+    final shape = solid.shape(noted);
+    final kept = before != null && before.shape == shape ? before.shape : shape;
+    _shapes[solid] = _Shaped(kept, reads);
+    return kept;
+  }
+
+  @override
+  void reassemble() {
+    _shapes = Expando();
+    _moment = null;
+    super.reassemble();
+  }
 
   _Moment _lookAt(DerivedSignals reader) {
     final stances = <Solid, Stance>{};
@@ -477,7 +516,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         return null;
       }
       final spot = reader.read(solid.place);
-      final shape = solid.shape(reader.read);
+      final shape = _shapeOf(solid, reader.read);
       final presence = reader.read(solid.presence).clamp(0.0, 1.0);
       final lies = spot.z == 0 && spot.tilt == 0 && spot.roll == 0;
       return stances[solid] = Stance(
@@ -508,6 +547,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       view,
       light,
       behind: space.behind?.call(reader.read),
+      front: space.front?.call(reader.read),
       isFlat:
           view.tilt == 0 &&
           view.turn == 0 &&
@@ -563,7 +603,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   }
 
   /// The shape of [solid] now.
-  Shape shapeOf(Solid solid) => solid.shape(_signals.read);
+  Shape shapeOf(Solid solid) => _shapeOf(solid, _signals.read);
 
   /// The size of the page of [solid].
   Size pageSizeOf(Solid solid) => shapeOf(solid).face;
@@ -605,7 +645,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
           _canShow &&
           _scene!.isReady &&
           identical(_drawn, _now) &&
-          _unsettled <= 0;
+          _unsettled <= 0 &&
+          !_scene!.isMirroring;
 
   /// Why the solids cannot be shown, or null.
   Object? get error => _error ?? _scene?.error;
@@ -725,8 +766,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _wake();
     final scene = _scene;
     if (scene != null && !size.isEmpty) _prepare(scene);
-    _paintBehind(context.canvas, offset);
+    _paintLayer(_seen.behind, context.canvas, offset);
     _paintSolids(context.canvas, offset);
+    _paintLayer(_seen.front, context.canvas, offset);
     if (error != null) _paintError(context.canvas, offset);
   }
 
@@ -746,21 +788,22 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (_screen.isLive) _endBetween ??= _presentor?.playBetweenFrames();
     if (_isTurn) _draw(scene, now);
     if (_drawn == null) return;
-    if (_rest <= _settling || !identical(_drawn, now)) return _goOn();
+    if (_rest <= _settling || scene.isMirroring || !identical(_drawn, now)) {
+      return _goOn();
+    }
     if (_screen.isLive) Pace.shared.rest();
   }
 
-  /// Draws what is behind the solids as it was for the picture of them.
-  void _paintBehind(Canvas canvas, Offset offset) {
-    final moment = _seen;
-    final behind = moment.behind;
-    if (behind == null || _scene == null || size.isEmpty) return;
+  /// Draws what is behind or in front of the solids as it was for the picture
+  /// of them.
+  void _paintLayer(SpaceBackdrop? layer, Canvas canvas, Offset offset) {
+    if (layer == null || _scene == null || size.isEmpty) return;
     if (_drawn == null && !isFlat) return;
     canvas
       ..save()
       ..translate(offset.dx, offset.dy)
       ..clipRect(Offset.zero & size);
-    behind(canvas, viewpointOf(moment.view, size));
+    layer(canvas, viewpointOf(_seen.view, size));
     canvas.restore();
   }
 
@@ -872,6 +915,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   ) {
     if (identical(texture, _shown)) return;
     _shown = texture;
+    _scene?.hasDrawn();
     onDrawn?.call();
     _drawn = _asDrawn;
     _unsettled--;

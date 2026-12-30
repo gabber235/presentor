@@ -32,10 +32,15 @@ class Solid extends PlacedActor<Spot> {
   /// A solid called [name] that starts at [place] with the shape that
   /// [shape] works out. It stands in [space], or in the solid that names it
   /// in its [parts].
+  ///
+  /// With [follows] its place is worked out by a signal of its own, such as
+  /// that of something that flies along while a story goes on, and [to] has
+  /// nothing to move.
   Solid(
     String name,
     Spot place,
     this.shape, {
+    this._follows,
     this.space,
     this.page,
     this.onTap,
@@ -53,6 +58,11 @@ class Solid extends PlacedActor<Spot> {
     }
   }
 
+  final Signal<Spot>? _follows;
+
+  @override
+  Signal<Spot> get place => _follows ?? super.place;
+
   /// Works out its shape from the signals it reads, with its middle at the
   /// place of the solid. An equal shape keeps its mesh.
   final Shape Function(SignalReader read) shape;
@@ -62,7 +72,9 @@ class Solid extends PlacedActor<Spot> {
 
   /// What is printed on its upper side: any widget, laid out at the size of
   /// that side in pixels of the slide. It stays a live widget that takes
-  /// clicks, also on a surface that is turned or bent.
+  /// clicks, also on a surface that is turned or bent. On a surface whose
+  /// colour lets light through, what it leaves open lets light through too,
+  /// as letters on a window do.
   final WidgetBuilder? page;
 
   /// What a click on it does, or on a part of it that does not take clicks

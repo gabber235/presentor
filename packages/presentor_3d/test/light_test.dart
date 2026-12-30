@@ -116,6 +116,106 @@ void main() {
     }
   });
 
+  testWidgets("film keeps what is hardly lit apart from black", (tester) async {
+    Future<double> shown(Light light) async {
+      final room = Space("room", light: light);
+      final sheet = Solid(
+        "sheet",
+        const Spot(320, 180),
+        (read) => const Shape.sheet(
+          600,
+          340,
+          surface: Surface(Color(0xff262626), rough: 1),
+        ),
+        space: room,
+      );
+      final stage = Stage(tester, [room, sheet]);
+      await stage.show();
+      return stage.at(320, 180).computeLuminance();
+    }
+
+    expect(
+      await shown(const Light(film: 1)),
+      greaterThan(await shown(const Light()) * 1.5),
+      reason: "A dark sheet should not sink into black on film",
+    );
+  });
+
+  testWidgets("a wide sun gives a shadow a wide edge", (tester) async {
+    Future<int> edge(double soft) async {
+      final room = Space(
+        "room",
+        light: Light(turn: -90, tilt: 45, sun: .9, soft: soft),
+      );
+      final floor = Solid(
+        "floor",
+        const Spot(320, 180),
+        (read) =>
+            const Shape.sheet(620, 340, surface: Surface(Color(0xffe8e8e8))),
+        space: room,
+      );
+      final roof = Solid(
+        "roof",
+        const Spot(200, 180, z: 100),
+        (read) => const Shape.box(80, 200, 10, surface: blue),
+        space: room,
+      );
+      final stage = Stage(tester, [room, floor, roof]);
+      await stage.show();
+      final row = [
+        for (var x = 250.0; x < 460; x++) stage.at(x, 180).computeLuminance(),
+      ];
+      final shade = row.reduce(min);
+      final lit = row.reduce(max);
+      expect(
+        shade,
+        lessThan(lit * .7),
+        reason: "The roof should throw a shadow",
+      );
+      return row
+          .where(
+            (it) =>
+                it > shade + .2 * (lit - shade) &&
+                it < shade + .8 * (lit - shade),
+          )
+          .length;
+    }
+
+    expect(
+      await edge(12),
+      greaterThan(await edge(.5) + 6),
+      reason: "The edge should get wide with the sun",
+    );
+  });
+
+  testWidgets("grain makes a flat surface uneven", (tester) async {
+    Future<double> spread(Grain? grain) async {
+      final room = Space("room", light: const Light(sun: .9));
+      final sheet = Solid(
+        "sheet",
+        const Spot(320, 180),
+        (read) => Shape.sheet(
+          600,
+          340,
+          surface: Surface(const Color(0xff808080), grain: grain),
+        ),
+        space: room,
+      );
+      final stage = Stage(tester, [room, sheet]);
+      await stage.show();
+      final row = [
+        for (var x = 200.0; x < 440; x++) stage.at(x, 180).computeLuminance(),
+      ];
+      return row.reduce(max) - row.reduce(min);
+    }
+
+    expect(
+      await spread(const Grain(size: 6, depth: .5)),
+      greaterThan(await spread(null) + .03),
+      reason: "The bumps should catch the light",
+    );
+  });
+
   for (final bend in [0.0, 30.0]) {
     testWidgets("an open sheet bent $bend degrees keeps its brightness", (
       tester,
@@ -222,6 +322,43 @@ void main() {
         reason: "The desk lies under it all, out of the light at $index",
       );
     }
+  });
+
+  testWidgets("light passes what can be seen through", (tester) async {
+    Future<double> litUnder(Color pane) async {
+      final room = Space(
+        "room",
+        camera: const Shot.at(320, 180, height: 380, tilt: 35),
+        light: const Light(sun: 0),
+      );
+      final floor = Solid(
+        "floor",
+        const Spot(320, 180),
+        (read) =>
+            const Shape.sheet(620, 340, surface: Surface(Color(0xffb0b0b0))),
+        space: room,
+      );
+      final cover = Solid(
+        "cover",
+        const Spot(320, 120, z: 40),
+        (read) => Shape.box(500, 160, 4, surface: Surface(pane)),
+        space: room,
+      );
+      final stage = Stage(tester, [room, floor, cover]);
+      await stage.show();
+      await stage.settle();
+      return stage.at(320, 215).computeLuminance();
+    }
+
+    final behindWood = await litUnder(const Color(0xff202020));
+    final behindGlass = await litUnder(const Color(0x08202020));
+    expect(
+      behindGlass,
+      greaterThan(behindWood * 1.05),
+      reason:
+          "A dark board should keep light from the floor beside it, and "
+          "clear glass should not",
+    );
   });
 
   testWidgets("a box is lit the same wherever it came from", (tester) async {

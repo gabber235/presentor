@@ -77,8 +77,10 @@ class Light {
     this.tilt = 45,
     this.sun = .7,
     this.sunColor = const Color(0xfffff6ea),
+    this.soft = .573,
     this.sky = Sky.day,
     this.power = 1,
+    this.film = 0,
     this.flat = 0,
   });
 
@@ -94,8 +96,10 @@ class Light {
       tilt: mix(a.tilt, b.tilt),
       sun: mix(a.sun, b.sun),
       sunColor: Color.lerp(a.sunColor, b.sunColor, t)!,
+      soft: mix(a.soft, b.soft),
       sky: Sky.lerp(a.sky, b.sky, t),
       power: mix(a.power, b.power),
+      film: mix(a.film, b.film),
       flat: mix(a.flat, b.flat),
     );
   }
@@ -118,6 +122,11 @@ class Light {
   /// The colour of the sun.
   final Color sunColor;
 
+  /// How many degrees of the sky the sun fills, which is how soft its shadows
+  /// get with the distance to what throws them: about .5 for the real sun, 12
+  /// for one behind haze.
+  final double soft;
+
   /// The light from all around.
   final Sky sky;
 
@@ -125,6 +134,11 @@ class Light {
   /// the slide; at half and less the picture shows dark things the way film
   /// does, which keeps what is hardly lit apart from black.
   final double power;
+
+  /// How much the picture shows light the way film does, from 0 to 1. Film
+  /// keeps the shade soft and never burns out, so it takes more [power]: the
+  /// page itself gets darker than the slide with it.
+  final double film;
 
   /// How much every surface shows its own colour whatever the light is, from
   /// 0 for a real thing to 1 for a drawing.
@@ -139,16 +153,20 @@ class Light {
     double? tilt,
     double? sun,
     Color? sunColor,
+    double? soft,
     Sky? sky,
     double? power,
+    double? film,
     double? flat,
   }) => Light(
     turn: turn ?? this.turn,
     tilt: tilt ?? this.tilt,
     sun: sun ?? this.sun,
     sunColor: sunColor ?? this.sunColor,
+    soft: soft ?? this.soft,
     sky: sky ?? this.sky,
     power: power ?? this.power,
+    film: film ?? this.film,
     flat: flat ?? this.flat,
   );
 
@@ -163,12 +181,15 @@ class Light {
       other.tilt == tilt &&
       other.sun == sun &&
       other.sunColor == sunColor &&
+      other.soft == soft &&
       other.sky == sky &&
       other.power == power &&
+      other.film == film &&
       other.flat == flat;
 
   @override
-  int get hashCode => Object.hash(turn, tilt, sun, sunColor, sky, power, flat);
+  int get hashCode =>
+      Object.hash(turn, tilt, sun, sunColor, soft, sky, power, film, flat);
 
   @override
   String toString() =>

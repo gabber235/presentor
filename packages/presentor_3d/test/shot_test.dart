@@ -122,4 +122,25 @@ void main() {
       reason: "What is behind the camera is nowhere in the picture",
     );
   });
+
+  test("a shot told by something that moves shows the same picture", () {
+    const size = Size(1920, 1080);
+    const place = Spot(300, 200, z: 90, turn: 40, tilt: 12, roll: -25);
+    const shot = Shot.at(500, 420, height: 700, z: 30, turn: 25, tilt: 50);
+    final seen = shot.resolve(size, (_) => null);
+    final told = shot.relativeTo(place).resolve(size, (_) => null);
+    for (final point in [
+      Vector3(0, 0, 0),
+      Vector3(.8, .3, -.4),
+      Vector3(-.5, 1, .9),
+    ]) {
+      final there = seen.project(place.toParent.transformed3(point), size)!.$1;
+      final here = told.project(point, size)!.$1;
+      expect(
+        (there - here).distance,
+        lessThan(.05),
+        reason: "$point of the thing should stay where it is in the picture",
+      );
+    }
+  });
 }
