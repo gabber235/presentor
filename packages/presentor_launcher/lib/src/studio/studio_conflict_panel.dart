@@ -1014,7 +1014,7 @@ class _VersionsBelow extends StatefulWidget {
 
 class _VersionsBelowState extends State<_VersionsBelow> {
   /// How much of a card has to be in view to see that it is there: its title.
-  static const _head = 40.0;
+  static const _head = 24.0;
 
   final _view = GlobalKey();
   final _scroll = ScrollController();

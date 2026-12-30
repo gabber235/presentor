@@ -547,9 +547,12 @@ own.
 
 #### Controls in Studio
 
-A `Knob` is a value of your talk that can be changed in Studio, without
-touching the code. Read it like any other signal, and list it where it is
-used:
+A `Knob` defines a setting you can change in Studio without editing the talk's
+code. For example, you can give the presenter control over a title, its
+position, and the depth shown beside it.
+
+List the settings for one slide in `Slide.controls`. Read each setting like any
+other signal, with `ref.watch` in a widget.
 
 ```dart
 final title = Knob.text("title", "Dive");
@@ -578,38 +581,64 @@ class Dive extends Slide {
 }
 ```
 
-Studio shows them under **Settings** as soon as the slide is on screen. The
-slide follows while you drag or type, one drag is one step to undo, and what
-you changed is marked and can go back to what the code says. A place can also
-be dragged on the slide itself. `Deck.controls` lists the knobs that belong to
-the whole talk.
+Open **Settings** in Studio. **This slide** shows settings for the slide on
+screen. **Whole talk** shows settings from `Deck.controls`. Under **Other
+slides**, select a slide to see its settings. In a long list, use **Find a
+setting** to search by label.
 
-A script reads a knob with `ref.read(depth)`. When a script reads it, the talk
-is played again with the new value, which the timeline then shows.
+Try dragging the title on the slide or typing a new depth. The slide updates as
+you work. Studio saves the change when you finish. One **Undo** reverses the
+whole drag. A dot marks a change. Click the arrow beside it to reset the setting
+to the talk default.
 
-Every knob needs a name of its own in the talk: the value is saved under it in
-`studio.db`. When the code no longer takes a saved value, such as a choice you
-removed, the slide uses the value of the code and Studio says why.
+If Studio can't read what you typed, it leaves the text in the field and
+explains why. Press Escape to restore the previous value. In a time field, a
+number on its own uses the unit shown in the field.
 
-These kinds are ready:
+In a script, read the setting with `ref.read(depth)`. While you drag, Studio
+previews the slide you're editing. When you finish, Presentor updates the
+timeline from the first slide whose script reads the setting. If only widgets
+read it, no script needs to run again.
 
-| Knob | Studio offers |
+Give each setting a unique, stable name within the talk. Studio saves its value
+under that name in `studio.db`. Use `label` to change what people see without
+losing the saved value. If you omit `label`, Studio turns `skySpeed` into **Sky
+speed**.
+
+The talk default comes from the code, including any override on the deck. If a
+saved value can't be loaded, for instance because you removed an option, the
+slide uses the setting's `fallback`. Studio and `presentor deck probe` explain
+the problem. A bad field in a row can fall back on its own. If a slide reads an
+invalid value you supplied with `presentor deck shoot --knob name=value`, the
+command fails and tells you why.
+
+| Setting | What you can do in Studio |
 | --- | --- |
-| `Knob.number`, `Knob.integer`, `Knob.duration` | a slider when it has limits, and a field |
-| `Knob.toggle`, `Knob.choice` | a switch, or buttons or a menu |
-| `Knob.text`, `Knob.color` | a field, or a colour picker |
-| `Knob.position`, `Knob.box` | fields, and a handle on the slide |
-| `Knob.rows` | a list to add to, move and remove from |
+| `Knob.number`, `Knob.integer`, `Knob.duration` | Type a value. With both limits and enough room, you can also drag a slider. |
+| `Knob.toggle` | Turn the setting on or off. |
+| `Knob.choice` | Choose an option with buttons or a menu. |
+| `Knob.text` | Edit text in a field. |
+| `Knob.color` | Pick a color or type a value like `#3A5BFF`. |
+| `Knob.position`, `Knob.box` | Type coordinates or drag handles on the slide. A box also has a width and height. |
+| `Knob.rows` | Add, reorder, edit, or remove rows. |
 
-**Handles.** A place or a box is measured from the top left of the slide. If
-its part of the slide is moved, zoomed or smaller than the slide, put a
-`KnobSpace` around that part and name the knob in it. The handle then lies where
-the value shows. In a space from 0 to 1, give the knob a small `step`, such as
-0.01.
+Studio stores a list or map as JSON in one cell of `studio.db`. Older versions
+of Presentor that don't understand these values ignore them. If two people edit
+the same list differently, Studio keeps each complete list as a [version to
+choose from](#choosing-a-version).
 
-**A panel of your own.** A `StudioPanel` changes several knobs together. Name
-them in `knobs`; in the builder, `edit.of(knob)` is the edit of one of them, and
-`KnobControl` shows it with its name:
+**Slide handles**
+
+Studio measures positions and boxes from the top left of the slide. If part of
+the slide moves, scales, or uses a smaller area, wrap that part in `KnobSpace`
+and list the settings in `knobs`. The handles will follow that part of the
+slide. For coordinates from 0 to 1, use a small `step` such as `0.01`.
+
+**Custom panels**
+
+Use a `StudioPanel` to group settings. List them in `knobs`. In the builder,
+`edit.of(knob)` gives you the edit for one setting. `KnobControl` displays its
+label and control. Here, **Evening** changes both settings in one step.
 
 ```dart
 final sun = StudioPanel(
@@ -630,15 +659,20 @@ final sun = StudioPanel(
 );
 ```
 
-Give `KnobControl` a `child` to draw the control yourself. The pieces Studio
-is made of are yours to use: `KnobSlider`, `KnobNumber`, `KnobEntry`,
-`KnobSwitch`, `KnobChoice`, `KnobColor`, `KnobRows`, `KnobButton`, `KnobKeys` for
-the arrow keys, and `KnobGrip` for something to drag. A widget made from nothing
-calls `edit.change(value)` while something moves and `edit.done()` at the end.
-`StudioColors` has the colours. The `handle` of a panel draws over the slide.
+Pass a `child` to `KnobControl` to draw your own control. You can reuse
+`KnobSlider`, `KnobNumber`, `KnobEntry`, `KnobSwitch`, `KnobChoice`,
+`KnobColor`, `KnobRows`, and `KnobButton`. Use `KnobKeys` for arrow keys and
+`KnobGrip` for a handle you can drag. `StudioColors` provides the colors Studio
+uses. A panel's `handle` draws over the slide.
 
-**A value of your own.** Write a `KnobKind` for a value that is one thing with
-several parts, and make a knob of it with `Knob("name", value, kind: ...)`:
+If you build the widget yourself, call `edit.change(value)` as the value changes
+and `edit.done()` when the gesture ends.
+
+**Custom values**
+
+A lamp has a position and a glow. To save and edit them as one setting, define a
+`KnobKind<Lamp>` and pass it to `Knob("name", value, kind: ...)`. Use
+`edit.part` to edit one part while keeping the rest.
 
 ```dart
 class LampKind extends KnobKind<Lamp> {
@@ -674,15 +708,24 @@ class LampKind extends KnobKind<Lamp> {
 }
 ```
 
-`load` throws a `FormatException` in words the presenter can read. `at` says
-where the value is on the slide, and `move` gives the value for another place,
-so a point in a 3D scene can be dragged as well: project it in `at`, and go
-back in `move`. `KnobHandle.of(context)` tells a handle you draw yourself how
-large a pixel is, and whether it stands out.
+`save` converts the value to a form Studio can store. `load` reads it back. If
+it can't, throw a `FormatException` with a message a presenter can understand.
+You can override `show` to format the value and `problemIn` to report a problem
+in a value that loaded.
 
-**Recorded results.** `PresenterInterface.outcomeFields` is separate. If an
-action [records](takes.md) a `give@1` result, list its fields as knobs, and the
-editor can change them for just that occurrence:
+`control` builds the control in Settings. The optional `handle` lets the
+presenter drag the lamp. `at` gives its position on the slide, and `move`
+returns a lamp at the new position. In a 3D scene, project the point onto the
+slide in `at` and map the new position back into the scene in `move`. For a
+custom handle, `KnobHandle.of(context)` gives you the size of a screen pixel in
+local coordinates and tells you whether the handle is active.
+
+**Recorded results**
+
+To change one occurrence of an action in a [recording](takes.md), list its
+result fields in `PresenterInterface.outcomeFields`. These controls apply only
+to that occurrence. For example, the presenter can change who received something
+and how much in one `give@1` result.
 
 ```dart
 final owner = Knob.choice("owner", "blue", {"blue": "Blue", "red": "Red"});
@@ -690,9 +733,10 @@ final amount = Knob.integer("amount", 2, min: 1, max: 10);
 final tools = PresenterInterface(outcomeFields: {"give@1": [owner, amount]});
 ```
 
-The replay should read the edited result from `TakeReplayScope`. Extensions can
-implement `TakeOutcomeEditor` to check an edit against the rest of the
-performance and describe its effects.
+Use `TakeReplayScope` to read the edited result during replay. An extension can
+implement `TakeOutcomeEditor` to supply controls, check the change against the
+rest of the performance, and explain its effects. Both APIs accept
+`StudioControl` entries, so you can reuse a setting or a whole panel.
 
 #### Overrides
 
@@ -815,81 +859,169 @@ file next to it, so a git checkout can never have an old journal played
 into its file; the cost is that a process killed in the middle of a save
 can damage the file, and git's last commit is the copy to restore.
 
-Git merges the file row by row: `presentor setup sync` adds `studio.db`
-to `.gitattributes` with a merge driver, a clean filter and a diff, ignores
-`studio.db-journal`, and sets the local git config they need (every clone
-runs it once; `presentor doctor` checks it). The driver first brings each
-side, and their base, to the newest schema, so a branch of an older
-Presentor merges with a newer one, and merges each table as its
-description has it (`StudioTable`); a table, column, index, view or trigger
-no description has, such as one made by hand, stops the merge and leaves
-ours. A change, an added row or a removed row on one branch merges in;
-both branches changing one cell differently and a change against a removal
-are conflicts. Sounds never conflict: a sound is named by its audio, so its
-row is the same on every branch that has it, and sounds only grow on a
-branch (see [Studio clips](#studio-clips)), so a merge never loses a sound
-a clip plays; a sound a prune removed on one branch stays when the other
-branch plays it. A clip whose clean changes from the two branches do not
-read together, such as a cut past the end of the sound the other branch
-chose, is a conflict on that whole clip. The merged file then holds ours,
-every clean change from theirs, and each conflict as a row of its `conflicts` table:
-the table, the key of the row, the column (none for a whole row), and the
-base, our and their values, and any more versions earlier merges left
-(`StudioConflict`). A version leaves the file only when someone chooses about
-it: what is open on a branch stays open where that branch is merged, rebased or
-cherry picked, a later merge adds its version to those already there, and two
-branches that chose differently leave both to choose from. A branch that chose
-settles what the other branch only left open. The merge prints each with
-the one command that takes either side, every word quoted for the shell,
-and each table owns its commands: `presentor studio set` or `unset` for a
-setting (`key setting=value` or `key:setting`), `clip set`, `clip put` or
-`clip rm` for a clip, and for a value no command writes, such as a setting
-of a newer Presentor, `presentor studio resolve` to keep what the file holds
-or `git checkout --theirs` for their whole file. Run as printed, that command
-resolves the conflict, in a merge, a rebase or a cherry pick alike. The
-Studio window offers the same choice, see
-[Choosing after a merge](#choosing-after-a-merge). A
-value changed in Studio while its conflict is open leaves the conflict there:
-the report then also says what the file holds `now`, with the command that
-keeps that. A command that writes a value settles every conflict it answers,
-and says so with all the versions there were. The merge stops while it leaves
-something to choose that ours did not have; when your branch did not change the
-file since the other one left it, git takes their whole file without the driver,
-so what is open there comes along without a stop. The report says what ours and theirs are in the operation under way (in a
-rebase ours is the branch rebased onto and theirs your own commit being
-replayed) and ends with the step that finishes it: `git commit --no-edit`
-after a merge, `GIT_EDITOR=true git rebase --continue` in a rebase and
-`git cherry-pick --continue --no-edit` in a cherry pick.
-`presentor studio show` lists open
-conflicts, `check` fails and `presentor doctor` names the talk while any
-remain, and `git merge --abort` removes them with the merged file. `git
-diff` and `git log -p` show one `table key column value` line per cell,
-conflicts included. The clean filter fails, and git says so, when it cannot
-copy the file under a lock.
+#### Choosing a version
 
-#### Choosing after a merge
+You moved the title to the left. In another copy of the talk, someone moved it
+to the right. When the copies come together, Studio keeps both positions until
+you choose. That's **one choice** with **two versions**.
 
-When a merge left two versions of something, the top bar of Studio shows how
-many there are to choose. The button opens them beside the slide, one at a
-time, in the order of the talk. Point at a version to see it on the slide, or
-listen to it when it is a sound. Nothing is saved until you choose: a press on
-the slide or the timeline while you look only goes back to the version in use.
-When several merges each brought a version, all of them are there.
+Click the number in the top bar to see the choices beside the slide. **6 to
+choose** means you have six choices left in the talk. A small window shows just
+the number. Use the arrows to move between choices without deciding yet. Choices
+for the whole talk and items with no matching slide come first, followed by the
+slides in order.
 
-Choosing saves at once, and undo brings the choice back. When you change the
-value yourself while a choice is open, every version stays until you choose.
-When something else changed the value in the meantime, nothing is chosen and
-Studio shows what there is now. Choosing that a clip is removed also ends the
-choices of its volume and the like, which the version says before you press it.
-"Use the other version everywhere" leaves open what has more than one other
-version, or one that does not fit any more, and says how many.
-The film and a performance play the version in use now.
+1. **Compare the versions.** Pause playback. Point to an available version or
+   press Tab to reach its button. Look for **In preview**. **No change here
+   now** means that the slide does not use that setting at this moment. Click
+   the card outside its buttons to keep previewing after you move the pointer
+   away. For audio, click the headphones when available. Previewing saves
+   nothing.
+2. **Choose what to keep.** Click **Keep this** for the current version or **Use
+   this** for another one. Studio saves your choice right away and moves to the
+   next one. **Undo** restores the previous value and reopens the choice in one
+   step. **Redo** applies both again.
 
-A sound of a version you can still choose is never cleaned up. When a merge took
-its audio away, Studio brings it back from git.
+**Want to make your own version?** If you're previewing another version, the
+first click on the slide or timeline returns to the current version. Then make
+your edit. Your edit becomes the current version. Studio keeps the versions you
+were comparing until you choose.
 
-The folder's sound library never asks for a choice: a merge keeps every sound
-and every group change of both sides.
+If the title has moved again, you may see an **Earlier version** as well as the
+**Current version** and **Other version**. The earlier version is the one that
+was in use when the copies last came together. Later changes from other copies
+can add **Other version 1**, **Other version 2**, and so on. Studio shows each
+distinct version once.
+
+For a list such as **Authors**, Studio marks rows added, removed, or changed
+compared with the current version. Long comparisons can hide unchanged rows and
+show their count. A long text starts at the words that differ; **Show all**
+gives you the rest. You choose the whole list. To combine names from two lists,
+edit the current list in **Settings**, then choose **Keep this**.
+
+**Remove clip** takes the clip off the timeline. It also clears any remaining
+choices about that clip, such as its volume. Studio names those choices before
+you decide. The audio file stays. If the clip is already gone, a version of its
+volume may be unavailable. **Leave out** keeps the clip off the timeline.
+
+If the same item changes before Studio saves your choice, Studio leaves the
+newer work in place. If there's still a choice to make, compare the versions
+again. Undo and Redo also skip changes that would overwrite newer work.
+
+**Several choices at once**
+
+- **Keep all current versions** keeps the talk as it is and clears all remaining
+  choices.
+- **Use the other version when possible** uses the single **Other version** for
+  each choice. If that version is already current, Studio keeps it. The button
+  is off when there is nothing it can choose. If there are several numbered
+  versions or the other version is unavailable, Studio tells you how many
+  choices are left and opens the first one. It never picks an **Earlier
+  version** for you.
+
+One **Undo** reverses the whole action. You can present or export before you
+finish choosing. The talk and the video use the current versions. A preview
+never changes what goes into the video.
+
+**Audio**
+
+`presentor studio sound prune` keeps audio used by any version you can still
+choose. If Git removed a file, Studio tries to restore it from Git history. When
+a previous copy is available, `presentor studio check` prints the restore
+command.
+
+The folder's sound library keeps sounds and group changes from both copies
+automatically. If both copies added the same audio under different names, the
+library keeps the name already in use.
+
+**How Git combines studio files**
+
+Run `presentor setup sync` once in each clone. It registers a merge driver,
+clean filter, and diff for `studio.db` in `.gitattributes`, configures Git
+locally, and adds `studio.db-journal` to the ignore rules. `presentor doctor`
+checks the setup.
+
+The driver brings both copies and their common base to the latest supported
+schema. It combines each table row by row according to `StudioTable`. An unknown
+table, column, index, view, or trigger stops the merge and leaves the file Git
+calls `ours` intact. This also happens if the driver can't read a database, the
+schema is too new, or the result would break a constraint.
+
+The driver takes additions, edits, and removals made on one branch and keeps
+identical changes once. Different edits to the same cell, or an edit on one
+branch and a removal on the other, need a choice. Sometimes two changes to
+different fields can't work together. For example, a cut may start past the end
+of the sound chosen on the other branch. In that case you choose between whole
+clips.
+
+Sounds are identified by their audio. A sound that one branch pruned stays in
+the database if a clip or a version still under review needs it. See [Studio
+clips](#studio-clips).
+
+The driver keeps the changes it can combine. For a new disagreement it normally
+keeps `ours` as the current version. Each choice gets a row in the `conflicts`
+table. A `StudioConflict` records the table, row key, column (absent for a whole
+row), common base, `ours`, `theirs`, and any additional versions in `more`.
+
+A merge, rebase, or cherry pick carries forward choices that are still open.
+Another merge can add versions. If one branch made a choice and the other left
+the same choice open, the decision stands. If both chose differently, both
+versions are available again. Keeping the current version counts as a choice
+too.
+
+The driver exits with status 1 when the result contains a new or changed choice
+compared with `ours`. If only the other branch changed the file, Git can take
+that file directly without running the driver. Its choices come with it, even
+though Git doesn't stop.
+
+**Choosing from the command line**
+
+`presentor studio show <talk>` lists the choices. The report explains which side
+Git calls `ours` and `theirs`. During a rebase, `ours` means the branch you're
+rebasing onto plus the commits already replayed. `theirs` means your commit
+being replayed. When the report shows a separate `now` line, that's the current
+version. `show --json` includes that value in `now` and keeps the version data
+and commands under `conflicts`.
+
+Choose in Studio or use the printed command for the version you want. Each one
+works as printed and leaves the version it names. **Keep current version**
+clears the choice without changing the value. Where a version is unavailable, or
+no command can write it, the report says so. The report quotes the arguments for
+a POSIX shell. Writing a value from the command line clears the choices for that
+value and lists the versions involved. An ordinary edit in the Studio window
+leaves the choice open.
+
+- For a timing, use `presentor studio set` with `key setting=value` or
+  `presentor studio unset` with `key:setting`. A setting defined by a `Knob`
+  works the same way, as `name knob=value`, once the file has a value or a
+  choice for it.
+- For a clip, the report can give `clip set`, `clip put`, or `clip rm`. Removing
+  a clip also clears choices about its fields. For a pick, the sound comes from
+  `pin` or `unpin`, sometimes after `clip put`. For notes, use the printed
+  `note` command.
+- `presentor studio resolve <talk> <table> <row key as JSON> [<column>]` keeps
+  the current version for that choice, even if it has changed since Git combined
+  the files.
+- If no command can write a value, such as a setting from a newer Presentor, the
+  report can offer `git checkout --theirs`. This replaces the **entire file**
+  with their copy while Git has that side available. Review the other changes in
+  the file before using it.
+
+`presentor studio check <talk>` fails while choices remain, and `presentor
+doctor` names the talk. After you review the result, run the printed `git add`
+command and finish the operation.
+
+| Git operation | Finish with |
+| --- | --- |
+| Merge | `git commit --no-edit` |
+| Rebase | `GIT_EDITOR=true git rebase --continue` |
+| Cherry pick | `git cherry-pick --continue --no-edit` |
+| Revert | `git revert --continue --no-edit` |
+
+`git merge --abort` discards the merge result, including the choices it
+introduced. `git diff` and `git log -p` show one `table key column value` line
+per cell, including the choices. If the clean filter can't copy the database
+under a lock, it fails and Git reports the error.
 
 #### Studio clips
 
@@ -1495,8 +1627,13 @@ If a recording continues beyond the talk, use Extend final stage in the
 inspector to include it. While it runs, Export says which of its three steps
 it is at, how much of the video is drawn and about how long that still takes.
 A failed or cancelled Studio render leaves an existing movie in place.
-When a merge left choices open, the export window and `presentor deck film` say
-how many, and the film uses the versions in use now.
+If you still have [choices to make](#choosing-a-version), **Export video** shows
+how many are left in the whole talk, even when you export a selection. Click the
+message to close the window and review the first choice, or export now with the
+current versions. `presentor deck film` prints the same message once to standard
+error. Studio shows it in the window instead of printing it again. A recording
+uses its own settings, so you won't see the message when you export a recording
+or pass `--take`.
 
 ```sh
 presentor deck film launch --output launch.mp4
