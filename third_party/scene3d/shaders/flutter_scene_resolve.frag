@@ -38,7 +38,9 @@ uniform ResolveInfo {
   float chromatic_aberration_enabled;
   float chromatic_aberration_intensity;
   float time;
-  float _pad3;
+  // How much the picture follows the curve of film instead, which lifts what
+  // is hardly lit, from 0 to 1.
+  float film_strength;
 
   float vignette_enabled;
   float vignette_intensity;
@@ -275,6 +277,9 @@ vec3 Display(vec3 color, float exposure, bool grain) {
   }
   mapped = mix(clamp(color, 0.0, 1.0), mapped,
                resolve_info.tone_mapping_strength);
+  if (resolve_info.film_strength > 0.0) {
+    mapped = mix(mapped, FilmToneMapping(color), resolve_info.film_strength);
+  }
 
   // Post-tonemap chroma-only split toning.
   if (resolve_info.grading_enabled > 0.5 &&

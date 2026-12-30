@@ -103,6 +103,7 @@ Float32List packResolveInfo({
   double lensX = 0,
   double lensY = 0,
   double toneMappingStrength = 1,
+  double filmStrength = 0,
 }) {
   final grading = settings.colorGrading;
   final aberration = settings.chromaticAberration;
@@ -146,10 +147,11 @@ Float32List packResolveInfo({
   info[21] = grading.gain.y;
   info[22] = grading.gain.z;
 
-  // Row 6: chromatic aberration, then time.
+  // Row 6: chromatic aberration, time, then the curve of film.
   info[24] = aberration.enabled ? 1.0 : 0.0;
   info[25] = aberration.intensity;
   info[26] = time;
+  info[27] = filmStrength;
 
   // Row 7: vignette.
   info[28] = vignette.enabled ? 1.0 : 0.0;

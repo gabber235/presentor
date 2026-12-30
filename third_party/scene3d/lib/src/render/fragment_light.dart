@@ -316,7 +316,7 @@ class FragmentLightPass extends RenderGraphPass {
     final (lights, lightCount) = GiScene.packLights(renderScene);
     final sun = renderScene.primaryDirectionalLight;
 
-    final info = Float32List(32 + 8 * 4 + 8 + 64);
+    final info = Float32List(72 + _lights * kGiLightStride);
     info.setAll(0, (Matrix4.identity()..setRotation(rotation)).storage);
     info.setAll(
       16,
@@ -348,7 +348,7 @@ class FragmentLightPass extends RenderGraphPass {
       ..setAll(52, [
         environmentIntensity,
         light._bounceReady ? 1 : 0,
-        math.min(4, lightCount).toDouble(),
+        math.min(_lights, lightCount).toDouble(),
         .35,
       ])
       ..setAll(56, light._stillInfo.storage)
@@ -363,7 +363,7 @@ class FragmentLightPass extends RenderGraphPass {
         FragmentLight._wide.toDouble(),
       ])
       ..setAll(68, [edge.toDouble(), sets.toDouble(), set.toDouble(), 0])
-      ..setAll(72, lights.take(64));
+      ..setAll(72, lights.take(_lights * kGiLightStride));
 
     final fieldInfo = Float32List.fromList([
       spacing.x, spacing.y, spacing.z, 1, //
@@ -506,6 +506,9 @@ class FragmentLightPass extends RenderGraphPass {
     field.traceOwnsProbeState = true;
     light._bounceReady = true;
   }
+
+  /// How many lamps the rays ask for, as `kMaxLights` in the shader.
+  static const _lights = 16;
 
   /// Frames in which the distances are measured for every probe at once.
   static const _depthSettling = 60;

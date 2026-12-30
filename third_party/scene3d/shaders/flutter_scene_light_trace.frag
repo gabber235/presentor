@@ -39,7 +39,7 @@ uniform LightTraceInfo {
   // shot in. z: the set of this frame, or below 0 for all.
   vec4 memory;
   // Four per punctual light, the lit shader's first four parameter texels.
-  vec4 lights[16];
+  vec4 lights[64];
 }
 info;
 
@@ -66,7 +66,7 @@ out vec4 frag_color;
 const float kPi = 3.14159265358979323846;
 const float kNoHit = 1e30;
 const int kMaxLeaf = 7;
-const int kMaxLights = 4;
+const int kMaxLights = 16;
 
 // The moving tree is walked first, then the still one, in one loop. The walk
 // stands in the program once on purpose: compilers copy a function to every
@@ -168,7 +168,7 @@ vec3 PunctualLight(int i, highp vec3 position, vec3 normal,
   vec4 l1 = info.lights[i * 4 + 1];
   vec4 l2 = info.lights[i * 4 + 2];
   vec4 l3 = info.lights[i * 4 + 3];
-  vec3 radiance = l0.w > 2.5 ? vec3(0.0) : l1.rgb;
+  vec3 radiance = l1.rgb;
   to_light = -normalize(l2.xyz + vec3(0.0, 0.0, 1e-9));
   distance = kNoHit;
   if (l0.w >= 0.5) {
@@ -178,6 +178,13 @@ vec3 PunctualLight(int i, highp vec3 position, vec3 normal,
     to_light = offset / distance;
     float factor = dist_sq * l1.w * l1.w;
     float window = clamp(1.0 - factor * factor, 0.0, 1.0);
+    if (l0.w > 2.5) {
+      // A panel, taken as one point in its middle that shines from its face.
+      float size = l2.w * l3.w;
+      float facing = max(dot(cross(l2.xyz, l3.xyz), to_light), 0.0);
+      return radiance * window * window * facing * size /
+             max(dist_sq, size) * max(dot(normal, to_light), 0.0);
+    }
     radiance *= (window * window) /
                 max(pow(max(dist_sq, l3.w * l3.w), l3.z * 0.5), 1e-4);
     if (l0.w > 1.5) {

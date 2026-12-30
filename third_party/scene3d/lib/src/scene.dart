@@ -1540,6 +1540,10 @@ base class Scene implements SceneGraph {
   /// show unchanged, to 1.
   double toneMappingStrength = 1;
 
+  /// How much the curve of film applies instead, from 0 to 1. It lifts what is
+  /// hardly lit, which suits a scene at night.
+  double filmStrength = 0;
+
   /// Built-in post-processing settings, such as color grading. Every
   /// effect is off by default.
   final PostProcessSettings postProcess = PostProcessSettings();
@@ -6304,6 +6308,7 @@ base class Scene implements SceneGraph {
         agxWhite: agxWhite,
         agxContrast: agxContrast,
         toneMappingStrength: toneMappingStrength,
+        filmStrength: filmStrength,
         postProcess: postProcess,
         debugViewActive: debugFrame?.anyViewActive ?? false,
         // A wipe between two views is debug output on both sides.

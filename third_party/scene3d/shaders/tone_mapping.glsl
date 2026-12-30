@@ -61,6 +61,14 @@ vec3 PBRNeutralToneMapping(vec3 color) {
 }
 
 // Reinhard tone mapping: c / (1 + c). Cheap, desaturates highlights.
+// Film that brightens fast and never burns out: 1 - exp(-color), drawn for a
+// screen of gamma 2.2.
+vec3 FilmToneMapping(vec3 color) {
+  vec3 shown = pow(1.0 - exp(-max(color, vec3(0.0))), vec3(1.0 / 2.2));
+  return mix(pow((shown + 0.055) / 1.055, vec3(2.4)), shown / 12.92,
+             lessThanEqual(shown, vec3(0.04045)));
+}
+
 vec3 ReinhardToneMapping(vec3 color) { return color / (1.0 + color); }
 
 // AgX gamut transforms with the AllenWP curve.

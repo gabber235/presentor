@@ -23,6 +23,12 @@ The settings of `LightTuning` start at the values of the original, except where 
 - `dimsMirror`: rough surfaces mirror less where little light arrives.
 - `lens`, `edgeFinish`, `Scene.toneMappingStrength` (`resolve_pass.dart`, `resolve_info.dart`, `flutter_scene_resolve.frag`): soften the finest edges, choose the last edge filter, and fade the tone mapping out for a picture that has to match flat colors.
 
+## Lamps in the dark
+
+- `Scene.filmStrength` (`scene.dart`, `resolve_pass.dart`, `resolve_info.dart`, `flutter_scene_resolve.frag`, `tone_mapping.glsl`): fades to a tone curve that exposes the picture as film does, for scenes with little light.
+- `point_shadow.dart`: eight point lights may throw shadows, where the original stops at four.
+- `fragment_light.dart`, `flutter_scene_light_trace.frag`, `gi_scene.dart`: the traced rays know sixteen lamps, and rectangles that give light besides points, spots and suns.
+
 ## Faults of the original
 
 - `flutter_scene_irradiance_blend_depth.frag`, always: a probe that starts anew takes its first distances as they are. The original mixed them with whatever the texture held, and one value that is no number stayed for ever, which shows as black cells.

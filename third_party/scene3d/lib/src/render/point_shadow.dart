@@ -11,7 +11,7 @@ import 'package:scene3d/src/render/shadow_caster_selection.dart';
 /// perspective depth passes and two tiles in the shared shadow atlas (the six
 /// cube faces pack four to a tile at half its edge), so the count is capped;
 /// point lights past the budget shade unshadowed.
-const int kMaxPointShadows = 4;
+const int kMaxPointShadows = 8;
 
 /// Cube faces per point-shadow caster.
 const int kPointShadowFaces = 6;

@@ -184,6 +184,7 @@ class GiScene {
       primaryDirectional: scene.primaryDirectionalLight,
       points: scene.pointLights,
       spots: scene.spotLights,
+      areas: scene.rectAreaLights,
     );
     final lights = Float32List(math.max(1, count) * kGiLightStride);
     for (var i = 0; i < count; i++) {
@@ -193,8 +194,9 @@ class GiScene {
         params,
         i * (params.length ~/ count),
       );
-      final radius = i * kGiLightStride + 15;
-      lights[radius] = math.max(lights[radius], LightTuning.nearestLight);
+      final base = i * kGiLightStride;
+      if (lights[base + 3] > 2.5) continue;
+      lights[base + 15] = math.max(lights[base + 15], LightTuning.nearestLight);
     }
     return (lights, count);
   }

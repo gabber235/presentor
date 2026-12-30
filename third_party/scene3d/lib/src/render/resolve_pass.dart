@@ -34,6 +34,7 @@ class ResolvePass extends RenderGraphPass {
     required double agxWhite,
     required double agxContrast,
     double toneMappingStrength = 1,
+    double filmStrength = 0,
     required PostProcessSettings postProcess,
     bool debugViewActive = false,
     double debugViewSplit = -1.0,
@@ -44,6 +45,7 @@ class ResolvePass extends RenderGraphPass {
        _agxWhite = agxWhite,
        _agxContrast = agxContrast,
        _toneMappingStrength = toneMappingStrength,
+       _filmStrength = filmStrength,
        _postProcess = postProcess,
        _debugViewActive = debugViewActive,
        _debugViewSplit = debugViewSplit,
@@ -55,6 +57,7 @@ class ResolvePass extends RenderGraphPass {
   final double _agxWhite;
   final double _agxContrast;
   final double _toneMappingStrength;
+  final double _filmStrength;
   final PostProcessSettings _postProcess;
   // A surface debug view is active: its pixels copy through the resolve
   // untouched, right of the split (a width fraction, negative for all).
@@ -128,6 +131,7 @@ class ResolvePass extends RenderGraphPass {
       agxWhite: _agxWhite,
       agxContrast: _agxContrast,
       toneMappingStrength: _toneMappingStrength,
+      filmStrength: _filmStrength,
       flipY: false,
       time: timeSeconds,
       settings: _postProcess,
