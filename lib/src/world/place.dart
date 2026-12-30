@@ -130,6 +130,8 @@ sealed class Place {
       (final InsidePlace a, final InsidePlace b)
           when identical(a.parent, b.parent) =>
         InsidePlace(a.parent, lerp(a.place, b.place, t)),
+      (final ViewPlace a, final ViewPlace b) =>
+        a.towards(b, t) ?? BetweenPlaces(from, to, t),
       _ => BetweenPlaces(from, to, t),
     };
   }
@@ -208,6 +210,35 @@ abstract class LaidOutPlace extends SizedByView {
   /// Where the top left corner of a view of size [own] stands in a parent
   /// box of size [parent], in the coordinates of that box.
   Offset cornerIn(Size parent, Size own);
+}
+
+/// A place in the picture that the actor it is in draws, such as a point of a
+/// thing in a room with depth: the view of that actor works out where it is,
+/// and draws over an actor at this place what stands before it.
+///
+/// It is always [inside] the actor whose view knows it. The world asks that
+/// view while the frame is put together, after every layout and every paint
+/// of that frame, so the actor is where the picture that is shown has the
+/// point, also when that picture is drawn less often than the screen changes.
+///
+/// A place of a new kind extends this one and compares by value.
+abstract class ViewPlace extends SizedByView {
+  /// Creates a place that a view works out.
+  const ViewPlace();
+
+  /// Where the top left corner of an actor of size [own] stands in [view],
+  /// the view of the actor this place is in, or null while the point is not
+  /// in the picture, which leaves the actor out.
+  Offset? cornerIn(RenderBox view, Size own);
+
+  /// Draws on [canvas] what in the picture of [view] stands before an actor
+  /// that covers [box]. The canvas and [box] are in the coordinates of
+  /// [view], and what is drawn outside [box] does not show.
+  void paintBefore(Canvas canvas, RenderBox view, Rect box) {}
+
+  /// The place [t] of the way from here to [other], or null when only their
+  /// spots on the canvas have a middle.
+  ViewPlace? towards(ViewPlace other, double t) => null;
 }
 
 /// The place where the point of the view that [anchor] names is at

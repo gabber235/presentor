@@ -509,6 +509,33 @@ class _LiveLayer extends ContainerLayer {
   }
 }
 
+/// Draws what [paint] says at the moment the frame is put together, after
+/// every layout and every paint of that frame.
+class _CoverLayer extends Layer {
+  _CoverLayer(this.paint);
+
+  final void Function(Canvas canvas) paint;
+
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    final recorder = ui.PictureRecorder();
+    paint(Canvas(recorder));
+    final picture = recorder.endRecording();
+    builder.addPicture(Offset.zero, picture);
+    picture.dispose();
+  }
+
+  @override
+  bool findAnnotations<S extends Object>(
+    AnnotationResult<S> result,
+    Offset localPosition, {
+    required bool onlyFirst,
+  }) => false;
+}
+
 /// The subscriptions to the signals one value was read from.
 class _Watch {
   final _subscriptions = <Signal, SignalSubscription>{};
@@ -883,7 +910,7 @@ class RenderWorld extends RenderBox
   /// looked up again when the frame is put together.
   static bool _isLive(Place? place) => switch (place) {
     null || FillPlace() || RectPlace() || LaidOutPlace() || ListSpot() => false,
-    Slot() || BesidePlace() => true,
+    Slot() || BesidePlace() || ViewPlace() => true,
     ShiftedPlace(:final place) || InsidePlace(:final place) => _isLive(place),
     // A move from one parent to another heads from where one is to where
     // the other is, which can change without a signal of the actor.
@@ -969,6 +996,9 @@ class RenderWorld extends RenderBox
         final box = _anchorBox(place.anchor, parent);
         if (box == null) return null;
         return _Standing(place.cornerFor(box, own) & own, own);
+      case ViewPlace():
+        final corner = parent == null ? null : place.cornerIn(parent, own);
+        return corner == null ? null : _Standing(corner & own, own);
       case Slot():
         return _resolveSlot(place, parent);
       case ShiftedPlace(:final place, :final offset):
@@ -1707,10 +1737,70 @@ class RenderWorld extends RenderBox
       };
     context.pushLayer(
       layer,
-      (context, offset) => _paintView(context, offset, child, Rect.largest),
+      (context, offset) {
+        _paintView(context, offset, child, Rect.largest);
+        if (!_mayBeCovered(data._place)) return;
+        context.addLayer(_CoverLayer((canvas) => _paintBefore(canvas, child)));
+      },
       Offset.zero,
       childPaintBounds: Rect.largest,
     );
+  }
+
+  /// Whether the picture of a view can stand before an actor at [place].
+  static bool _mayBeCovered(Place? place) => switch (place) {
+    ViewPlace() => true,
+    ShiftedPlace(:final place) ||
+    InsidePlace(:final place) => _mayBeCovered(place),
+    BetweenPlaces(:final from, :final to) =>
+      _mayBeCovered(from) || _mayBeCovered(to),
+    _ => false,
+  };
+
+  /// Draws on [canvas], in the coordinates of [child], what stands before
+  /// its actor in the picture it is in ([ViewPlace.paintBefore]). On the way
+  /// into such a picture or out of it, it shows as far as the actor is there.
+  void _paintBefore(Canvas canvas, RenderBox child) {
+    if (!_draws(child)) return;
+    final own = Offset.zero & child.size;
+
+    void paint(Place? place, RenderBox? parent, double share) {
+      if (share <= 0) return;
+      switch (place) {
+        case ViewPlace() when parent != null:
+          final toView = child.getTransformTo(parent);
+          final fromView = Matrix4.tryInvert(toView);
+          if (fromView == null) return;
+          canvas
+            ..save()
+            ..clipRect(own);
+          if (share < 1) {
+            canvas.saveLayer(
+              own,
+              Paint()..color = Color.fromRGBO(0, 0, 0, share),
+            );
+          }
+          canvas.transform(fromView.storage);
+          place.paintBefore(
+            canvas,
+            parent,
+            MatrixUtils.transformRect(toView, own),
+          );
+          if (share < 1) canvas.restore();
+          canvas.restore();
+        case ShiftedPlace(:final place):
+          paint(place, parent, share);
+        case InsidePlace(parent: final inside, :final place):
+          final (host, drawn) = _childFor(inside);
+          if (drawn) paint(place, host, share);
+        case BetweenPlaces(:final from, :final to, :final t):
+          paint(from, parent, share * (1 - t));
+          paint(to, parent, share * t);
+        case _:
+      }
+    }
+
+    paint(_data(child)._place, _data(child)._parent, 1);
   }
 
   /// Paints the actors that [box] draws, each with the actors that stand
