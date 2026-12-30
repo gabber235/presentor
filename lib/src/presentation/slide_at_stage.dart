@@ -146,6 +146,9 @@ class _SlideAtStageState extends State<SlideAtStage> {
   _Next? _next;
   int? _frame;
 
+  /// Whether this frame spent its slice already, which it has only one of.
+  bool _sliced = false;
+
   _Moment get _asked => (widget.index, widget.stage, widget.time);
 
   Playthrough _createPlaythrough() =>
@@ -228,6 +231,9 @@ class _SlideAtStageState extends State<SlideAtStage> {
   /// once.
   void _settleIn(Duration slice) {
     if (_frame != null) return;
+    if (_sliced) return _goOn(slice);
+    _sliced = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) => _sliced = false);
     _next ??= _begin();
     final spent = Stopwatch()..start();
     while (_next!.frames.moveNext()) {

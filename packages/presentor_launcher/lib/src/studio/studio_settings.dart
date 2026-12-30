@@ -194,10 +194,13 @@ class _ControlLineState extends State<_ControlLine> {
               color: _active ? const Color(0x66C4B8FF) : Colors.transparent,
             ),
           ),
-          child: ControlGuard(
-            label: control.label,
-            onGone: edit.done,
-            builder: (context) => control.build(context, edit),
+          child: StudioWatch(
+            shows: (control, edit.value, edit.problem),
+            builder: () => ControlGuard(
+              label: control.label,
+              onGone: edit.done,
+              builder: (context) => control.build(context, edit),
+            ),
           ),
         ),
       ),
