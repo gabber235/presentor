@@ -95,6 +95,14 @@ class AwayPass extends CustomRenderPass {
   /// The picture of the last frame, or null when none was [wanted].
   gpu.Texture? get picture => wanted ? _ring[_turn] : null;
 
+  /// Lets go of the pictures.
+  void dispose() {
+    for (final (index, texture) in _ring.indexed) {
+      if (texture != null) gpu.gpuHost.releaseTexture(texture);
+      _ring[index] = null;
+    }
+  }
+
   @override
   String get name => "how far away";
 

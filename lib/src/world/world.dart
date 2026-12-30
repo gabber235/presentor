@@ -1760,6 +1760,8 @@ class RenderWorld extends RenderBox
   /// Draws on [canvas], in the coordinates of [child], what stands before
   /// its actor in the picture it is in ([ViewPlace.paintBefore]). On the way
   /// into such a picture or out of it, it shows as far as the actor is there.
+  /// It reaches a little over the edge of the actor, whose soft outermost dots
+  /// would stay in sight otherwise.
   void _paintBefore(Canvas canvas, RenderBox child) {
     if (!_draws(child)) return;
     final own = Offset.zero & child.size;
@@ -1773,7 +1775,7 @@ class RenderWorld extends RenderBox
           if (fromView == null) return;
           canvas
             ..save()
-            ..clipRect(own);
+            ..clipRect(own.inflate(2));
           if (share < 1) {
             canvas.saveLayer(
               own,

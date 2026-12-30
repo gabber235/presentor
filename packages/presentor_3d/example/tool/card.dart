@@ -8,7 +8,7 @@ import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 import "package:network_switch/network_switch.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_3d/src/render/engine.dart";
+import "package:presentor_3d/src/render/pace.dart";
 import "package:presentor_3d/src/render/space_view.dart";
 
 /// Plays the talk on a graphics card, for a film or for numbers. Settings
@@ -126,7 +126,10 @@ class _Play {
   );
 
   Future<Map<String, Object?>> film(int wide) async {
-    await Engine.load();
+    Pace.shared.isLive = false;
+    while (!_space.isWarm) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
     _binding.isSteady = true;
     final from = (double.parse(_env("FROM", "0")) * 60).round();
     const step = Duration(microseconds: 16667);

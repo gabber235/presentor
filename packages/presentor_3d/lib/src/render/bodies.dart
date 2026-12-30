@@ -167,7 +167,7 @@ class SpaceScene {
         extents.y - cell.y,
         deep / 2,
       );
-    _sink.setTranslationRaw(0, -cell.y * .06, 0);
+    _sink.setTranslationRaw(0, -cell.y * .35, 0);
   }
 
   static const _margin = 1.3;
@@ -188,7 +188,9 @@ class SpaceScene {
       ..color = color
       ..intensity =
           pi * _bright * real * light.sun / max(.25, cosOf(light.tilt))
-      ..castsShadow = real * light.sun > .001
+      // Also in light too weak for a shadow: without one the card needs
+      // another program, which would stop the first move.
+      ..castsShadow = !light.isFlat
       ..shadowMaxDistance = farthest
       ..shadowFadeRange = farthest * .1
       ..shadowDepthBias = farthest * .0007
@@ -202,9 +204,32 @@ class SpaceScene {
   }
 
   /// Whether every page and model is there as it is now.
-  bool get isReady =>
-      _pages.every((page) => page.isFresh) &&
-      _bodies.values.every((body) => !body.isLoading);
+  bool get isReady => _pages.every((page) => page.isFresh) && _hasModels;
+
+  /// Whether every page has a picture and every model is there.
+  bool get isThere => _pages.every((page) => page.source != null) && _hasModels;
+
+  bool get _hasModels => _bodies.values.every((body) => !body.isLoading);
+
+  /// Has the graphics card build all it needs to draw the solids that
+  /// [follow] brought, a piece at a time with a [breath] in between, so that
+  /// they come without a stop later. Without a [breath] it is done at once.
+  Future<void> warmUp(Future<void> Function()? breath) async {
+    final wanted = _away.wanted;
+    _away.wanted = true;
+    try {
+      await _scene.warmUp(
+        [RenderView(camera: _camera!)],
+        includeOffscreen: true,
+        sliceBudget: breath == null
+            ? null
+            : const Duration(milliseconds: 1),
+        betweenSlices: breath,
+      );
+    } finally {
+      _away.wanted = wanted;
+    }
+  }
 
   /// Why a model is not there, or null.
   Object? get error =>
@@ -281,6 +306,7 @@ class SpaceScene {
     }
     _bodies.clear();
     _pages.clear();
+    _away.dispose();
     _scene.dispose();
   }
 }

@@ -68,16 +68,17 @@ class _Diagram extends Slide {
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("flat", (ref) sync* {
-      ref.set(_traffic.speed, 1.0);
       yield [
         _room.fadeIn(duration: 0.ms),
         _sheet.fadeIn(duration: 0.ms),
         for (final cable in _cables) cable.fadeIn(duration: 0.ms),
         _unit.fadeIn(duration: 0.ms),
-        for (final name in _names) name.fadeIn(duration: 0.ms),
+        for (final name in [..._names, _switchName])
+          name.fadeIn(duration: 0.ms),
       ].all();
     });
     yield ref.stage("rises", (ref) sync* {
+      ref.set(_traffic.speed, 1.0);
       yield [
         _room.shine(const Light(turn: -145, tilt: 40), 2600.ms),
         _unit.to(const Spot(960, 360, z: 210, turn: -20, tilt: -50), 3200.ms),
@@ -104,6 +105,7 @@ class _Room extends Slide {
     yield ref.stage("low", (ref) sync* {
       yield [
         _desk.fadeIn(duration: 0.ms),
+        _switchName.leave(),
         _curl(7, 3.seconds),
         _unit.to(const Spot(960, 350, z: 30, turn: -8), 3400.ms),
         _room.look(Shot.of(_unit, turn: 24, tilt: 58, fill: .62), 4.seconds),
@@ -130,7 +132,7 @@ class _Room extends Slide {
         _chart.leave(),
         _portsName.leave(),
       ].all();
-      yield _desk.leave(duration: 0.ms);
+      yield [_desk.leave(duration: 0.ms), _switchName.enter()].all();
     });
   }
 }

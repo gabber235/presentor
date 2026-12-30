@@ -13,6 +13,7 @@ import "package:presentor_3d/src/render/bodies.dart";
 import "package:presentor_3d/src/render/engine.dart";
 import "package:presentor_3d/src/render/pace.dart";
 import "package:presentor_3d/src/render/solid_view.dart";
+import "package:presentor_3d/src/render/warm_up.dart";
 import "package:presentor_3d/src/shape.dart";
 import "package:presentor_3d/src/shot.dart";
 import "package:presentor_3d/src/solid.dart";
@@ -33,16 +34,29 @@ class SpaceView extends LeafRenderObjectWidget {
   RenderSpace createRenderObject(BuildContext context) => RenderSpace(
     space,
     Presentation.signalsOf(context),
-    MediaQuery.devicePixelRatioOf(context),
+    _screenOf(context),
+    Presentation.maybePresentorOf(context),
+  );
+
+  static SpaceScreen _screenOf(BuildContext context) => (
+    ratio: MediaQuery.devicePixelRatioOf(context),
+    refreshes: View.of(context).display.refreshRate,
+    isLive: LiveMode.of(context),
   );
 
   @override
   void updateRenderObject(BuildContext context, RenderSpace renderObject) {
     renderObject
       ..signals = Presentation.signalsOf(context)
-      ..screenRatio = MediaQuery.devicePixelRatioOf(context);
+      ..screen = _screenOf(context)
+      ..presentor = Presentation.maybePresentorOf(context);
   }
 }
+
+/// The screen a space is on: the dots of a pixel where nothing is scaled, how
+/// often a second it refreshes, and whether an audience looks at it now, which
+/// it does not at a still or a film.
+typedef SpaceScreen = ({double ratio, double refreshes, bool isLive});
 
 /// A point of a solid as the picture that shows has it.
 class Projected {
@@ -110,13 +124,35 @@ class _Moment {
 
   /// Whether it looks the same as an ordinary drawing on the slide.
   final bool isFlat;
+
+  /// Whether this is no next step of a move from [other], so that the light
+  /// has to settle anew.
+  bool isFarFrom(_Moment? other) {
+    if (other == null) return true;
+    final near = view.distance * .08;
+    if (view.eye.distanceTo(other.view.eye) > near) return true;
+    if ((light.sun - other.light.sun).abs() > .1) return true;
+    if ((light.flat - other.light.flat).abs() > .1) return true;
+    if ((light.turn - other.light.turn).abs() > 6) return true;
+    if ((light.tilt - other.light.tilt).abs() > 6) return true;
+    return stances.values.any((it) {
+      final before = other.stances[it.solid];
+      if (before == null) return it.presence > .1;
+      if ((it.presence - before.presence).abs() > .1) return true;
+      final moved = it.toSpace.getTranslation().distanceTo(
+        before.toSpace.getTranslation(),
+      );
+      return moved > near;
+    });
+  }
 }
 
 /// Draws a space. While everything in it lies flat under the camera the
 /// solids draw themselves as ordinary drawings and this draws nothing.
 class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
-  /// Creates the view of [space] with the values of [signals].
-  RenderSpace(this.space, this._signals, this._screenRatio);
+  /// Creates the view of [space] with the values of [signals], in the show of
+  /// a presentor when there is one.
+  RenderSpace(this.space, this._signals, this._screen, [this._presentor]);
 
   /// The space it shows.
   final Space space;
@@ -160,14 +196,42 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _changed();
   }
 
-  double _screenRatio;
+  SpaceScreen _screen;
 
-  /// How many dots of the screen a pixel has where nothing is scaled.
-  set screenRatio(double value) {
-    if (value == _screenRatio) return;
-    _screenRatio = value;
+  /// The screen it is on.
+  set screen(SpaceScreen value) {
+    if (value == _screen) return;
+    _screen = value;
     markNeedsPaint();
   }
+
+  Presentor? _presentor;
+  VoidCallback? _endWait;
+  VoidCallback? _endBetween;
+  late var _breath = Breath(_presentor);
+
+  /// The show it is in, whose clock waits for it.
+  set presentor(Presentor? value) {
+    if (identical(value, _presentor)) return;
+    _leaveClock();
+    _presentor = value;
+    _breath = Breath(value);
+    if (attached) _joinClock();
+  }
+
+  void _joinClock() {
+    if (!_screen.isLive) return;
+    _endWait = _presentor?.holdWhile(() => _isWaiting);
+  }
+
+  void _leaveClock() {
+    _endWait?.call();
+    _endBetween?.call();
+    _endWait = _endBetween = null;
+  }
+
+  /// Whether something moves that cannot be shown yet.
+  bool get _isWaiting => error == null && !_now.isFlat && !_canShow;
 
   final _views = <Solid, RenderSolid>{};
   final _heard = <Signal, SignalSubscription>{};
@@ -193,12 +257,14 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
+    _joinClock();
     _changed();
   }
 
   @override
   void detach() {
     _forgetSignals();
+    _leaveClock();
     _moment = null;
     super.detach();
   }
@@ -296,7 +362,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   }
 
   /// Whether the solids are ordinary drawings on the slide now.
-  bool get isFlat => _now.isFlat || !_isLoaded;
+  bool get isFlat => _now.isFlat || _drawn == null;
 
   /// From the slide about [solid] to this view while it is flat, or null
   /// when the solid is not there.
@@ -333,11 +399,26 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   Object? _error;
   bool _waking = false;
 
-  /// Frames drawn since the last change, while the light still settles.
+  /// New pictures since the last change, while the light still settles.
   int _rest = 0;
+
+  /// New pictures still to come until the light has settled after a jump.
+  int _unsettled = _settling;
   static const _settling = 24;
 
-  bool get _isLoaded => _scene != null;
+  /// Whether the card has built what it needs, so nothing stops when the
+  /// solids come.
+  bool get isWarm => _isWarm;
+  bool _isWarm = false;
+
+  /// Whether all there is to see now can be drawn: once the solids show they
+  /// go on with the pages they have, and before that every page has to be as
+  /// it is on the slide.
+  bool get _canShow {
+    final scene = _scene;
+    if (scene == null || !_isWarm) return false;
+    return _drawn == null ? scene.isReady : scene.isThere;
+  }
 
   /// Whether the picture shows everything as it stands now, with its light at
   /// rest.
@@ -345,7 +426,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   bool get isReady =>
       error != null ||
       _now.isFlat ||
-      _isLoaded && _scene!.isReady && _rest > _settling;
+      _canShow && _scene!.isReady && identical(_drawn, _now) && _unsettled <= 0;
 
   /// Why the solids cannot be shown, or null.
   Object? get error => _error ?? _scene?.error;
@@ -384,6 +465,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       ..addPostFrameCallback((_) {
         _asked = false;
         if (!attached) return;
+        // What stood on the slide as a drawing may now be a solid.
+        if (_drawn == null) return _changed();
         _rest = 0;
         markNeedsPaint();
       })
@@ -461,36 +544,96 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (scene == null || size.isEmpty) return;
     if (now.isFlat) {
       _drawn = null;
+      _endBetween?.call();
+      _endBetween = null;
+      if (!_isWarm) _warm(scene);
       return;
     }
-    final ratio =
-        _screenRatio *
-        getTransformTo(null).getMaxScaleOnAxis() *
-        Pace.shared.dots;
-    _asDrawn = now;
-    scene
-      ..follow(
-        now.stances.values,
-        now.view,
-        now.light,
-        (solid) => _views[solid]?.picture,
-        dotsPerUnit: ratio * size.height / now.view.height,
-        page: size,
-      )
-      ..present(this, ratio);
+    _breath.isUrgent = true;
+    if (!_isWarm) return _warm(scene);
+    if (_screen.isLive) _endBetween ??= _presentor?.playBetweenFrames();
+    if (_isTurn) _draw(scene, now);
     final picture = _picture;
-    if (picture == null) return;
+    if (picture == null || _drawn == null) return;
     context.canvas.drawImageRect(
       picture,
       Offset.zero & Size(picture.width.toDouble(), picture.height.toDouble()),
       offset & size,
       Paint()..filterQuality = FilterQuality.medium,
     );
-    if (_rest++ < _settling) {
-      SchedulerBinding.instance.scheduleFrameCallback((_) {
-        if (attached) markNeedsPaint();
-      });
+    if (_rest <= _settling || !identical(_drawn, now)) return _goOn();
+    if (_screen.isLive) Pace.shared.rest();
+  }
+
+  void _goOn() => SchedulerBinding.instance.scheduleFrameCallback((_) {
+    if (attached) markNeedsPaint();
+  });
+
+  int _refresh = 0;
+
+  /// Whether a new picture comes at this refresh of the screen.
+  bool get _isTurn =>
+      _drawn == null ||
+      !_screen.isLive ||
+      _refresh++ % Pace.shared.step.every == 0;
+
+  double get _dotsPerPixel =>
+      _screen.ratio * getTransformTo(null).getMaxScaleOnAxis();
+
+  void _bring(SpaceScene scene, _Moment now, double ratio, {Light? light}) =>
+      scene.follow(
+        now.stances.values,
+        now.view,
+        light ?? now.light,
+        (solid) => _views[solid]?.picture,
+        dotsPerUnit: ratio * size.height / now.view.height,
+        page: size,
+      );
+
+  void _draw(SpaceScene scene, _Moment now) {
+    var ratio = _dotsPerPixel;
+    final pace = Pace.shared;
+    if (_screen.isLive) {
+      pace
+        ..open(
+          refreshes: _screen.refreshes,
+          dots: size.width * size.height * ratio * ratio,
+        )
+        ..asked(isBehind: CardWatch.shared.isBehind);
+      ratio *= pace.step.dots;
     }
+    _bring(scene, now, ratio);
+    if (!_canShow && error == null) return;
+    if (now.isFarFrom(_drawn)) _unsettled = _settling;
+    _asDrawn = now;
+    scene.present(this, ratio);
+    if (_screen.isLive) CardWatch.shared.drew();
+  }
+
+  bool _isWarming = false;
+
+  /// Gets everything ready that the solids need, while the slide still shows
+  /// them as drawings.
+  void _warm(SpaceScene scene) {
+    if (_isWarming) return;
+    final now = _now;
+    _bring(
+      scene,
+      now,
+      _dotsPerPixel,
+      light: now.light.isFlat ? const Light() : null,
+    );
+    // The pages and models come first; each asks for another look.
+    if (!scene.isReady && error == null) return;
+    _isWarming = true;
+    unawaited(
+      scene.warmUp(_screen.isLive ? _breath.call : null).whenComplete(() {
+        _isWarming = false;
+        if (!attached || !identical(_scene, scene)) return;
+        _isWarm = true;
+        _changed();
+      }),
+    );
   }
 
   _Moment? _asDrawn;
@@ -515,12 +658,14 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _shown = texture;
     onDrawn?.call();
     _drawn = _asDrawn;
+    _unsettled--;
+    _rest++;
     _picture = gpu.gpuHost.textureToImage(texture) as ui.Image;
   }
 
   // What stands where in the picture that shows.
 
-  _Moment get _seen => _isLoaded ? _drawn ?? _now : _now;
+  _Moment get _seen => _drawn ?? _now;
 
   /// Where [point] of [solid] is in the picture, in the engine's axes about
   /// the solid times pixels, or null when it is not in the picture.

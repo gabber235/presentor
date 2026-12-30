@@ -43,7 +43,7 @@ class Stage {
               child: PresentationData(
                 presentor: Presentor(signals: signals, slides: [_Bare()]),
                 signals: signals,
-                child: const World(),
+                child: const LiveMode(enabled: false, child: World()),
               ),
             ),
           ),

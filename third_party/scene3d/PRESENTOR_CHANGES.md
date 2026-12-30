@@ -12,6 +12,10 @@ The settings of `LightTuning` start at the values of the original, except where 
 - `irradiance_field.dart`, `irradiance_pass.dart`, `irradiance_trace.dart`, `gi_scene.dart`, `scene.dart`, `scene_encoder.dart`, `render_graph.dart`: connect that feed, remember directions instead of shooting random ones (`remembered`, `fresh`, `turns`), follow changes at one pace (`changeSigmas`), let probes settle (`movingRounds`), and spread the distances over frames (`depthSlices`).
 - `irradiance_receiver.glsl`, `material_lighting.glsl`: the exact lookup for the materials named in `fullLookup`, and no lookup at all without `lookup`.
 
+## Getting ready
+
+- `Scene.warmUp` takes `betweenSlices`: what to wait for between two slices, such as until nothing on the slide moves.
+
 ## A calmer and cheaper picture
 
 - `quickShadows`, `fewerShadowSamples`, `smoothShadows` (`material_shadow_sampling.glsl`, `light.dart`, `punctual_lights.dart`): stop early inside a shadow, and hide the steps of a thin edge.

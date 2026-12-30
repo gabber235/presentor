@@ -2873,6 +2873,9 @@ base class Scene implements SceneGraph {
   /// that ignores input for ten seconds not responding). A single build
   /// longer than the budget still runs whole.
   ///
+  /// [betweenSlices] is waited for between two slices, by default a sixtieth
+  /// of a second, such as until nothing on the screen moves.
+  ///
   /// Lit materials draw with a lean shader while the scene uses none of the
   /// features it leaves out (ambient occlusion, rect area lights, the
   /// irradiance field, environment cross-fades, parallax reflection boxes, and
@@ -2900,6 +2903,7 @@ base class Scene implements SceneGraph {
     Duration? sliceBudget,
     bool allShadingTiers = false,
     List<Node> extraNodes = const [],
+    Future<void> Function()? betweenSlices,
     void Function(WarmUpProgress progress)? onProgress,
   }) async {
     _checkNotDisposed('warmUp');
@@ -3022,7 +3026,8 @@ base class Scene implements SceneGraph {
         if (_pacedFrameCount == paced && deferredPipelineBuilds == 0) return;
         report(compiling: held.length, waiting: deferredPipelineCount);
         if (held.isNotEmpty) await awaitPipelinesReady(held);
-        await Future<void>.delayed(const Duration(milliseconds: 16));
+        await (betweenSlices?.call() ??
+            Future<void>.delayed(const Duration(milliseconds: 16)));
       }
     } finally {
       report(done: true);

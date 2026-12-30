@@ -34,7 +34,7 @@ Shape _cable(_Device device, Spot unit, double curl) {
       (device.x * .97 + outX * .03, _row - 150, low(device.x)),
       (halfway, outY * .45 + (_row - 150) * .55, low(halfway)),
       (outX, outY, max(low(outX), outZ * .8)),
-      unit.carry(x, 122, 46),
+      unit.carry(x, 106, 46),
     ],
     radius: _wire,
     depth: unit.depth,
@@ -55,14 +55,27 @@ double _lift(double x, double curl) {
 final _names = [
   for (final device in _devices)
     _name(device.name, Offset(device.x - 960, _row + 150 - 540)),
-  _name("Switch", const Offset(230, -350)),
 ];
 
-final _portsName = _name("Eight ports", const Offset(-215, 235), on: _unit);
+final _switchName = _name("Switch", const Offset(230, -350));
 
-BoxActor _name(String text, Offset at, {Solid? on}) => BoxActor(
+/// It stands beside the front of the switch, clear of the cables.
+final _portsName = BoxActor(
+  "name of the ports",
+  _unit.point(
+    -280,
+    120,
+    46,
+    pivot: Alignment.centerRight,
+    gap: const Offset(-36, 20),
+  ),
+  (context) => const _Name("Eight ports"),
+  order: 1,
+);
+
+BoxActor _name(String text, Offset at) => BoxActor(
   "name $text",
-  (on ?? _sheet).point(at.dx, at.dy, 0),
+  _sheet.point(at.dx, at.dy, 0),
   (context) => _Name(text),
   order: 1,
 );

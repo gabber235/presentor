@@ -24,7 +24,7 @@ class PagePicture {
   TextureSource? _source;
 
   /// Whether what is on the surface is what the page shows now.
-  bool get isFresh => !_stale && !_busy && _raw == null && _source != null;
+  bool get isFresh => !_stale && !_busy && _source != null;
 
   PageLayer? _layer;
   Size _size = Size.zero;
@@ -77,7 +77,7 @@ class PagePicture {
           : null;
       if (raw != null) {
         image.dispose();
-        _raw = raw;
+        _take(raw);
       } else {
         final live = _live ??= LiveTexture(
           sampling: const TextureSampling(
@@ -90,35 +90,49 @@ class PagePicture {
       }
     } finally {
       _busy = false;
-      if (!_disposed) changed();
+      if (_disposed) {
+        dispose();
+      } else {
+        changed();
+      }
     }
+  }
+
+  /// Makes room on the surface for [raw], which goes there before the solids
+  /// are drawn the next time.
+  void _take(gpu.Texture raw) {
+    _raw = raw;
+    final kept = _kept;
+    if (kept?.width == raw.width && kept?.height == raw.height) return;
+    if (kept != null) gpu.gpuHost.releaseTexture(kept);
+    final next = _kept = gpu.gpuContext.createTexture(
+      gpu.StorageMode.devicePrivate,
+      raw.width,
+      raw.height,
+      mipLevelCount: gpu.Texture.fullMipCount(raw.width, raw.height),
+    );
+    _source = GpuTextureSource(next);
   }
 
   /// Copies a new picture to the surface with smaller copies of itself, so
   /// that it stays calm where it is seen small or from aside.
   void _keep(RenderPassContext context, gpu.ShaderLibrary shaders) {
     final raw = _raw;
-    if (raw == null) return;
+    final kept = _kept;
+    if (raw == null || kept == null) return;
     _raw = null;
-    var kept = _kept;
-    if (kept?.width != raw.width || kept?.height != raw.height) {
-      kept = _kept = gpu.gpuContext.createTexture(
-        gpu.StorageMode.devicePrivate,
-        raw.width,
-        raw.height,
-        mipLevelCount: gpu.Texture.fullMipCount(raw.width, raw.height),
-      );
-      _source = GpuTextureSource(kept);
-    }
     context
       ..applyShader(shaders["Page"]!, target: kept, textures: {"page": raw})
-      ..generateMipmaps(kept!);
+      ..generateMipmaps(kept);
   }
 
   /// Lets go of the pictures.
   void dispose() {
     _disposed = true;
     _live?.dispose();
+    for (final texture in [?_raw, ?_kept]) {
+      gpu.gpuHost.releaseTexture(texture);
+    }
     _source = null;
     _raw = null;
     _kept = null;
