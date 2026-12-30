@@ -27,6 +27,7 @@ The settings of `LightTuning` start at the values of the original, except where 
 
 - `Scene.filmStrength` (`scene.dart`, `resolve_pass.dart`, `resolve_info.dart`, `flutter_scene_resolve.frag`, `tone_mapping.glsl`): fades to a tone curve that exposes the picture as film does, for scenes with little light.
 - `point_shadow.dart`: eight point lights may throw shadows, where the original stops at four.
+- `material_shadow_sampling.glsl`: a surface steps further out of the shadow of a point light the further it is from it and the more it slants. The original steps by one fixed length, which leaves stripes on far walls.
 - `fragment_light.dart`, `flutter_scene_light_trace.frag`, `gi_scene.dart`: the traced rays know sixteen lamps, and rectangles that give light besides points, spots and suns.
 
 ## Faults of the original

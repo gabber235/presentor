@@ -852,8 +852,20 @@ float SamplePointShadow(int light_row, highp vec3 world_pos, vec3 normal) {
   float visibility = 1.0;
   highp vec4 p4 = FetchPunctualTexel(light_row, 4);
   highp vec4 p5 = FetchPunctualTexel(light_row, 5);
-  highp vec3 v = world_pos + normal * p4.z - FetchPunctualTexel(light_row, 0).xyz;
+  highp vec3 v = world_pos - FetchPunctualTexel(light_row, 0).xyz;
   highp vec3 a = abs(v);
+  // Penumbra radius in face-UV (resolution-independent). softness 0 = hard.
+  highp float radius = abs(p4.w) * 0.004;
+  // A tap lands up to the radius and half a texel's diagonal beside this
+  // point, which is further in the world the further it is from the light. The
+  // offset grows with that and with how much the surface leans away from the
+  // face, or a slanted wall shadows itself in stripes.
+  highp float face_depth = max(a.x, max(a.y, a.z));
+  float facing = a.x >= face_depth ? normal.x
+                                   : (a.y >= face_depth ? normal.y : normal.z);
+  highp float beside = 2.0 * face_depth * (radius + 0.7072 * p5.y);
+  v += normal * (p4.z + beside * sqrt(max(0.0, 1.0 - facing * facing)));
+  a = abs(v);
   // Faces 0..5 = +X, -X, +Y, -Y, +Z, -Z. local.xy is the face plane
   // (right/up), local.z the face depth.
   float face;
@@ -881,8 +893,6 @@ float SamplePointShadow(int light_row, highp vec3 world_pos, vec3 normal) {
       highp float qx = mod(q, 2.0);
       highp float qy = floor(q * 0.5);
       highp float half_texel = p5.y * 0.5;
-      // Penumbra radius in face-UV (resolution-independent). softness 0 = hard.
-      highp float radius = abs(p4.w) * 0.004;
 
       float lit =
           PointShadowTap(uv, origin, extent, qx, qy, half_texel, receiver);

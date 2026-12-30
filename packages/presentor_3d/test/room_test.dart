@@ -13,7 +13,7 @@ List<Actor> _room(String name, Light light, {List<Shape> things = const []}) {
     name,
     light: light,
     camera: Shot.from(const (320, 700, 100), to: const (320, 180, 90)),
-    within: const ((120, 60, 0), (520, 340, 220)),
+    within: const ((120, 40, 0), (520, 340, 200)),
   );
   return [
     space,
@@ -35,6 +35,16 @@ List<Actor> _room(String name, Light light, {List<Shape> things = const []}) {
 double _light(Color color) => color.computeLuminance();
 
 void main() {
+  testWidgets("a roof is seen from below", (tester) async {
+    final stage = Stage(tester, _room("roof", const Light(sun: 0)));
+    await stage.show();
+    expect(
+      _light(stage.at(320, 25)),
+      lessThan(.9),
+      reason: "The underside of the roof should hide the white slide",
+    );
+  });
+
   testWidgets("the light of the sky stays out of a room", (tester) async {
     const sky = Light(sun: 0);
     final shut = Stage(tester, _room("room", sky));
@@ -75,6 +85,13 @@ void main() {
       greaterThan(_light(dark.at(320, 180)) * 3),
       reason: "The lamp should light the back wall",
     );
+    for (var x = 140.0; x < 500; x++) {
+      expect(
+        (lit.at(x, 150).g - lit.at(x + 1, 150).g).abs(),
+        lessThan(4 / 255),
+        reason: "The wall should not throw a shadow on itself, at $x",
+      );
+    }
   });
 
   testWidgets("what is behind the solids waits for what it loads", (
