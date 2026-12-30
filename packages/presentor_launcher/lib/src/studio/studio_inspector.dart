@@ -71,6 +71,7 @@ class _Inspector extends StatelessWidget {
     }
 
     return [
+      if (studio.hasControls) _Settings(studio: studio),
       if (studio.range case final r?) ...[
         _Heading("Selection", studioTime(r.end - r.start)),
         Row(

@@ -1,6 +1,7 @@
 import "dart:async";
 import "dart:math";
 
+import "package:collection/collection.dart";
 import "package:desktop_drop/desktop_drop.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
@@ -37,7 +38,7 @@ part "studio_clip_fields.dart";
 part "studio_inspector.dart";
 part "studio_key_hints.dart";
 part "studio_note_panel.dart";
-part "studio_parameters.dart";
+part "studio_settings.dart";
 part "studio_sound_fields.dart";
 part "studio_text_fields.dart";
 part "studio_top_bar.dart";
@@ -110,9 +111,12 @@ class _StudioScreenState extends State<StudioScreen>
 
   StudioController get _studio => widget.controller;
 
+  late final VoidCallback _unguard;
+
   @override
   void initState() {
     super.initState();
+    _unguard = ControlGuard.install();
     _studio.addListener(_changed);
     _studio.takes?.addListener(_showUnsettled);
     if (widget.showTakes) unawaited(_studio.takes?.refresh());
@@ -159,6 +163,7 @@ class _StudioScreenState extends State<StudioScreen>
     _studio
       ..removeListener(_changed)
       ..takes?.removeListener(_showUnsettled);
+    _unguard();
     _ticker.dispose();
     _focus.dispose();
     _clockFocus.dispose();
@@ -173,6 +178,16 @@ class _StudioScreenState extends State<StudioScreen>
     }
     if (!ticking && _ticker.isActive) _ticker.stop();
     setState(_showNote);
+  }
+
+  /// Shows what the talk lets the presenter change, in the inspector.
+  void _openSettings() {
+    _studio.select(null);
+    _focus.requestFocus();
+    setState(() {
+      _showInspector = true;
+      if (MediaQuery.sizeOf(context).width < 900) _browser = false;
+    });
   }
 
   StudioItem? _lastSelected;
@@ -458,6 +473,7 @@ class _StudioScreenState extends State<StudioScreen>
                   builder: () => _TopBar(
                     studio: _studio,
                     onClose: () => unawaited(_leave(widget.onClose)),
+                    onSettings: _studio.hasControls ? _openSettings : null,
                     onTakes: _studio.takes == null ? null : _toggleTakes,
                     inTakes: _inTakes,
                     panels: Row(
@@ -568,7 +584,7 @@ class _StudioScreenState extends State<StudioScreen>
               ],
               Expanded(
                 child: StudioWatch(
-                  shows: (_studio, _studio.play, _SlideView.moment(_studio)),
+                  shows: (_studio, _studio.picture, _SlideView.moment(_studio)),
                   builder: () => _SlideView(studio: _studio),
                 ),
               ),
@@ -810,8 +826,13 @@ class _SlideView extends StatelessWidget {
                   position.slide,
                   stage: position.stage,
                   time: time,
-                  playthrough: studio.play,
-                  slice: StudioController.pictureSlice,
+                  playthrough: studio.picture,
+                  slice: studio.picture == studio.play
+                      ? StudioController.pictureSlice
+                      : StudioController.slice,
+                  overlay: studio.hasControls
+                      ? _SlideHandles(studio: studio)
+                      : null,
                 ),
               ),
             ),

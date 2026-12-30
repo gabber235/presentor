@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:collection";
 import "dart:math";
 
+import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
@@ -21,6 +22,7 @@ import "package:presentor_launcher/src/studio/talk_code.dart";
 
 part "studio_clip_edits.dart";
 part "studio_editing.dart";
+part "studio_knobs.dart";
 part "studio_notes.dart";
 part "studio_playing.dart";
 part "studio_timing_edits.dart";
@@ -196,6 +198,27 @@ class StudioController extends ChangeNotifier {
   ({Duration start, Duration end})? _range;
   bool _looping = false;
   StudioChange? _preview;
+
+  /// The controls as the talk lists them, read once: a panel is the same one
+  /// for as long as the studio is open.
+  late final List<StudioControl> _talkControls = deck.controls;
+  late final List<List<StudioControl>> _slideControls = [
+    for (final slide in deck.slides) slide.controls,
+  ];
+  late final _knobs = {
+    for (final control in [..._talkControls, ..._slideControls.flattened])
+      ...control.knobs,
+  };
+
+  /// What the talk plays with as it is changed now.
+  late Overrides _overrides;
+  StudioControl? _activeControl;
+  bool _takesControl = false;
+  bool _showsHandles = true;
+
+  /// Whether a change of a knob was given up on and still goes on.
+  bool _ignoresKnobs = false;
+  ({Playthrough of, int slide, Playthrough play})? _trial;
 
   final _mutedLanes = <StudioAudioLane>{};
   StudioAudioLane? _soloLane;
@@ -522,12 +545,12 @@ class StudioController extends ChangeNotifier {
   /// they are expected to come out ([Playthrough.expectedSteps]), while the
   /// talk is played again in slices of the frames that follow.
   void _build() {
-    final overrides = deck.withStudio(_layer).playedOverrides;
+    final overrides = _overrides = deck.withStudio(_layer).playedOverrides;
     if ((_ahead ?? _play).overrides != overrides) {
       final dragged = _preview != null;
       _cancelAhead();
       final next = _play.withOverrides(overrides);
-      if (!dragged && _playSlice(next)) {
+      if ((!dragged || next.isPlayed) && _playSlice(next)) {
         _play = next;
       } else {
         _ahead = next;
@@ -571,6 +594,7 @@ class StudioController extends ChangeNotifier {
     }
     _aheadFrame = null;
     _ahead = null;
+    _trial = null;
   }
 
   /// Shows the play that has been played to its end.

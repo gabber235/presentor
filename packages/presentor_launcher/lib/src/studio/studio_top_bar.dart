@@ -5,11 +5,16 @@ class _TopBar extends StatelessWidget {
     required this.studio,
     required this.onClose,
     required this.panels,
+    required this.onSettings,
     required this.onTakes,
     required this.inTakes,
   });
 
   final Widget panels;
+
+  /// Shows what the talk lets the presenter change, or null for a talk
+  /// without that.
+  final VoidCallback? onSettings;
 
   /// Shows the takes or the talk, or null where no takes are kept.
   final VoidCallback? onTakes;
@@ -30,8 +35,7 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (studio.deck.presenter.parameters.isEmpty ||
-              MediaQuery.sizeOf(context).width >= 1040)
+          if (onSettings == null || MediaQuery.sizeOf(context).width >= 1040)
             ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: MediaQuery.sizeOf(context).width * .22,
@@ -108,23 +112,12 @@ class _TopBar extends StatelessWidget {
               child: VerticalDivider(width: 20, color: ChromeColors.line),
             ),
           ],
-          if (!inTakes && studio.deck.presenter.parameters.isNotEmpty) ...[
+          if (!inTakes && onSettings != null) ...[
             _ChromeButton(
-              key: const ValueKey("studio_behavior"),
-              label: "Behavior",
+              key: const ValueKey("studio_settings_button"),
+              label: "Settings",
               icon: Icons.tune_rounded,
-              onPressed: studio.recording || studio.importing
-                  ? null
-                  : () {
-                      if (studio.playing) studio.togglePlay();
-                      studio.stopPreview();
-                      unawaited(
-                        showDialog<void>(
-                          context: context,
-                          builder: (_) => _BehaviorDialog(studio: studio),
-                        ),
-                      );
-                    },
+              onPressed: onSettings,
             ),
             const SizedBox(width: 10),
           ],

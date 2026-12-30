@@ -153,7 +153,8 @@ class _TakeInspector extends StatelessWidget {
     final outcome = takes.opened!.take.outcomes[resolved.id]!;
     final output = resolved.output;
     final current = resolved.record;
-    final fields = current.fields(takes.deck);
+    final controls = current.controls(takes.deck);
+    final knobs = {for (final control in controls) ...control.knobs};
     return [
       _TakeHeading(current.label(takes.deck)),
       Text(
@@ -162,14 +163,14 @@ class _TakeInspector extends StatelessWidget {
         style: 13.0.chrome(color: ChromeColors.muted),
       ),
       const SizedBox(height: 12),
-      for (final field in fields)
+      for (final knob in knobs)
         _Compared(
-          label: field.label,
-          before: _display(field, outcome.result[field.name]),
-          after: _display(field, current.result[field.name]),
+          label: knob.label,
+          before: knob.describe(outcome.result[knob.name]),
+          after: knob.describe(current.result[knob.name]),
         ),
       for (final MapEntry(:key, :value) in current.result.entries)
-        if (!fields.any((p) => p.name == key))
+        if (!knobs.any((knob) => knob.name == key))
           Text(
             "$key: $value",
             style: 13.0.chrome(),
@@ -184,7 +185,7 @@ class _TakeInspector extends StatelessWidget {
       ),
       const SizedBox(height: 12),
       _TakeButtons([
-        if (fields.isNotEmpty && output != null)
+        if (controls.isNotEmpty && output != null)
           _ChromeButton(
             key: const ValueKey("take_edit_outcome"),
             label: "Edit outcome",
@@ -199,7 +200,7 @@ class _TakeInspector extends StatelessWidget {
                   builder: (_) => _OutcomeDialog(
                     takes: takes,
                     outcome: resolved,
-                    fields: fields,
+                    controls: controls,
                   ),
                 ),
               );

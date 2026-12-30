@@ -364,11 +364,16 @@ void main() {
     final [award, correction] = takes.resolved.outcomes;
     await tester.tapOn("take_outcome:${award.id}");
     await tester.tapOn("take_edit_outcome");
-    final amount = find.byKey(const ValueKey("parameter:points"));
+    final amount = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) => widget is KnobLine && widget.edit.label == "Points",
+      ),
+      matching: find.byType(TextField),
+    );
     await tester.enterText(amount, "0");
     await tester.pump();
     expect(
-      find.text("Enter a whole number of at least 1."),
+      find.text("Write a whole number of at least 1"),
       findsOneWidget,
       reason: "a score needs a positive number",
     );
@@ -387,7 +392,6 @@ void main() {
     await tester.tapOn("outcome_cancel");
     expect(store.edits, isEmpty, reason: "a draft should leave no history");
     await tester.tapOn("take_edit_outcome");
-    await tester.tapOn("parameter:player");
     await tester.tap(find.text("Morgan").last);
     await tester.pumpAndSettle();
     await tester.enterText(amount, "7");
@@ -480,7 +484,6 @@ void main() {
     final takes = tester.takes;
     await tester.tapOn("take_outcome:${takes.resolved.outcomes.first.id}");
     await tester.tapOn("take_edit_outcome");
-    await tester.tapOn("parameter:player");
     await tester.tap(find.text("Morgan").last);
     await tester.pumpAndSettle();
     expect(
@@ -496,28 +499,28 @@ void main() {
     );
   });
 
-  testWidgets("a custom operation exposes only declared fields", (
+  testWidgets("a custom operation offers its fields and a panel of the talk", (
     tester,
   ) async {
     final store = _Store();
+    final owner = Knob.choice("owner", "a", {"a": "Alpha", "b": "Beta"});
+    final count = Knob.integer("count", 2, min: 1, max: 5);
     final deck = Deck(
       title: "Workshop",
       slides: _deck.slides,
       presenter: PresenterInterface(
         outcomeFields: {
           "give@1": [
-            StudioParameter.choice(
-              "owner",
-              "Owner",
-              fallback: "a",
-              choices: {"a": "Alpha", "b": "Beta"},
-            ),
-            StudioParameter.integer(
-              "count",
-              "Amount",
-              fallback: 2,
-              min: 1,
-              max: 5,
+            owner,
+            StudioPanel(
+              title: "Amount",
+              knobs: [count],
+              builder: (context, edit) => KnobButton(
+                "Double",
+                onPressed: () => edit.set(
+                  edit.value.having(count, edit.of(count).value * 2),
+                ),
+              ),
             ),
           ],
         },
@@ -539,10 +542,9 @@ void main() {
     await tester.pump(100.ms);
     await tester.tapOn("take_outcome:$id");
     await tester.tapOn("take_edit_outcome");
-    await tester.tapOn("parameter:owner");
     await tester.tap(find.text("Beta").last);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const ValueKey("parameter:count")), "4");
+    await tester.tap(find.text("Double"));
     await tester.pump();
     await tester.tapOn("outcome_apply");
     expect(tester.takes.resolved.outcomes.single.record.result, {

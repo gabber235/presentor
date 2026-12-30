@@ -9,15 +9,21 @@ extension TakeOutcomeFields on TakeOutcome {
       .where((editor) => editor.describeOutcome(this) != null)
       .firstOrNull;
 
-  /// The fields of the result an editor may change.
-  List<StudioParameter<Object>> fields(Deck deck) {
+  /// What an editor may change of the result: the controls whose knobs are
+  /// all in it, by the name of a field. None when two knobs have one name.
+  List<StudioControl> controls(Deck deck) {
     final declared =
         editor(deck)?.outcomeFields(this) ??
         deck.presenter.outcomeFields[operation] ??
         const [];
-    if (declared.map((p) => p.name).toSet().length != declared.length) {
+    final knobs = {for (final control in declared) ...control.knobs};
+    if (knobs.map((knob) => knob.name).toSet().length != knobs.length) {
       return const [];
     }
-    return declared.where((p) => result.containsKey(p.name)).toList();
+    return [
+      for (final control in declared)
+        if (control.knobs.every((knob) => result.containsKey(knob.name)))
+          control,
+    ];
   }
 }

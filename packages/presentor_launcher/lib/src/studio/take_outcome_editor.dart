@@ -12,10 +12,8 @@ extension _OutcomeEditor on TakeOutcome {
     if (operation == "state.sample@1") return "Interaction";
     return [
       operation,
-      for (final field
-          in deck.presenter.outcomeFields[operation] ??
-              const <StudioParameter<Object>>[])
-        if (result.containsKey(field.name)) _display(field, result[field.name]),
+      for (final control in controls(deck))
+        for (final knob in control.knobs) knob.describe(result[knob.name]),
     ].join(" · ");
   }
 }
@@ -24,12 +22,12 @@ class _OutcomeDialog extends StatefulWidget {
   const _OutcomeDialog({
     required this.takes,
     required this.outcome,
-    required this.fields,
+    required this.controls,
   });
 
   final StudioTakes takes;
   final ResolvedOutcome outcome;
-  final List<StudioParameter<Object>> fields;
+  final List<StudioControl> controls;
 
   @override
   State<_OutcomeDialog> createState() => _OutcomeDialogState();
@@ -41,6 +39,31 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
   late final _original = widget.takes.opened!.take.outcomes[_record.id]!.result;
   late final _result = {..._record.result};
 
+  /// The result before the change that goes on, or null between changes.
+  Map<String, Object?>? _before;
+
+  late final _knobs = {for (final control in widget.controls) ...control.knobs};
+
+  KnobEdit<KnobValues> _editOf(StudioControl control) => KnobEdit(
+    label: control.label,
+    back: "Back to the recording",
+    value: () => KnobValues.saved(control.knobs, (knob) => _result[knob.name]),
+    original: () =>
+        KnobValues.saved(control.knobs, (knob) => _original[knob.name]),
+    onChange: (values) => setState(() {
+      _before ??= {..._result};
+      for (final knob in control.knobs) {
+        if (values.problemOf(knob) != null) continue;
+        _result[knob.name] = knob.kind.save(values.read(knob));
+      }
+    }),
+    onDone: () => _before = null,
+    onCancel: () => setState(() {
+      _result.addAll(_before ?? const {});
+      _before = null;
+    }),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -50,11 +73,12 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
   @override
   Widget build(BuildContext context) {
     final takes = widget.takes;
-    final changed = widget.fields.any(
-      (p) => _record.result[p.name] != _result[p.name],
+    final changed = !const DeepCollectionEquality().equals(
+      _record.result,
+      _result,
     );
-    final valid = widget.fields.every(
-      (p) => p.problem(_result[p.name]) == null,
+    final valid = _knobs.every(
+      (knob) => knob.problemOf(_result[knob.name]) == null,
     );
     final edit = ReplaceOutcome(_record.id, Map.unmodifiable(_result));
     final preview = valid && changed
@@ -101,19 +125,13 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final field in widget.fields)
-            _ParameterField(
-              parameter: field,
-              value: _result[field.name],
-              before: _record.result[field.name],
-              onChanged: (value) => setState(() => _result[field.name] = value),
-              onReset: _result[field.name] == _original[field.name]
-                  ? null
-                  : () => setState(
-                      () => _result[field.name] = _original[field.name],
-                    ),
-              resetLabel:
-                  "Restore recording (${_display(field, _original[field.name])})",
+          for (final control in widget.controls)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: ControlGuard(
+                label: control.label,
+                builder: (context) => control.build(context, _editOf(control)),
+              ),
             ),
           if (review?.problem case final problem?)
             Padding(
