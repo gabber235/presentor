@@ -279,6 +279,16 @@ void main() {
     );
     final commands = printed(output, side);
     expect(commands, isNotEmpty, reason: "the merge should print $side");
+    var settled = talk.readStudio((store) => store.rows);
+    for (final conflict in settled.conflicts) {
+      settled = settled
+          .apply(
+            side == "take theirs"
+                ? conflict.taking(conflict.theirs, rows: settled)
+                : conflict.keeping,
+          )
+          .rows;
+    }
     for (final command in commands) {
       expect(
         command,
@@ -295,6 +305,11 @@ void main() {
       reason:
           "running every $side command should resolve every conflict and "
           "leave every row readable",
+    );
+    expect(
+      talk.readStudio((store) => store.rows),
+      settled,
+      reason: "the printed commands should write what Studio writes for $side",
     );
     expect(
       await studio(["check", "intro"]),

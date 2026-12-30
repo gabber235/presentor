@@ -21,8 +21,10 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 /// ([StudioTable.conflicts]), typed ([StudioConflict]): a value by its
 /// table, row key and column, a whole row by its table and row key with the
 /// values of each side by column. `git merge --abort` then removes them
-/// with the merged file, and a write of the value or row resolves one. The
-/// conflicts table itself is merge state, not data, so it is never merged.
+/// with the merged file, and a write that settles one ([RowEdit.settles])
+/// removes it. The conflicts table itself is merge state, not data, so it is
+/// never merged: [ours] keeps those still open, and those of [theirs] stay on
+/// their branch.
 ///
 /// Each side, and the base, is first given the tables and columns it lacks
 /// ([StudioStore.bringUp]), so a file from before a new column merges with
@@ -263,10 +265,6 @@ class _Merge {
     _keepNamed();
     if (inner) return;
     _unreadable();
-    if (conflicts.isEmpty) return;
-    db
-      ..execute("DROP TABLE IF EXISTS main.${StudioTable.conflicts.name}")
-      ..execute(StudioTable.conflicts.schema);
     for (final conflict in conflicts) {
       StudioStore.putConflict(db, conflict);
     }
@@ -526,6 +524,7 @@ int runStudioMerge(
       _talkOf(path),
       path,
       GitMeeting.of(p.dirname(p.absolute(path)), driving: true),
+      rows: StudioStore.read(ours, (store) => store.rows),
     ),
   );
   return 1;

@@ -7,7 +7,9 @@ import "package:presentor_timing/presentor_timing.dart";
 
 /// Writes the change [change] works out of what [store] holds
 /// ([StudioStore.update]), with the audio it copies into [folder], and says
-/// what it wrote, the lines [said] gives of what it did.
+/// what it wrote, the lines [said] gives of what it did, and which conflicts
+/// it settled ([SaySettled]): a command names what it writes, so it settles
+/// the conflicts on it.
 ///
 /// Throws the [FormatException] of a change that cannot be worked out, and
 /// writes nothing. An edit the file skips, such as a patch of a clip another
@@ -19,8 +21,9 @@ void writeStudioChange(
   required Iterable<String> Function(AppliedChange applied) said,
   String? folder,
 }) {
-  final applied = store.update(change, folder: folder);
+  final applied = store.update((held) => change(held).settling, folder: folder);
   said(applied).forEach(stdout.writeln);
+  applied.saySettled();
   final skipped = applied.skipped.edits;
   if (skipped.isEmpty) return;
   stderr.writeln(
@@ -38,6 +41,21 @@ Future<void> refusing(FutureOr<void> Function() change) async {
   } on FormatException catch (error) {
     stderr.writeln("${error.message}\nNothing was written.");
     throw const CommandException.reported(64);
+  }
+}
+
+/// Saying which conflicts of a git merge a change settled, so no version is
+/// lost without a word.
+extension SaySettled on AppliedChange {
+  /// Says every conflict it settled, with the versions there were.
+  void saySettled() {
+    for (final conflict in settled) {
+      stdout.writeln(
+        "Settled the merge conflict on ${conflict.label}: ours was "
+        "${conflict.show(conflict.ours)}, theirs "
+        "${conflict.show(conflict.theirs)}.",
+      );
+    }
   }
 }
 

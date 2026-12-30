@@ -3,7 +3,9 @@ import "dart:typed_data";
 
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
-import "package:presentor_timing/presentor_timing.dart";
+import "package:presentor_timing/src/studio_change.dart";
+import "package:presentor_timing/src/studio_rows.dart";
+import "package:presentor_timing/src/studio_table.dart";
 
 /// What a [StudioConflict] is on.
 enum ConflictShape {
@@ -18,15 +20,14 @@ enum ConflictShape {
 }
 
 /// What a git merge of a studio file could not merge: a value or a row
-/// both sides changed differently. The file holds [ours] until a write
-/// resolves it.
+/// both sides changed differently. The file holds [ours], or what was written
+/// over it since ([StudioConflictSettling.heldIn]), until a write that settles
+/// it ([RowEdit.settles]).
 ///
 /// It names its [table], the primary key of its row ([key]) and its
 /// [column], and holds the values of each side as the file stores them:
-/// a cell's value, or a row's values by column. Each table
-/// that knows its rows resolves its own conflicts, such as the settings
-/// with `presentor studio set`, and says how one reads
-/// ([StudioConflictView]), from its description ([StudioTable]).
+/// a cell's value, or a row's values by column. How one reads comes from the
+/// description of its table ([StudioConflictView]).
 @immutable
 class StudioConflict {
   /// Creates the conflict on [column] of the row [key] of [table], with the
@@ -91,7 +92,7 @@ class StudioConflict {
   /// The value in the merge base, or null without a row.
   final Object? base;
 
-  /// Our value, which the file holds, or null without a row.
+  /// Our value, which the file held after the merge, or null without a row.
   final Object? ours;
 
   /// Their value, or null without a row.
@@ -195,4 +196,80 @@ extension StudioConflictView on StudioConflict {
       _ => "$side",
     };
   }
+}
+
+/// Settling a [StudioConflict]: the one rule of what taking a version of it
+/// writes, for Studio and for `presentor studio`.
+extension StudioConflictSettling on StudioConflict {
+  /// The key of its row in the conflicts table.
+  List<Object?> get _spot => StudioTable.conflicts.keyOf(toRow());
+
+  /// What [rows], those of the file it is in, hold where it is: a value, or a
+  /// row by column, or null without one.
+  Object? heldIn(StudioRows rows) {
+    final table = described;
+    if (table == null) return null;
+    final row = rows.under(table, key).firstOrNull;
+    return column == null ? row : row?[column];
+  }
+
+  /// The change that keeps what the file holds, whatever that is by now.
+  StudioChange get keeping =>
+      StudioChange([RowEdit(StudioTable.conflicts, _spot, null)]);
+
+  /// The change that has the file with [rows] hold [side], one of the values
+  /// of it, and settles it. A clip that goes leaves those that follow it
+  /// where they are ([StudioChange.removeClips]).
+  ///
+  /// Throws a [FormatException] when the file cannot hold [side], such as a
+  /// clip whose sound it no longer has.
+  StudioChange taking(Object? side, {required StudioRows rows}) {
+    final change = StudioChange(_edits(side, rows));
+    final applied = rows.apply(change);
+    if (applied.skipped.isEmpty) return change;
+    throw const FormatException("It does not fit what the file holds");
+  }
+
+  List<RowEdit> _edits(Object? side, StudioRows rows) {
+    final table = described;
+    if (table == null) throw FormatException("There is no table ${this.table}");
+    if (column case final column?) {
+      if (rows.holds(table, key)) {
+        return [
+          RowEdit.patch(table, key, {column: side}).settling,
+        ];
+      }
+      final row = {
+        for (final (index, field) in table.keys.indexed)
+          field.columnName: key[index],
+        column: side,
+      };
+      if (rows.unreadable(table, row) != null) {
+        throw const FormatException("What it belongs to was removed since");
+      }
+      return [RowEdit(table, key, row).settling];
+    }
+    if (side is Map<String, Object?>) {
+      if (rows.unreadable(table, side) case final why?) {
+        throw FormatException(why);
+      }
+      return [RowEdit(table, key, side).settling];
+    }
+    if (table.name != StudioTable.clips.name) {
+      return [RowEdit(table, key, null).settling];
+    }
+    return StudioChange.removeClips(rows.layer.clips, {
+      "${key.first}",
+    }).edits.settlingRemovals;
+  }
+}
+
+/// Settling the conflicts of what is removed.
+extension SettlingRemovals on List<RowEdit> {
+  /// These edits, of which those that remove a row settle the conflicts on
+  /// it, and the others leave theirs open.
+  List<RowEdit> get settlingRemovals => [
+    for (final edit in this)
+      if (edit.row == null) edit.settling else edit,
+  ];
 }

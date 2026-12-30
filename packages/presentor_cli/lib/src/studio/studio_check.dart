@@ -177,6 +177,7 @@ extension StudioCheck on StudioFolder {
           id,
           p.relative(talk.studioFile),
           GitMeeting.of(talk.package.path),
+          rows: talk.readStudio((store) => store.rows),
         ),
       );
     }

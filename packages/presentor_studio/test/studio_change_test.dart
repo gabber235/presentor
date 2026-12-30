@@ -212,7 +212,7 @@ void main() {
     );
   });
 
-  test("a write resolves the conflict on a cell even when it holds that "
+  test("a settling write settles the conflict on a cell that holds that "
       "value", () {
     store.apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]));
     final raw = sqlite3.open(store.path);
@@ -230,7 +230,7 @@ void main() {
     );
     store
       ..refresh()
-      ..apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]));
+      ..apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]).settling);
 
     expect(
       store.conflicts,

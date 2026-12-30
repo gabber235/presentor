@@ -1,17 +1,13 @@
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_conflict.dart";
 import "package:presentor_timing/src/studio_layer.dart";
 import "package:presentor_timing/src/studio_note.dart";
 import "package:presentor_timing/src/studio_rows.dart";
 import "package:presentor_timing/src/studio_setting.dart";
 import "package:presentor_timing/src/studio_sound.dart";
 import "package:presentor_timing/src/studio_table.dart";
-
-/// A conflict a git merge left in a studio file, named by where it is: the
-/// [table], the primary key of its [row], and its [column], or null for a
-/// conflict on the whole row.
-typedef ConflictOn = ({String table, List<Object?> row, String? column});
 
 /// What a [RowEdit] expects the file to hold where it writes: a [row], by
 /// column as the file stores it, or null for no row that reads.
@@ -24,9 +20,11 @@ typedef RowWas = ({Map<String, Object?>? row});
 /// written onto the row the file holds. A [key] shorter than the table's
 /// key removes every row under it, such as every setting of a stage.
 ///
-/// A whole row resolves every conflict a merge left on its row; a patch
-/// resolves those on its columns and on the whole row, and leaves what
-/// another process changed in the other columns as it is.
+/// A patch leaves what another process changed in the other columns as it is.
+///
+/// A conflict a git merge left on what it writes ([StudioConflict]) stays
+/// open, with both versions, unless the edit is there to settle it
+/// ([settles]).
 ///
 /// An edit that expects what the file holds ([were]) is written only where
 /// the file holds that, on a patch's columns, and skipped otherwise: what
@@ -41,7 +39,8 @@ class RowEdit {
     this.row, {
     this.were,
     this.brings = const {},
-  }) : patch = false;
+  }) : patch = false,
+       settles = false;
 
   /// The edit of only the columns of [columns], by column as the file
   /// stores them, of the row of [key] in [table], written onto the row the
@@ -55,7 +54,17 @@ class RowEdit {
     this.were,
     this.brings = const {},
   }) : row = columns,
-       patch = true;
+       patch = true,
+       settles = false;
+
+  RowEdit._settling(RowEdit edit)
+    : table = edit.table,
+      key = edit.key,
+      row = edit.row,
+      patch = edit.patch,
+      were = edit.were,
+      brings = edit.brings,
+      settles = true;
 
   /// The edit of the setting [cell] to [value], or back to its code where
   /// [value] is null. Throws a [FormatException] for a [value] its setting
@@ -196,6 +205,14 @@ class RowEdit {
   /// holds.
   final bool patch;
 
+  /// Whether it settles the conflicts a merge left on what it writes, also
+  /// where the file already holds that: a patch those on its columns and on
+  /// the whole row, any other edit every one on its row.
+  final bool settles;
+
+  /// This edit, which [settles] what it writes.
+  RowEdit get settling => RowEdit._settling(this);
+
   /// What the file must hold for it to be written, or null to write it
   /// whatever the file holds: the whole row, or for a [patch] the values of
   /// the columns it names.
@@ -242,6 +259,7 @@ class RowEdit {
       other is RowEdit &&
       other.table.name == table.name &&
       other.patch == patch &&
+      other.settles == settles &&
       _equality.equals(other.key, key) &&
       _equality.equals(other.row, row) &&
       _equality.equals(other.were?.row, were?.row) &&
@@ -251,6 +269,7 @@ class RowEdit {
   int get hashCode => Object.hash(
     table.name,
     patch,
+    settles,
     _equality.hash(key),
     _equality.hash(row),
     _equality.hash(were?.row),
@@ -264,8 +283,7 @@ class RowEdit {
 
 /// One edit of a talk's studio file, written in one transaction, the only
 /// way anything writes one: [edits], each one row of a table, the columns
-/// of one row, or the rows under a key ([RowEdit]), and the conflicts of
-/// [keptConflicts] resolved by keeping what the file holds. [brings] holds
+/// of one row, or the rows under a key ([RowEdit]). [brings] holds
 /// the sounds the rows it writes play, put where the file has none of that
 /// hash, and [audio] gives, by sound hash, the audio file a new sound is
 /// copied from.
@@ -279,11 +297,10 @@ class RowEdit {
 /// changed since.
 @immutable
 class StudioChange {
-  /// The change of [edits] and [keptConflicts], with the [audio] its new
-  /// sounds need and the sounds of [brings] beside those of its edits.
+  /// The change of [edits], with the [audio] its new sounds need and the
+  /// sounds of [brings] beside those of its edits.
   const StudioChange(
     this.edits, {
-    this.keptConflicts = const [],
     this.audio = const {},
     Map<String, StudioSound> brings = const {},
   }) : _brings = brings;
@@ -330,10 +347,6 @@ class StudioChange {
   /// The rows it writes, in order.
   final List<RowEdit> edits;
 
-  /// The conflicts to resolve by keeping what the file holds, our side; a
-  /// conflict the file does not hold is skipped.
-  final List<ConflictOn> keptConflicts;
-
   /// The audio file of each new sound, by its hash.
   final Map<String, String> audio;
 
@@ -346,7 +359,15 @@ class StudioChange {
   };
 
   /// Whether the change changes nothing.
-  bool get isEmpty => edits.isEmpty && keptConflicts.isEmpty;
+  bool get isEmpty => edits.isEmpty;
+
+  /// This change with every edit settling the conflicts on what it writes
+  /// ([RowEdit.settles]): what someone does who names a value to write it.
+  StudioChange get settling => StudioChange(
+    [for (final edit in edits) edit.settling],
+    audio: audio,
+    brings: _brings,
+  );
 
   /// The rows it puts whole into [table], by column as the file stores
   /// them, such as the sounds the undo of a prune puts back; patches and
@@ -360,20 +381,13 @@ class StudioChange {
   bool operator ==(Object other) =>
       other is StudioChange &&
       const ListEquality<RowEdit>().equals(other.edits, edits) &&
-      const DeepCollectionEquality().equals(
-        other.keptConflicts,
-        keptConflicts,
-      ) &&
       const MapEquality<String, String>().equals(other.audio, audio);
 
   @override
-  int get hashCode => Object.hash(
-    const ListEquality<RowEdit>().hash(edits),
-    const DeepCollectionEquality().hash(keptConflicts),
-  );
+  int get hashCode => const ListEquality<RowEdit>().hash(edits);
 
   @override
-  String toString() => "StudioChange($edits, kept $keptConflicts)";
+  String toString() => "StudioChange($edits)";
 }
 
 /// What writing a [StudioChange] did: the [rows] the file holds after it,
@@ -403,8 +417,14 @@ class AppliedChange {
   /// The parts of the change it did not write.
   final StudioChange skipped;
 
-  /// How many rows of settings, clips and sounds it put or removed.
+  /// How many rows it put or removed, without the conflicts it settled.
   final int count;
+
+  /// The conflicts it settled, which [undo] opens again.
+  List<StudioConflict> get settled => [
+    for (final row in undo.putsInto(StudioTable.conflicts))
+      StudioConflict.ofRow(row),
+  ];
 }
 
 /// The change from one studio layer to another.
@@ -526,29 +546,15 @@ extension StudioLayerPins on StudioLayer {
 
 /// The part of one change another one does not touch.
 extension StudioChangeOutside on StudioChange {
-  /// The edits of this change that [other] does not write, and the
-  /// conflicts it does not keep: what else changed when [other] was
-  /// written.
+  /// The edits of this change that [other] does not write: what else changed
+  /// when [other] was written.
   StudioChange outside(StudioChange other) => StudioChange(
     [
       for (final edit in edits)
         if (!other.edits.any((written) => written.writes(edit.table, edit.key)))
           edit,
     ],
-    keptConflicts: [
-      for (final conflict in keptConflicts)
-        if (!other.keptConflicts.any(conflict.same)) conflict,
-    ],
     audio: audio,
     brings: brings,
   );
-}
-
-/// Whether two conflicts name one spot.
-extension ConflictOnSpot on ConflictOn {
-  /// Whether this names the same conflict as [other].
-  bool same(ConflictOn other) =>
-      table == other.table &&
-      column == other.column &&
-      const ListEquality<Object?>().equals(row, other.row);
 }

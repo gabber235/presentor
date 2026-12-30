@@ -5,6 +5,7 @@ import "package:meta/meta.dart";
 import "package:presentor_timing/src/overrides.dart";
 import "package:presentor_timing/src/studio_change.dart";
 import "package:presentor_timing/src/studio_clip.dart";
+import "package:presentor_timing/src/studio_conflict.dart";
 import "package:presentor_timing/src/studio_layer.dart";
 import "package:presentor_timing/src/studio_note.dart";
 import "package:presentor_timing/src/studio_setting.dart";
@@ -133,14 +134,17 @@ class StudioRows {
       if (table.name == StudioTable.notes.name) {
         return (row: StudioNote.ofRow(row).toRow(), why: null);
       }
+      if (table.name == StudioTable.conflicts.name) {
+        return (row: StudioConflict.ofRow(row).toRow(), why: null);
+      }
       return (row: table.rowOf(table.valuesOf(row)), why: null);
     } on FormatException catch (error) {
       return (row: null, why: error.message);
     }
   }
 
-  /// Every row of the settings, the sounds, the clips and the notes that
-  /// does not read, in that order, with why ([unreadable]).
+  /// Every row of the settings, the sounds, the clips, the notes and the
+  /// conflicts that does not read, in that order, with why ([unreadable]).
   late final List<({StudioTable table, Map<String, Object?> row, String why})>
   unread = [
     for (final table in <StudioTable>[
@@ -148,10 +152,18 @@ class StudioRows {
       StudioTable.sounds,
       StudioTable.clips,
       StudioTable.notes,
+      StudioTable.conflicts,
     ])
       for (final row in rowsOf(table))
         if (unreadable(table, row) case final why?)
           (table: table, row: row, why: why),
+  ];
+
+  /// What a git merge could not merge and nobody settled yet, that reads.
+  late final List<StudioConflict> conflicts = [
+    for (final row in rowsOf(StudioTable.conflicts))
+      if (readable(StudioTable.conflicts, row) case final row?)
+        StudioConflict.ofRow(row),
   ];
 
   /// Every sound that reads, by hash.
@@ -227,6 +239,9 @@ class StudioRows {
   /// removal of a row another row names, such as a sound a clip plays, is
   /// skipped. A row that names a row of another table, such as a clip its
   /// sound, brings that row from [StudioChange.brings] where none is held.
+  /// An edit that settles ([RowEdit.settles]) takes the conflicts on what it
+  /// writes away with it, and not where it is skipped; the undo opens them
+  /// again.
   ///
   /// Throws a [FormatException] for a setting its key cannot hold
   /// ([StudioSetting.check]) or a value it cannot hold, and for a whole row
@@ -242,10 +257,10 @@ class StudioRows {
     final skipped = <RowEdit>[];
     var count = 0;
 
-    void put(StudioTable table, Map<String, Object?> row, Set<String>? only) {
+    void put(StudioTable table, Map<String, Object?> row) {
       (rows._tables[table.name] ??= _byKey(table, const []))[table.keyOf(row)] =
           row;
-      writes.add(RowPut(table, row, columns: only));
+      writes.add(RowPut(table, row));
     }
 
     int remove(StudioTable table, List<Object?> key) {
@@ -257,6 +272,23 @@ class StudioRows {
       return under.length;
     }
 
+    void settle(RowEdit edit, {Set<String>? columns}) {
+      if (!edit.settles) return;
+      for (final row in rows.rowsOf(StudioTable.conflicts)) {
+        final key = StudioTable.conflicts.keyOf(row);
+        if (rows.held(StudioTable.conflicts, key) == null) continue;
+        final conflict = StudioConflict.ofRow(row);
+        final on = conflict.described;
+        if (on == null || !edit.writes(on, conflict.key)) continue;
+        final column = conflict.column;
+        if (columns != null && column != null && !columns.contains(column)) {
+          continue;
+        }
+        remove(StudioTable.conflicts, key);
+        touched.add(StudioTable.conflicts, key);
+      }
+    }
+
     final brings = change.brings;
     for (final edit in change.edits) {
       final table = edit.table;
@@ -265,6 +297,7 @@ class StudioRows {
           touched.add(table, table.keyOf(held));
         }
         count += remove(table, edit.key);
+        settle(edit);
         continue;
       }
       final held = rows.held(table, edit.key);
@@ -298,7 +331,7 @@ class StudioRows {
       }
       final columns = edit.patch ? edit.row!.keys.toSet() : null;
       if (next != null && RowEdit.same(next, held)) {
-        writes.add(RowResolve(table, edit.key, columns: columns));
+        settle(edit, columns: columns);
         continue;
       }
       if (next == null) {
@@ -309,12 +342,13 @@ class StudioRows {
         count += remove(table, edit.key);
       } else {
         for (final sound in rows._brought(table, next, brings)) {
-          put(StudioTable.sounds, sound.toRow(), null);
+          put(StudioTable.sounds, sound.toRow());
         }
-        put(table, next, columns);
+        put(table, next);
         count++;
       }
       touched.add(table, edit.key, columns: columns);
+      settle(edit, columns: columns);
     }
     return (
       rows: rows,
@@ -493,40 +527,20 @@ sealed class RowWrite {
   final StudioTable table;
 }
 
-/// Puts [row] whole in place of the row of its key, and resolves the
-/// conflicts a merge left on it: on the whole row, and on [columns], or on
-/// any column without them.
+/// Puts [row] whole in place of the row of its key.
 final class RowPut extends RowWrite {
   /// Puts [row] into [table].
-  const RowPut(super.table, this.row, {this.columns});
+  const RowPut(super.table, this.row);
 
   /// The row, by column as the file stores it.
   final Map<String, Object?> row;
-
-  /// The columns whose conflicts it resolves, or null for every one.
-  final Set<String>? columns;
 }
 
-/// Removes every row whose key starts with [key], and every conflict on
-/// them.
+/// Removes every row whose key starts with [key].
 final class RowRemoval extends RowWrite {
   /// Removes the rows under [key] from [table].
   const RowRemoval(super.table, this.key);
 
   /// The key, or the start of the keys, of the rows it removes.
   final List<Object?> key;
-}
-
-/// Changes no row, and resolves the conflicts a merge left on the row of
-/// [key]: on the whole row, and on [columns], or on any column without
-/// them. What an edit of the value the file already holds does.
-final class RowResolve extends RowWrite {
-  /// Resolves the conflicts on the row of [key] in [table].
-  const RowResolve(super.table, this.key, {this.columns});
-
-  /// The row's key.
-  final List<Object?> key;
-
-  /// The columns whose conflicts it resolves, or null for every one.
-  final Set<String>? columns;
 }

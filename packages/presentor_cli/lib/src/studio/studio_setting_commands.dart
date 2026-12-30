@@ -13,6 +13,7 @@ extension StudioSettingCommands on StudioFolder {
   Future<void> show(List<String> arguments) async {
     final talk = this.talk(arguments.first);
     final conflicts = this.conflicts(talk);
+    final rows = talk.readStudio((store) => store.rows);
     final out = await timeline(arguments);
     if (arguments.contains("--json")) {
       stdout.writeln(
@@ -20,7 +21,7 @@ extension StudioSettingCommands on StudioFolder {
           ...out.json,
           "conflicts": [
             for (final (conflict, commands) in conflicts)
-              conflict.toJsonWith(commands),
+              conflict.toJsonWith(commands, rows),
           ],
         }),
       );
@@ -29,7 +30,7 @@ extension StudioSettingCommands on StudioFolder {
     stdout.write(out.text);
     if (conflicts.isEmpty) return;
     stdout.write(
-      "\n${[for (final (conflict, _) in conflicts) conflict].reportIn(talk.id, p.relative(talk.studioFile), GitMeeting.of(talk.package.path))}",
+      "\n${[for (final (conflict, _) in conflicts) conflict].reportIn(talk.id, p.relative(talk.studioFile), GitMeeting.of(talk.package.path), rows: rows)}",
     );
   }
 

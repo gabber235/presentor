@@ -547,12 +547,67 @@ void main() {
         reason: "git diff should show the conflicts and the settings",
       );
 
-      store.apply(StudioChange([RowEdit.cell(hold("S/1"), 1200.ms)]));
+      store.apply(StudioChange([RowEdit.cell(hold("S/1"), 1200.ms)]).settling);
       expect(store.conflicts.map((conflict) => conflict.key.first), [
         "S/2",
       ], reason: "setting a cell should resolve its conflict");
-      store.apply(StudioChange([RowEdit.unset("S/2")]));
+      store.apply(StudioChange([RowEdit.unset("S/2")]).settling);
       expect(store.conflicts, isEmpty, reason: "unset should resolve it too");
+    });
+
+    test("the report shows what was written over ours since", () {
+      studioSides({hold("S/1"): 1000.ms}, {hold("S/1"): 1100.ms}, {
+        hold("S/1"): 1200.ms,
+      });
+      final conflicts = mergeStudio(
+        base: at("base.db"),
+        ours: at("ours.db"),
+        theirs: at("theirs.db"),
+      );
+      final store = StudioStore.open(at("ours.db"));
+      addTearDown(store.close);
+      store.apply(StudioChange([RowEdit.cell(hold("S/1"), 1500.ms)]));
+
+      expect(
+        conflicts.reportIn("intro", db, GitMeeting.merge, rows: store.rows),
+        allOf(
+          contains("ours   1100ms\n"),
+          contains("now    1500ms   (changed since the merge)"),
+          contains(
+            "keep now:    presentor studio resolve intro settings "
+            "'[\"S/1\",\"hold\"]' value",
+          ),
+        ),
+        reason: "an edit with the conflict open should not read as ours",
+      );
+    });
+
+    test("a later merge keeps the conflicts still open", () {
+      studioSides(
+        {hold("S/1"): 1000.ms, hold("S/2"): 2000.ms},
+        {hold("S/1"): 1100.ms, hold("S/2"): 2100.ms},
+        {hold("S/1"): 1200.ms},
+      );
+      final first = mergeStudio(
+        base: at("base.db"),
+        ours: at("ours.db"),
+        theirs: at("theirs.db"),
+      );
+      File(at("base.db")).copySync(at("later.db"));
+      StudioStore.open(at("later.db"))
+        ..apply(StudioChange([RowEdit.cell(hold("S/2"), 2200.ms)]))
+        ..close();
+
+      final second = mergeStudio(
+        base: at("base.db"),
+        ours: at("ours.db"),
+        theirs: at("later.db"),
+      );
+
+      expect(StudioStore.read(at("ours.db"), (store) => store.conflicts), [
+        ...first,
+        ...second,
+      ], reason: "a version nobody chose from yet should not go with a merge");
     });
 
     test("a clean merge stores no conflicts", () {
@@ -754,7 +809,12 @@ void main() {
         reason: "nothing from the other branch may run as shell",
       );
       expect(
-        conflicts.values.toList().reportIn("intro", db, GitMeeting.merge),
+        conflicts.values.toList().reportIn(
+          "intro",
+          db,
+          GitMeeting.merge,
+          rows: StudioStore.read(db, (store) => store.rows),
+        ),
         contains("\$(touch $pwned)"),
         reason: "the report should still show the value as written",
       );

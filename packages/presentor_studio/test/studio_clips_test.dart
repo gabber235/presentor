@@ -346,7 +346,7 @@ void main() {
     );
   });
 
-  test("writing a clip resolves the conflicts of the cells it names", () {
+  test("a settling write settles the conflicts of the cells it names", () {
     final store = filled();
     final raw = sqlite3.open(path);
     addTearDown(raw.close);
@@ -371,7 +371,7 @@ void main() {
       ..apply(
         StudioChange([
           RowEdit.clipFields(_tick.copyWith(gain: -6), {ClipField.gain}),
-        ]),
+        ]).settling,
       );
 
     expect(
@@ -379,7 +379,7 @@ void main() {
       [ClipField.offset.columnName],
       reason: "only the conflict on the gain written should be resolved",
     );
-    store.apply(StudioChange([RowEdit.clip("tick", null)]));
+    store.apply(StudioChange([RowEdit.clip("tick", null)]).settling);
     expect(
       store.conflicts,
       isEmpty,
@@ -411,24 +411,8 @@ void main() {
     expect(store.conflicts, [
       conflict,
     ], reason: "a whole row conflict should read back with its rows");
-    expect(
-      store
-          .apply(
-            StudioChange(
-              [],
-              keptConflicts: [
-                (
-                  table: conflict.table,
-                  row: conflict.key,
-                  column: conflict.column,
-                ),
-              ],
-            ),
-          )
-          .skipped
-          .isEmpty,
-      isTrue,
-      reason: "resolving a conflict keeps ours and clears it",
-    );
+    expect(store.apply(conflict.keeping).settled, [
+      conflict,
+    ], reason: "keeping what the file holds should settle the conflict");
   });
 }

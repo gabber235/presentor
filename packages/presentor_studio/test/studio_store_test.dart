@@ -324,7 +324,8 @@ void main() {
     );
   });
 
-  test("conflicts are read from the file and resolved by a write", () {
+  test("conflicts are read from the file and stay until a write settles "
+      "them", () {
     final studio = store()
       ..put(StudioSetting.hold, "Intro/title", 3.seconds)
       ..put(StudioSetting.length, "Intro/title/rise", 1.seconds);
@@ -358,11 +359,24 @@ void main() {
       expected,
       reason: "the store should list the conflicts the merge stored",
     );
-    studio.put(StudioSetting.hold, "Intro/title", 4.seconds);
+    studio.put(StudioSetting.hold, "Intro/title", 5.seconds);
+    expect(
+      studio.conflicts,
+      expected,
+      reason: "a plain write should keep the other version within reach",
+    );
+    studio.apply(
+      expected.first.taking(expected.first.theirs, rows: studio.rows),
+    );
+    expect(
+      studio.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      4.seconds,
+      reason: "taking their version should write it over the edit",
+    );
     expect(studio.conflicts.map((conflict) => conflict.key.first), [
       "Intro/title/rise",
-    ], reason: "writing the cell should resolve its conflict");
-    studio.apply(StudioChange([RowEdit.unset("Intro/title/rise")]));
+    ], reason: "taking a version should settle its conflict");
+    studio.apply(StudioChange([RowEdit.unset("Intro/title/rise")]).settling);
     expect(
       studio.conflicts,
       isEmpty,
@@ -399,16 +413,9 @@ void main() {
     );
 
     studio.apply(
-      StudioChange(
-        [],
-        keptConflicts: [
-          (
-            table: StudioTable.conflicts.name,
-            row: ["settings", "oops", "value"],
-            column: null,
-          ),
-        ],
-      ),
+      StudioChange([
+        RowEdit(StudioTable.conflicts, ["settings", "oops", "value"], null),
+      ]),
     );
     opened.refresh();
     expect(

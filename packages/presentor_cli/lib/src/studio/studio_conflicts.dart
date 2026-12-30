@@ -31,13 +31,7 @@ extension StudioConflictCommands on StudioConflict {
   /// whole file with `git checkout --theirs`. Every word is quoted for a
   /// POSIX shell ([shellCommand]).
   ConflictCommands commandsIn(String talk, String path) {
-    final resolve = _presentor([
-      "resolve",
-      talk,
-      this.table,
-      jsonEncode(key),
-      ?column,
-    ]);
+    final resolve = _resolve(talk);
     if (_isPick(path)) {
       if (_pickTheirs(talk) case final takeTheirs?) {
         return (takeTheirs: takeTheirs, keepOurs: resolve);
@@ -60,6 +54,9 @@ extension StudioConflictCommands on StudioConflict {
       keepOurs: resolve,
     );
   }
+
+  String _resolve(String talk) =>
+      _presentor(["resolve", talk, table, jsonEncode(key), ?column]);
 
   /// Whether this conflict is on the sound of a pick row or on a whole
   /// pick row: for a whole row its sides say the track, for a value the
@@ -115,14 +112,16 @@ extension StudioConflictCommands on StudioConflict {
     return "${_presentor(rest)} && ${pin(side[sound.columnName])}";
   }
 
-  /// This conflict and its [commands] as JSON, for `presentor studio show
-  /// --json`.
-  Map<String, Object?> toJsonWith(ConflictCommands commands) => {
-    ...toJson(),
-    "label": label,
-    "takeTheirs": commands.takeTheirs,
-    "keepOurs": commands.keepOurs,
-  };
+  /// This conflict, its [commands] and what the file with [rows] holds there
+  /// now as JSON, for `presentor studio show --json`.
+  Map<String, Object?> toJsonWith(ConflictCommands commands, StudioRows rows) =>
+      {
+        ...toJson(),
+        "now": heldIn(rows),
+        "label": label,
+        "takeTheirs": commands.takeTheirs,
+        "keepOurs": commands.keepOurs,
+      };
 }
 
 String _presentor(List<String> words) =>
@@ -223,31 +222,43 @@ enum GitMeeting {
 /// The report of studio conflicts for people.
 extension StudioConflictReport on List<StudioConflict> {
   /// The report of these conflicts in the studio file at [path] of [talk],
-  /// met by [meeting]: what ours and theirs are, per conflict what it is on,
-  /// the base, our and their values, and the one command that takes their
-  /// side or keeps ours, then the step that finishes [meeting].
-  String reportIn(String talk, String path, GitMeeting meeting) {
+  /// which holds [rows], met by [meeting]: what ours and theirs are, per
+  /// conflict what it is on, the base, our and their values, what was written
+  /// over ours since, and the one command that takes their side or keeps ours,
+  /// then the step that finishes [meeting].
+  String reportIn(
+    String talk,
+    String path,
+    GitMeeting meeting, {
+    required StudioRows rows,
+  }) {
     final out = StringBuffer()
       ..writeln(
         "CONFLICT in $path: both sides of the ${meeting.word} changed these "
         "differently.",
       )
       ..writeln(
-        "The file holds ours (${meeting.ours}) with every clean change from "
+        "The merge kept ours (${meeting.ours}) with every clean change from "
         "theirs (${meeting.theirs}), and these conflicts in its "
         "${StudioTable.conflicts.name} table.",
       )
       ..writeln();
     for (final conflict in this) {
       final commands = conflict.commandsIn(talk, path);
+      final now = conflict.show(conflict.heldIn(rows));
+      final ours = conflict.show(conflict.ours);
+      final changed = now != ours;
       out
         ..writeln(conflict.label)
         ..writeln("  base   ${conflict.show(conflict.base)}")
-        ..writeln("  ours   ${conflict.show(conflict.ours)}   (kept now)")
-        ..writeln("  theirs ${conflict.show(conflict.theirs)}")
+        ..writeln("  ours   $ours${changed ? "" : "   (kept now)"}")
+        ..writeln("  theirs ${conflict.show(conflict.theirs)}");
+      if (changed) out.writeln("  now    $now   (changed since the merge)");
+      out
         ..writeln("  take theirs: ${commands.takeTheirs}")
-        ..writeln("  keep ours:   ${commands.keepOurs}")
-        ..writeln();
+        ..writeln("  keep ours:   ${commands.keepOurs}");
+      if (changed) out.writeln("  keep now:    ${conflict._resolve(talk)}");
+      out.writeln();
     }
     out
       ..writeln(

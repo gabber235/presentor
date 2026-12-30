@@ -317,12 +317,12 @@ void main() {
       store.apply(
         StudioChange([
           RowEdit.cell(StudioSetting.hold.on("Intro/title"), 3.ms),
-        ]),
+        ]).settling,
       );
       expect(
         conflicts().level,
         DoctorLevel.ok,
-        reason: "setting the cell should resolve the conflict",
+        reason: "a settled conflict should be gone",
       );
     });
 

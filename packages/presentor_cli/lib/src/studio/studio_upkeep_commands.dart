@@ -78,7 +78,8 @@ extension StudioUpkeepCommands on StudioFolder {
     throw const CommandException.reported(64);
   }
 
-  /// Keeps ours of a value a merge left a conflict on.
+  /// Settles the conflict a merge left on [column], or the whole row, of the
+  /// row [key] of [table], and keeps what the file holds there.
   void resolve(String id, String table, String key, String? column) {
     final talk = this.talk(id);
     final List<Object?> row;
@@ -89,18 +90,18 @@ extension StudioUpkeepCommands on StudioFolder {
         '"$key" is no row key; give it as JSON, such as ["tick"]',
       );
     }
+    final conflicts = StudioTable.conflicts;
+    final spot = table == conflicts.name
+        ? row
+        : [table, jsonEncode(row), column ?? ""];
+    final named = [table, key, ?column].join(" ");
     final store = writable(talk);
     try {
-      final applied = store.apply(
-        StudioChange(
-          [],
-          keptConflicts: [(table: table, row: row, column: column)],
-        ),
-      );
-      if (applied.skipped.keptConflicts.isNotEmpty) {
-        throw FormatException("No conflict on $table $key ${column ?? ""}");
+      if (store.apply(StudioChange([RowEdit(conflicts, spot, null)])).count ==
+          0) {
+        throw FormatException("No conflict on $named");
       }
-      stdout.writeln("Kept ours of $table $key ${column ?? ""}.");
+      stdout.writeln("Kept what the file holds of $named.");
     } finally {
       store.close();
     }

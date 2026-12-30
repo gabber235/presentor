@@ -25,6 +25,7 @@ export "src/sound_kind.dart";
 export "src/sound_library.dart";
 export "src/studio_change.dart";
 export "src/studio_clip.dart";
+export "src/studio_conflict.dart";
 export "src/studio_layer.dart";
 export "src/studio_note.dart";
 export "src/studio_rows.dart";

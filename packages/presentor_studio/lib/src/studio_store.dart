@@ -4,7 +4,6 @@ import "dart:io";
 import "package:collection/collection.dart";
 import "package:meta/meta.dart";
 import "package:presentor_studio/src/file_identity.dart";
-import "package:presentor_studio/src/studio_conflict.dart";
 import "package:presentor_studio/src/studio_file_exception.dart";
 import "package:presentor_studio/src/studio_schema.dart";
 import "package:presentor_studio/src/studio_sound_files.dart";
@@ -28,7 +27,7 @@ import "package:sqlite3/sqlite3.dart";
 /// sounds only grow on a branch and a merge never loses one a clip plays;
 /// a change that removes them ([RowEdit.sound]) prunes them, on
 /// purpose. The `conflicts` table holds what a git merge could not merge
-/// ([StudioConflict]), until a write of that value or row resolves it.
+/// ([StudioConflict]), until a write settles it ([RowEdit.settles]).
 /// Every write is one [StudioChange], written by [apply], which puts and
 /// removes rows by their table's description.
 /// A row this Presentor cannot read is kept out of what decks play and
@@ -500,24 +499,7 @@ class StudioStore {
   static int _versionOf(Database db) =>
       db.select("PRAGMA data_version").first.values.first! as int;
 
-  static StudioHeld _readFrom(Database db) {
-    final conflicts = <StudioConflict>[];
-    final broken = <StudioRowProblem>[];
-    for (final row in _rows(db, StudioTable.conflicts)) {
-      try {
-        conflicts.add(StudioConflict.ofRow(row));
-      } on FormatException catch (error) {
-        broken.add(
-          StudioRowProblem(
-            StudioTable.conflicts.name,
-            StudioTable.conflicts.keyOf(row),
-            error.message,
-          ),
-        );
-      }
-    }
-    return StudioHeld._(_rowsIn(db), conflicts, broken);
-  }
+  static StudioHeld _readFrom(Database db) => StudioHeld(_rowsIn(db));
 
   static List<Map<String, Object?>> _rows(Database db, StudioTable table) => [
     if (_hasTable(db, table.name))
@@ -573,8 +555,8 @@ class StudioStore {
   /// talk's folder, as [StudioSound.file] when no file
   /// is there yet, and that copy is taken out again when the change is not
   /// written. The source audio is never touched. Conflicts a merge left on
-  /// what it writes are resolved, also where the file already holds the
-  /// value written.
+  /// what it writes stay open unless the edit settles them
+  /// ([RowEdit.settles]).
   ///
   /// Throws, and writes nothing, what [change] throws, a [FormatException]
   /// for a value a setting cannot hold, a key that cannot hold the setting
@@ -658,71 +640,45 @@ class StudioStore {
   /// The audio the write that runs now copied into the talk.
   final _copied = <File>[];
 
-  /// The rows of every data table [db] holds, of a talk's studio file or
-  /// of the sound library ([StudioSchema]): all but the conflicts.
+  /// The rows of every table [db] holds, of a talk's studio file or of the
+  /// sound library ([StudioSchema]).
   static StudioRows _rowsIn(Database db) => StudioRows({
     for (final table in {...StudioTable.all, ...StudioTable.library})
-      if (table != StudioTable.conflicts) table.name: _rows(db, table),
+      table.name: _rows(db, table),
   });
 
   /// Writes [change] into [db], which holds [held]: works out what it does on
   /// those rows ([StudioRows.apply]) and writes the rows it gives, by their
-  /// table's description, then resolves the conflicts it keeps.
+  /// table's description.
   static AppliedChange _applyIn(
     Database db,
     StudioHeld held,
     StudioChange change,
   ) {
     final applied = held.rows.apply(change);
-    final batch = _Batch(db, held.conflicts);
     for (final write in applied.writes) {
       switch (write) {
-        case RowPut(:final table, :final row, :final columns):
-          batch.put(table, row, columns: columns);
+        case RowPut(:final table, :final row):
+          db.execute(
+            "INSERT OR REPLACE INTO ${table.name} (${row.keys.join(", ")}) "
+            "VALUES (${List.filled(row.length, "?").join(", ")})",
+            row.values.toList(),
+          );
         case RowRemoval(:final table, :final key):
-          batch.remove(table, key);
-        case RowResolve(:final table, :final key, :final columns):
-          batch.resolve(table, key, columns: columns);
+          final keys = table.keys.take(key.length);
+          db.execute(
+            "DELETE FROM ${table.name} WHERE "
+            "${keys.map((column) => "${column.columnName} = ?").join(" AND ")}",
+            key,
+          );
       }
     }
-    final skippedConflicts = [
-      for (final conflict in change.keptConflicts)
-        if (!_deleteConflict(db, conflict)) conflict,
-    ];
     return AppliedChange(
       rows: applied.rows,
       undo: applied.undo,
-      skipped: StudioChange(
-        applied.skipped.edits,
-        keptConflicts: skippedConflicts,
-        brings: change.brings,
-      ),
+      skipped: applied.skipped,
       count: applied.count,
     );
-  }
-
-  /// Deletes the conflict on [on], or the row [on] names of the conflicts
-  /// table itself, one that does not read; returns whether it was there.
-  static bool _deleteConflict(Database db, ConflictOn on) {
-    final row = StudioConflict(
-      table: on.table,
-      key: on.row,
-      column: on.column,
-      base: null,
-      ours: null,
-      theirs: null,
-    ).toRow();
-    final keys = [for (final key in StudioTable.conflicts.keys) key.columnName];
-    final values = on.table == StudioTable.conflicts.name
-        ? on.row
-        : [for (final key in keys) row[key]];
-    if (values.length != keys.length) return false;
-    db.execute(
-      "DELETE FROM conflicts WHERE "
-      "${keys.map((key) => "$key IS ?").join(" AND ")}",
-      values,
-    );
-    return db.updatedRows > 0;
   }
 
   /// Runs [change] in one write transaction on the file as it is now, and
@@ -905,22 +861,20 @@ class StudioRowProblem {
   String toString() => "$table ${key.join(" ")}: $problem";
 }
 
-/// What a studio file holds: its [rows], what a merge left in conflict, and
-/// what of it does not read. What a store read last, and what a change is
+/// What a studio file holds: its [rows], and what of it does not read. What a store read last, and what a change is
 /// worked out from inside its write ([StudioStore.update]).
 @immutable
 class StudioHeld {
-  const StudioHeld._(this.rows, this.conflicts, this._brokenConflicts);
+  /// What a file with [rows] holds.
+  const StudioHeld(this.rows);
 
-  static final _none = StudioHeld._(StudioRows.empty, const [], const []);
+  static final _none = StudioHeld(StudioRows.empty);
 
-  /// Every row of its data tables, such as its notes ([StudioRowNotes]).
+  /// Every row of its tables, such as its notes ([StudioRowNotes]).
   final StudioRows rows;
 
   /// What a git merge could not merge.
-  final List<StudioConflict> conflicts;
-
-  final List<StudioRowProblem> _brokenConflicts;
+  List<StudioConflict> get conflicts => rows.conflicts;
 
   /// What the file gives a deck.
   StudioLayer get layer => rows.layer;
@@ -965,96 +919,11 @@ class StudioHeld {
   List<StudioRowProblem> get broken => [
     for (final (:table, :row, :why) in rows.unread)
       StudioRowProblem(table.name, table.keyOf(row), why),
-    ..._brokenConflicts,
   ];
 
-  static const _conflicts = ListEquality<StudioConflict>();
-  static const _broken = ListEquality<StudioRowProblem>();
+  @override
+  bool operator ==(Object other) => other is StudioHeld && other.rows == rows;
 
   @override
-  bool operator ==(Object other) =>
-      other is StudioHeld &&
-      other.rows == rows &&
-      _conflicts.equals(other.conflicts, conflicts) &&
-      _broken.equals(other._brokenConflicts, _brokenConflicts);
-
-  @override
-  int get hashCode => Object.hash(
-    rows,
-    _conflicts.hash(conflicts),
-    _broken.hash(_brokenConflicts),
-  );
-}
-
-/// The rows one write transaction of a [StudioStore] puts and removes, by
-/// the description of their table ([StudioTable]), each resolving the
-/// conflicts a merge left on what it writes.
-class _Batch {
-  _Batch(this._db, List<StudioConflict> conflicts)
-    : _conflicts = [...conflicts];
-
-  final Database _db;
-  final List<StudioConflict> _conflicts;
-
-  /// Writes [row], by column as the file stores it, into [table] in place
-  /// of the row of its key, and resolves the conflicts on it: one on the
-  /// whole row, and one on a value of the [columns] named, or of any column
-  /// when none are named.
-  void put(
-    StudioTable table,
-    Map<String, Object?> row, {
-    Iterable<String>? columns,
-  }) {
-    _db.execute(
-      "INSERT OR REPLACE INTO ${table.name} (${row.keys.join(", ")}) "
-      "VALUES (${List.filled(row.length, "?").join(", ")})",
-      row.values.toList(),
-    );
-    resolve(table, table.keyOf(row), columns: columns?.toSet());
-  }
-
-  /// Removes the rows of [table] whose key starts with [key], such as every
-  /// setting of a key for a key without its setting, and every conflict on
-  /// them.
-  void remove(StudioTable table, List<Object?> key) {
-    final keys = table.keys.take(key.length);
-    _db.execute(
-      "DELETE FROM ${table.name} WHERE "
-      "${keys.map((column) => "${column.columnName} = ?").join(" AND ")}",
-      key,
-    );
-    resolve(table, key);
-  }
-
-  /// Deletes the conflicts on the rows of [table] whose key starts with
-  /// [key]: every one, or only those on a whole row and on [columns].
-  void resolve(StudioTable table, List<Object?> key, {Set<String>? columns}) {
-    _conflicts.removeWhere((conflict) {
-      if (!_isOn(conflict, table, key, columns)) return false;
-      StudioStore._deleteConflict(_db, (
-        table: conflict.table,
-        row: conflict.key,
-        column: conflict.column,
-      ));
-      return true;
-    });
-  }
-
-  static bool _isOn(
-    StudioConflict conflict,
-    StudioTable table,
-    List<Object?> key,
-    Set<String>? columns,
-  ) {
-    if (conflict.table != table.name) return false;
-    if (!const ListEquality<Object?>().equals(
-      conflict.key.take(key.length).toList(),
-      key,
-    )) {
-      return false;
-    }
-    return columns == null ||
-        conflict.column == null ||
-        columns.contains(conflict.column);
-  }
+  int get hashCode => rows.hashCode;
 }

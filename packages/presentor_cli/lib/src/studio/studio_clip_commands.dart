@@ -310,9 +310,16 @@ extension StudioClipCommands on StudioFolder {
     }
     final store = writable(talk);
     try {
-      store.update(
-        (held) => StudioChange.removeClips(held.layer.clips, ids.toSet()),
-      );
+      store
+          .update(
+            (held) => StudioChange(
+              StudioChange.removeClips(
+                held.layer.clips,
+                ids.toSet(),
+              ).edits.settlingRemovals,
+            ),
+          )
+          .saySettled();
     } finally {
       store.close();
     }

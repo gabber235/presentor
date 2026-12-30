@@ -1,3 +1,4 @@
+import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_keys.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -73,7 +74,7 @@ List<(String, StudioSetting?)> parseStudioUnset(List<String> words) => [
 /// Writes [cells] into the studio file [db] in one transaction, after
 /// checking that the play reaches each key with a kind that takes its
 /// setting ([StudioKeys.check]) and reading each value. Writing a cell
-/// resolves its conflict from a merge. Makes the file when the talk has
+/// settles its conflict from a merge, and says so ([SaySettled]). Makes the file when the talk has
 /// none yet, and brings an older one up to date. Returns what it wrote, in
 /// the order given.
 ///
@@ -92,12 +93,14 @@ Map<StudioCell, Object> studioSet(
   }
   final store = StudioStore.create(db);
   try {
-    store.apply(
-      StudioChange([
-        for (final MapEntry(key: cell, :value) in values.entries)
-          RowEdit.cell(cell, value),
-      ]),
-    );
+    store
+        .apply(
+          StudioChange([
+            for (final MapEntry(key: cell, :value) in values.entries)
+              RowEdit.cell(cell, value),
+          ]).settling,
+        )
+        .saySettled();
   } finally {
     store.close();
   }
@@ -106,24 +109,23 @@ Map<StudioCell, Object> studioSet(
 
 /// Removes [cells] from the studio file [db], each a key with one setting
 /// or with null every setting of the key (also those this Presentor does
-/// not know), and resolves their conflicts, in one change
-/// ([StudioStore.apply]), after bringing an older file up to date; returns
+/// not know), and settles their conflicts and says so ([SaySettled]), in one
+/// change ([StudioStore.apply]), after bringing an older file up to date; returns
 /// how many settings it removed. A talk without a studio file has none to
 /// remove.
 int studioUnset(String db, List<(String, StudioSetting?)> cells) {
   if (!StudioStore.exists(db)) return 0;
   final store = StudioStore.create(db);
   try {
-    return store
-        .apply(
-          StudioChange([
-            for (final (key, setting) in cells)
-              if (setting != null) RowEdit.cell(setting.on(key), null),
-            for (final (key, setting) in cells)
-              if (setting == null) RowEdit.unset(key),
-          ]),
-        )
-        .count;
+    final applied = store.apply(
+      StudioChange([
+        for (final (key, setting) in cells)
+          if (setting != null) RowEdit.cell(setting.on(key), null),
+        for (final (key, setting) in cells)
+          if (setting == null) RowEdit.unset(key),
+      ]).settling,
+    )..saySettled();
+    return applied.count;
   } finally {
     store.close();
   }

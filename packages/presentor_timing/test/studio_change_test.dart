@@ -86,28 +86,6 @@ void main() {
     );
   });
 
-  test("outside covers sounds and kept conflicts as well", () {
-    const kept = (table: "clips", row: <Object?>["tick"], column: "gain_db");
-    const other = (table: "clips", row: <Object?>["bed"], column: null);
-    final change = StudioChange(
-      [RowEdit.sound(_sound.hash, null)],
-      keptConflicts: [kept, other],
-    );
-
-    final rest = change.outside(
-      StudioChange([RowEdit.sound(_sound.hash, null)], keptConflicts: [kept]),
-    );
-
-    expect(
-      rest.edits,
-      isEmpty,
-      reason: "a sound the other change writes is no outside change",
-    );
-    expect(rest.keptConflicts, [
-      other,
-    ], reason: "only the conflict the other change does not keep stays");
-  });
-
   test("a patch of some fields of a clip plays onto the clip the rows "
       "hold", () {
     final rows = _rowsOf(clips: [_tick.copyWith(gain: -6)]);
