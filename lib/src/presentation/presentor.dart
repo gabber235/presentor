@@ -872,10 +872,11 @@ class Presentor with ChangeNotifier {
   void _nextSlide() {
     if (_currentSlideIndex >= slides.length) return;
     if (_returnsBy(PresentationPosition(_currentSlideIndex + 1))) return;
-    _animators[_currentSlideIndex]?.releaseScripts();
+    final left = _animators[_currentSlideIndex];
     _currentSlideIndex++;
 
-    if (currentSlide != null) _begin(currentSlideIndex);
+    if (currentSlide != null) left?.handOver(_begin(currentSlideIndex));
+    left?.releaseScripts();
     _soughtTime = null;
 
     _play(0);
@@ -911,7 +912,7 @@ class Presentor with ChangeNotifier {
   void nextStage() {
     final animator = _activeAnimator;
     if (animator == null) return;
-    if (animator.waitsForInput &&
+    if ((animator.waitsForInput || animator.isFlowing) &&
         _returnsBy(
           PresentationPosition(_currentSlideIndex, animator.stage + 1),
         )) {

@@ -195,6 +195,32 @@ class Signal<T> {
     builder: builder,
   );
 
+  /// Moves this signal to [to] over [duration] out of whatever move it is
+  /// still in, at the speed it has: the old move plays on underneath while
+  /// this one takes over.
+  ///
+  /// When next is pressed while it is under way, the show goes straight on to
+  /// the next stage and everything that moves then plays on to its end beside
+  /// it, so the picture never stops or jumps. Use it for a move that several
+  /// stages share, such as that of a camera.
+  ///
+  /// ```dart
+  /// yield position.flow(overview, 2.seconds);
+  /// ```
+  TweenScript<T> flow(
+    T to,
+    Duration duration, {
+    Curve curve = const FlowCurve(),
+    TweenBuilder<T>? builder,
+  }) => TweenScript<T>.derived(
+    signal: this,
+    end: (_) => to,
+    duration: duration,
+    curve: curve,
+    builder: builder,
+    flows: true,
+  );
+
   /// Sets this signal to [value] as soon as the player reaches this step.
   ///
   /// ```dart

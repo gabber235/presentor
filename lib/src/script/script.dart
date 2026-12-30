@@ -1,5 +1,7 @@
 import "package:flutter/animation.dart";
+import "package:flutter/foundation.dart" show internal;
 import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/animation/flow.dart";
 import "package:presentor/src/core/signal.dart";
 import "package:presentor/src/script/tween.dart";
 
@@ -284,6 +286,30 @@ final class CueScript extends Script {
   Script _scaled(_Scale scale) => this;
 }
 
+/// A move that is under way when something else takes its signal over, and how
+/// it would have gone on. All times are of the talk.
+@internal
+class MoveInAir {
+  const MoveInAir({
+    required this.script,
+    required this.left,
+    required this.end,
+    required this.valueAfter,
+  });
+
+  /// The move.
+  final TweenScript<Object?> script;
+
+  /// How long it would have taken yet.
+  final Duration left;
+
+  /// Where it was going.
+  final Object? end;
+
+  /// What it would show some time from the moment it was taken over.
+  final Object? Function(Duration time) valueAfter;
+}
+
 /// A move of [signal] to [end] over [duration].
 ///
 /// Calling a signal makes one between fixed values, such as
@@ -298,6 +324,8 @@ final class TweenScript<T> extends Script with TweenChain<T> {
     this.begin,
     this.curve = Curves.easeInOutCubic,
     TweenBuilder<T>? builder,
+    this.flows = false,
+    @internal this.over,
   }) : builder = builder ?? (defaultTween<T>) {
     if (duration.isNegative) {
       throw ArgumentError.value(duration, "duration", "Must not be negative");
@@ -319,6 +347,16 @@ final class TweenScript<T> extends Script with TweenChain<T> {
   /// Makes the tween between the two ends, unless the move takes no time.
   final TweenBuilder<T> builder;
 
+  /// Whether it takes over from a move of its signal that is still under way
+  /// without a jump in speed, and flows on into the next stage when next is
+  /// pressed early; see [Signal.flow].
+  final bool flows;
+
+  /// The move it takes over from, or null for the one that moves its signal
+  /// when it starts.
+  @internal
+  final MoveInAir? over;
+
   @override
   final Duration duration;
 
@@ -327,11 +365,14 @@ final class TweenScript<T> extends Script with TweenChain<T> {
 
   /// Starts a track in [signals], taking the implicit start from [current].
   /// Each sample holds its own progress so snapshots keep following the
-  /// endpoints at the moment they captured.
-  ({T begin, SignalData<T> Function(double) sample}) track(
+  /// endpoints at the moment they captured. With [below], what the move it takes
+  /// over from shows at each sample, it starts from there. The track
+  /// `isFixed` when no signal changes its ends on the way.
+  ({T begin, bool isFixed, SignalData<T> Function(double) sample}) track(
     Signals signals,
-    Object? Function() current,
-  ) {
+    Object? Function() current, {
+    Object? Function()? below,
+  }) {
     final inputs = DerivedSignals(signals: signals);
     final start = begin;
     final from = start == null ? current() as T : start(inputs);
@@ -339,8 +380,23 @@ final class TweenScript<T> extends Script with TweenChain<T> {
     if (inputs.dependencies.isEmpty) {
       final isInstant = duration == Duration.zero;
       final tween = isInstant ? null : builder(from, to);
+      if (below != null) {
+        return (
+          begin: from,
+          isFixed: true,
+          sample: (progress) => signal.dataOf(
+            progress >= 1
+                ? to
+                : builder(
+                    below() as T,
+                    to,
+                  ).transform(curve.transform(progress)),
+          ),
+        );
+      }
       return (
         begin: from,
+        isFixed: true,
         sample: (progress) => signal.dataOf(
           progress >= 1 || tween == null
               ? to
@@ -364,7 +420,25 @@ final class TweenScript<T> extends Script with TweenChain<T> {
       );
     }
 
-    return (begin: from, sample: sample);
+    return (begin: from, isFixed: false, sample: sample);
+  }
+
+  /// The rest of this move after next was pressed, out of [move] to what the
+  /// signal holds in [signals] once the stage has ended.
+  @internal
+  TweenScript<T> landing(MoveInAir move, Signals signals) {
+    final to = signals.read(signal);
+    const least = Duration(milliseconds: 600);
+    final goesElsewhere = to != move.end && move.left < least;
+    return TweenScript<T>.derived(
+      signal: signal,
+      end: (_) => to,
+      duration: goesElsewhere ? least : move.left,
+      curve: const FlowCurve(),
+      builder: builder,
+      flows: flows,
+      over: move,
+    );
   }
 
   /// A copy of this move with the given fields replaced.
@@ -377,6 +451,8 @@ final class TweenScript<T> extends Script with TweenChain<T> {
     TweenBuilder<T>? builder,
   }) => TweenScript<T>.derived(
     signal: signal ?? this.signal,
+    flows: flows,
+    over: over,
     begin: begin ?? this.begin,
     end: end ?? this.end,
     duration: duration ?? this.duration,

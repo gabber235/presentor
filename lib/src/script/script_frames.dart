@@ -545,6 +545,13 @@ class _TweenFrame extends _Frame {
 
   final TweenScript<Object?> script;
   late final SignalData Function(double progress) _track;
+
+  /// When it took over from the move before, in time of the talk.
+  Duration _tookOver = Duration.zero;
+
+  /// How long ago it took over, for the sample that is taken.
+  Duration _since = Duration.zero;
+  bool _isFixed = false;
   late Duration started;
   double? _sampled;
 
@@ -572,8 +579,16 @@ class _TweenFrame extends _Frame {
 
   @override
   void start() {
-    final track = script.track(player.signals, _current);
+    final before = player._writers[script.signal];
+    final below = script.over ?? (script.flows ? before?.inAir : null);
+    _tookOver = player._talkTime;
+    final track = script.track(
+      player.signals,
+      _current,
+      below: below == null ? null : () => below.valueAfter(_since),
+    );
     _track = track.sample;
+    _isFixed = track.isFixed;
     started = time;
     player
       .._writers[script.signal] = this
@@ -598,6 +613,7 @@ class _TweenFrame extends _Frame {
       player._noteWriter(run, script.signal);
     } else if (isInstant ||
         script.begin != null ||
+        script.over != null ||
         player.signals.signalData(script.signal) is ReactiveSignalData) {
       player._publish(run, {script.signal: sample()!});
     } else {
@@ -629,7 +645,32 @@ class _TweenFrame extends _Frame {
         : (passed / length).clamp(0.0, 1.0);
     if (progress == _sampled) return null;
     _sampled = progress;
+    _since = player._talkTime - _tookOver;
     return _track(progress);
+  }
+
+  /// This move as it would play on from here, or null when it does not move
+  /// or follows signals of its own.
+  MoveInAir? get inAir {
+    if (!_isFixed || !isMoving || _isEndless || _isReduced) return null;
+    final script = this.script;
+    if (script is TweenScript<Duration>) return null;
+    final pace = player._pace;
+    final passed = time - started;
+    final since = player._talkTime - _tookOver;
+    final length = script.duration;
+    return MoveInAir(
+      script: script,
+      left: (length - passed) * (1 / pace),
+      end: _track(1).value,
+      valueAfter: (more) {
+        _since = since + more;
+        final played = passed + more * pace;
+        return _track(
+          (played.inMicroseconds / length.inMicroseconds).clamp(0.0, 1.0),
+        ).value;
+      },
+    );
   }
 
   @override

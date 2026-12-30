@@ -2,7 +2,7 @@ import "dart:core";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor/src/script/script.dart" show ScopedScript;
+import "package:presentor/src/script/script.dart" show MoveInAir, ScopedScript;
 
 /// The script of an animation: a function that yields what to perform, step by step, given access to the presentation through [AnimationRef].
 typedef ScriptGenerator = Iterable<Script> Function(AnimationRef ref);
@@ -671,11 +671,14 @@ class Animator {
       peers: root.presentor.host.peersOf(this),
       onStep: () => _followCast(root),
       reducesMotion: () => root.presentor.reducesMotion,
+      talk: () => (time: _nextStart, pace: _pace),
     );
     if (_main == null) {
       player.advance(_elapsed);
       root.presentor.host.follow(player);
       player.listen(_noteSound);
+      player.land(_arriving);
+      _arriving = const [];
       _main = player.play(steps(() => generator(root)), key: _root);
     } else {
       _followCast(root);
@@ -761,20 +764,50 @@ class Animator {
   }
 
   /// Moves to the next stage, playing the current one to its end first when it still animates.
+  /// | A stage that flows ([isFlowing]) ends at once and the next one starts with
+  /// | the same press, while everything in the air plays on beside it.
   /// | The next stage begins on the first frame of the talk at or after
   /// | the press ([origin]), so every stage begins on the frame grid.
   /// | Returns whether the animation goes on after it.
   bool nextStage(AnimationRef ref) {
     // While the stage still animates, next plays it to its end first.
     var result = tick(ref, Duration.zero);
-    if (result is Running) return _finish(ref) is! Finished;
+    var inAir = const <MoveInAir>[];
+    if (result is Running) {
+      final flows = isFlowing;
+      if (flows) inAir = _player!.takeOff(_main);
+      result = _finish(ref);
+      if (result is Finished) {
+        _leaving = inAir;
+        return false;
+      }
+      if (!flows) return true;
+    }
 
     final press = _timeAt(_frameFrom(_now));
     if (press > _now) tick(ref, press - _now);
+    _player!.land(inAir);
     _startStage(ref, _stage + 1);
 
     result = tick(ref, Duration.zero);
     return result is! Finished;
+  }
+
+  /// Whether next, pressed now, goes straight on to the next stage although
+  /// this one still plays, because something in it flows ([Signal.flow]).
+  bool get isFlowing =>
+      _lastResult is Running && (_player?.isFlowing(_main!) ?? false);
+
+  List<MoveInAir> _arriving = const [];
+  List<MoveInAir> _leaving = const [];
+
+  /// Hands what still moves over to [next], the animation of the slide that
+  /// follows, to play on beside it.
+  void handOver(Animator next) {
+    next._arriving = _leaving.isEmpty
+        ? _player?.takeOff(null) ?? const []
+        : _leaving;
+    _leaving = const [];
   }
 
   void _startStage(AnimationRef ref, int stage) {

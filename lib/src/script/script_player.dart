@@ -166,7 +166,9 @@ class ScriptPlayer extends ChangeNotifier {
     @internal this.stage,
     @internal this.onStep,
     @internal bool Function()? reducesMotion,
+    @internal ({Duration time, double pace}) Function()? talk,
   }) : _reducesMotion = reducesMotion,
+       _talk = talk,
        _peers = peers,
        _keepsRecord = keepsRecord && stage == null;
 
@@ -178,6 +180,64 @@ class ScriptPlayer extends ChangeNotifier {
 
   /// Whether every move is cut to its end now, null for never.
   final bool Function()? _reducesMotion;
+
+  /// The time of the talk at the moment [now], and how fast the scripts play
+  /// in it. Without one the scripts are the talk.
+  final ({Duration time, double pace}) Function()? _talk;
+
+  Duration get _talkTime => _talk?.call().time ?? _now;
+  double get _pace => _talk?.call().pace ?? 1;
+
+  final _landing = <ScriptHandle>{};
+
+  /// Whether next, pressed now while [main] plays, goes straight on
+  /// to what comes next.
+  @internal
+  bool isFlowing(ScriptHandle main) =>
+      _movesOf(main).any((move) => move.script.flows);
+
+  Iterable<MoveInAir> _movesOf(ScriptHandle? main) => _tweens
+      .where(
+        (tween) =>
+            identical(tween.run.handle, main) ||
+            _landing.contains(tween.run.handle),
+      )
+      .map((tween) => tween.inAir)
+      .nonNulls;
+
+  /// Everything that [main] moves now and what still lands from stages
+  /// before, to [land] after the stage has ended. What was landing stands at
+  /// its end then.
+  @internal
+  List<MoveInAir> takeOff(ScriptHandle? main) {
+    final moves = _movesOf(main).toList();
+    final landing = _landing.toList();
+    _landing.clear();
+    for (final handle in landing) {
+      handle.cancel();
+    }
+    signals.batch(() {
+      for (final move in moves) {
+        if (move.script.over == null) continue;
+        signals.publish({
+          move.script.signal: move.script.signal.dataOf(move.end),
+        });
+      }
+    });
+    return moves;
+  }
+
+  /// Lets [moves] play on to where their signals now stand.
+  @internal
+  void land(List<MoveInAir> moves) {
+    _landing.removeWhere((handle) => handle.status.isSettled);
+    if (moves.isEmpty) return;
+    _landing.add(
+      play(
+        [for (final move in moves) move.script.landing(move, signals)].all(),
+      ),
+    );
+  }
 
   /// The root scope for a player driven by a slide.
   @internal
