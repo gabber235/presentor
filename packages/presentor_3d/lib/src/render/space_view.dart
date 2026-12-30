@@ -1,0 +1,632 @@
+import "dart:async";
+import "dart:typed_data";
+import "dart:ui" as ui;
+
+import "package:flutter/rendering.dart";
+import "package:flutter/scheduler.dart";
+import "package:flutter/widgets.dart";
+import "package:flutter_scene/scene.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_3d/src/axes.dart";
+import "package:presentor_3d/src/light.dart";
+import "package:presentor_3d/src/render/bodies.dart";
+import "package:presentor_3d/src/render/engine.dart";
+import "package:presentor_3d/src/render/pace.dart";
+import "package:presentor_3d/src/render/solid_view.dart";
+import "package:presentor_3d/src/shape.dart";
+import "package:presentor_3d/src/shot.dart";
+import "package:presentor_3d/src/solid.dart";
+import "package:presentor_3d/src/space.dart";
+import "package:presentor_3d/src/spot.dart";
+import "package:scene_core/src/gpu/gpu.dart" as gpu;
+import "package:vector_math/vector_math.dart" as v;
+
+/// The view of a space: the picture of its solids.
+class SpaceView extends LeafRenderObjectWidget {
+  /// Creates the view of [space].
+  const SpaceView(this.space, {super.key});
+
+  /// The space it shows.
+  final Space space;
+
+  @override
+  RenderSpace createRenderObject(BuildContext context) => RenderSpace(
+    space,
+    Presentation.signalsOf(context),
+    MediaQuery.devicePixelRatioOf(context),
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderSpace renderObject) {
+    renderObject
+      ..signals = Presentation.signalsOf(context)
+      ..screenRatio = MediaQuery.devicePixelRatioOf(context);
+  }
+}
+
+/// A point of a solid as the picture that shows has it.
+class Projected {
+  /// Creates the point [at] in the view, [away] from the camera.
+  const Projected(this.at, this.away);
+
+  /// Where it is in the view.
+  final Offset at;
+
+  /// How far from the camera, in the engine's units.
+  final double away;
+}
+
+/// What the pointer is on.
+class SolidHit {
+  /// Creates a hit of [solid].
+  const SolidHit(this.solid, this.toPage);
+
+  /// The nearest solid there.
+  final Solid solid;
+
+  /// From the view to the page of the solid around that point, or null when
+  /// it is not on its page.
+  final Matrix4? toPage;
+}
+
+/// Where one solid is and what it looks like at one moment.
+class Stance {
+  /// Creates the stance of [solid].
+  const Stance({
+    required this.solid,
+    required this.toSpace,
+    required this.onPage,
+    required this.presence,
+    required this.shape,
+    required this.isFlat,
+  });
+
+  /// The solid.
+  final Solid solid;
+
+  /// From the engine's axes about the solid to those of the space.
+  final v.Matrix4 toSpace;
+
+  /// From the slide about the solid to the page of the space.
+  final v.Matrix4 onPage;
+
+  /// How far it is there.
+  final double presence;
+
+  /// Its form.
+  final Shape shape;
+
+  /// Whether it lies in the page as a drawing.
+  final bool isFlat;
+}
+
+/// All of a space at one moment.
+class _Moment {
+  _Moment(this.stances, this.view, this.light, {required this.isFlat});
+
+  final Map<Solid, Stance> stances;
+  final Sight view;
+  final Light light;
+
+  /// Whether it looks the same as an ordinary drawing on the slide.
+  final bool isFlat;
+}
+
+/// Draws a space. While everything in it lies flat under the camera the
+/// solids draw themselves as ordinary drawings and this draws nothing.
+class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
+  /// Creates the view of [space] with the values of [signals].
+  RenderSpace(this.space, this._signals, this._screenRatio);
+
+  /// The space it shows.
+  final Space space;
+
+  /// The view of the space in [view], or null when it shows no space.
+  static RenderSpace? of(RenderObject view) {
+    if (view is RenderSpace) return view;
+    RenderSpace? found;
+    view.visitChildren((child) => found ??= of(child));
+    return found;
+  }
+
+  /// The view of the space that [solid] stands in, in the world that shows
+  /// [view].
+  static RenderSpace? beside(RenderObject view, Solid solid) {
+    var top = solid;
+    while (top.whole != null) {
+      top = top.whole!;
+    }
+    var world = view.parent;
+    while (world != null && world is! RenderWorld) {
+      world = world.parent;
+    }
+    RenderSpace? found;
+    world?.visitChildren((child) {
+      final data = child.parentData;
+      if (data is WorldParentData && identical(data.actor, top.space)) {
+        found = of(child);
+      }
+    });
+    return found;
+  }
+
+  Signals _signals;
+
+  /// Where the values of all signals are.
+  set signals(Signals value) {
+    if (identical(value, _signals)) return;
+    _signals = value;
+    _forgetSignals();
+    _changed();
+  }
+
+  double _screenRatio;
+
+  /// How many dots of the screen a pixel has where nothing is scaled.
+  set screenRatio(double value) {
+    if (value == _screenRatio) return;
+    _screenRatio = value;
+    markNeedsPaint();
+  }
+
+  final _views = <Solid, RenderSolid>{};
+  final _heard = <Signal, SignalSubscription>{};
+
+  /// [view] draws a solid of this space.
+  void join(RenderSolid view) {
+    _views[view.solid] = view;
+    _wake();
+  }
+
+  /// [view] no longer draws a solid of this space.
+  void part(RenderSolid view) {
+    if (identical(_views[view.solid], view)) _views.remove(view.solid);
+  }
+
+  void _forgetSignals() {
+    for (final subscription in _heard.values) {
+      subscription.cancel();
+    }
+    _heard.clear();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _changed();
+  }
+
+  @override
+  void detach() {
+    _forgetSignals();
+    _moment = null;
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _picture?.dispose();
+    _notice.dispose();
+    _scene?.dispose();
+    _scene = null;
+    super.dispose();
+  }
+
+  _Moment? _moment;
+
+  /// How things stand now.
+  _Moment get _now => _moment ??= _look();
+
+  void _changed() {
+    _moment = null;
+    _rest = 0;
+    if (!attached) return;
+    markNeedsPaint();
+    for (final view in _views.values) {
+      view.markNeedsPaint();
+      if (view.pageSize != pageSizeOf(view.solid) && view.child != null) {
+        view.markNeedsLayout();
+      }
+    }
+  }
+
+  _Moment _look() {
+    final reader = DerivedSignals(signals: _signals);
+    final stances = <Solid, Stance>{};
+    Stance? stanceOf(Solid solid) {
+      final known = stances[solid];
+      if (known != null) return known;
+      final whole = solid.whole;
+      final under = whole == null ? null : stanceOf(whole);
+      if (whole == null ? !identical(solid.space, space) : under == null) {
+        return null;
+      }
+      final spot = reader.read(solid.place);
+      final shape = solid.shape(reader.read);
+      final presence = reader.read(solid.presence).clamp(0.0, 1.0);
+      final lies = spot.z == 0 && spot.tilt == 0 && spot.roll == 0;
+      return stances[solid] = Stance(
+        solid: solid,
+        toSpace: under == null
+            ? spot.toParent
+            : under.toSpace * spot.toParent as v.Matrix4,
+        onPage: under == null
+            ? spot.onPage
+            : under.onPage * spot.onPage as v.Matrix4,
+        presence: presence * (under?.presence ?? 1),
+        shape: shape,
+        isFlat:
+            under != null && under.isFlat && under._isPressed ||
+            (under?.isFlat ?? true) &&
+                lies &&
+                (spot.depth == 0 || shape.isFlat),
+      );
+    }
+
+    reader.read(Cast.onStage).actors.whereType<Solid>().forEach(stanceOf);
+    final light = reader.read(space.light);
+    final view = reader
+        .read(space.camera)
+        .resolve(size, (solid) => _around(stanceOf(solid)));
+    for (final signal in reader.dependencies) {
+      _heard[signal] ??= _signals.listen<Object?>(signal, (_, _) => _changed());
+    }
+    _heard.removeWhere((signal, subscription) {
+      if (reader.dependencies.contains(signal)) return false;
+      subscription.cancel();
+      return true;
+    });
+    return _Moment(
+      stances,
+      view,
+      light,
+      isFlat:
+          view.tilt == 0 &&
+          view.turn == 0 &&
+          light.isFlat &&
+          stances.values.every((it) => it.isFlat || it.presence == 0),
+    );
+  }
+
+  (v.Vector3, double)? _around(Stance? stance) {
+    if (stance == null) return null;
+    final (middle, reach) = _scene?.boundsOf(stance) ?? stance.shape.around;
+    final toSpace = stance.toSpace;
+    return (toSpace.transformed3(middle), reach * toSpace.getMaxScaleOnAxis());
+  }
+
+  /// Whether the solids are ordinary drawings on the slide now.
+  bool get isFlat => _now.isFlat || !_isLoaded;
+
+  /// From the slide about [solid] to this view while it is flat, or null
+  /// when the solid is not there.
+  Matrix4? onPage(Solid solid) {
+    final stance = _now.stances[solid];
+    if (stance == null) return null;
+    final view = _now.view;
+    final scale = size.height / (view.height / unitsPerPixel);
+    return Matrix4.identity()
+      ..translateByDouble(size.width / 2, size.height / 2, 0, 1)
+      ..scaleByDouble(scale, scale, 1, 1)
+      ..translateByDouble(
+        -view.middle.x / unitsPerPixel,
+        -view.middle.z / unitsPerPixel,
+        0,
+        1,
+      )
+      ..multiply(
+        Matrix4.fromFloat64List(Float64List.fromList(stance.onPage.storage)),
+      );
+  }
+
+  /// The shape of [solid] now.
+  Shape shapeOf(Solid solid) => solid.shape(_signals.read);
+
+  /// The size of the page of [solid].
+  Size pageSizeOf(Solid solid) => shapeOf(solid).face;
+
+  // The picture.
+
+  SpaceScene? _scene;
+  _Moment? _drawn;
+  ui.Image? _picture;
+  Object? _error;
+  bool _waking = false;
+
+  /// Frames drawn since the last change, while the light still settles.
+  int _rest = 0;
+  static const _settling = 24;
+
+  bool get _isLoaded => _scene != null;
+
+  /// Whether the picture shows everything as it stands now, with its light at
+  /// rest.
+  @override
+  bool get isReady =>
+      error != null ||
+      _now.isFlat ||
+      _isLoaded && _scene!.isReady && _rest > _settling;
+
+  /// Why the solids cannot be shown, or null.
+  Object? get error => _error ?? _scene?.error;
+
+  Future<void> _wake() async {
+    if (_waking || _scene != null || _error != null || !attached) return;
+    _waking = true;
+    try {
+      final engine = await Engine.load();
+      if (!attached) return;
+      _scene = SpaceScene(engine, pageChanged);
+      _error = null;
+    } on Object catch (error, stack) {
+      _error = error;
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: "presentor_3d",
+          context: ErrorDescription('while getting "${space.name}" ready'),
+        ),
+      );
+    } finally {
+      _waking = false;
+    }
+    if (attached) _changed();
+  }
+
+  bool _asked = false;
+
+  /// A page or a model has something new to show.
+  void pageChanged() {
+    if (_asked) return;
+    _asked = true;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        _asked = false;
+        if (!attached) return;
+        _rest = 0;
+        markNeedsPaint();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void performResize() {
+    super.performResize();
+    _moment = null;
+  }
+
+  final _notice = TextPainter(
+    textDirection: TextDirection.ltr,
+    textAlign: TextAlign.center,
+  );
+
+  /// Says on the slide that something is missing, until a click brings it.
+  void _paintError(Canvas canvas, Offset offset) {
+    _notice
+      ..text = const TextSpan(
+        text: "This part did not load. Click to try again.",
+        style: TextStyle(color: Color(0xffffffff), fontSize: 26),
+      )
+      ..layout(maxWidth: size.width - 48);
+    final box = _noticeBox;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(box.shift(offset), const Radius.circular(12)),
+      Paint()..color = const Color(0xe6402020),
+    );
+    _notice.paint(canvas, offset + box.topLeft + const Offset(24, 14));
+  }
+
+  Rect get _noticeBox => Rect.fromCenter(
+    center: Offset(size.width / 2, size.height - 80),
+    width: _notice.width + 48,
+    height: _notice.height + 28,
+  );
+
+  /// Tries again to load what did not come.
+  void retry() {
+    if (_error != null) {
+      _error = null;
+      unawaited(_wake());
+    }
+    _scene?.retry();
+    _changed();
+  }
+
+  @override
+  bool hitTestSelf(Offset position) =>
+      error != null && _noticeBox.contains(position);
+
+  @override
+  void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
+    if (event is PointerUpEvent) retry();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    _wake();
+    _paintSolids(context, offset);
+    if (error != null) _paintError(context.canvas, offset);
+  }
+
+  void _paintSolids(PaintingContext context, Offset offset) {
+    final scene = _scene;
+    final now = _now;
+    if (scene == null || size.isEmpty) return;
+    if (now.isFlat) {
+      _drawn = null;
+      return;
+    }
+    final ratio =
+        _screenRatio *
+        getTransformTo(null).getMaxScaleOnAxis() *
+        Pace.shared.dots;
+    _asDrawn = now;
+    scene
+      ..follow(
+        now.stances.values,
+        now.view,
+        now.light,
+        (solid) => _views[solid]?.picture,
+        dotsPerUnit: ratio * size.height / now.view.height,
+        page: size,
+      )
+      ..present(this, ratio);
+    final picture = _picture;
+    if (picture == null) return;
+    context.canvas.drawImageRect(
+      picture,
+      Offset.zero & Size(picture.width.toDouble(), picture.height.toDouble()),
+      offset & size,
+      Paint()..filterQuality = FilterQuality.medium,
+    );
+    if (_rest++ < _settling) {
+      SchedulerBinding.instance.scheduleFrameCallback((_) {
+        if (attached) markNeedsPaint();
+      });
+    }
+  }
+
+  _Moment? _asDrawn;
+
+  @override
+  Rect2D get bounds => Rect2D.fromLTWH(0, 0, size.width, size.height);
+
+  gpu.Texture? _shown;
+
+  /// Called whenever there is a new picture, for measuring.
+  VoidCallback? onDrawn;
+
+  @override
+  void present(
+    gpu.Texture texture,
+    int viewIndex,
+    Rect2D source,
+    Rect2D destination,
+    SamplingQuality quality,
+  ) {
+    if (identical(texture, _shown)) return;
+    _shown = texture;
+    onDrawn?.call();
+    _drawn = _asDrawn;
+    _picture = gpu.gpuHost.textureToImage(texture) as ui.Image;
+  }
+
+  // What stands where in the picture that shows.
+
+  _Moment get _seen => _isLoaded ? _drawn ?? _now : _now;
+
+  /// Where [point] of [solid] is in the picture, in the engine's axes about
+  /// the solid times pixels, or null when it is not in the picture.
+  Projected? project(Solid solid, v.Vector3 point) {
+    final moment = _seen;
+    final stance = moment.stances[solid];
+    if (stance == null || stance.presence == 0) return null;
+    final at = moment.view.toCamera.transformed3(
+      stance.toSpace.transformed3(enginePoint(point.x, point.y, point.z)),
+    );
+    if (at.z > -1e-3) return null;
+    final scale = size.height * moment.view.distance / moment.view.height;
+    return Projected(
+      Offset(
+        size.width / 2 + at.x / -at.z * scale,
+        size.height / 2 - at.y / -at.z * scale,
+      ),
+      -at.z,
+    );
+  }
+
+  /// Draws what stands nearer than [away] over [canvas] again.
+  void paintNearer(Canvas canvas, double away) {
+    final scene = _scene;
+    final picture = _picture;
+    if (scene == null || picture == null || _drawn == null) return;
+    scene
+      ..wantAway(pageChanged)
+      ..paintNearer(canvas, size, picture, away - _onSurface);
+  }
+
+  /// How far behind a surface, in engine units, a flat thing still is on it,
+  /// so a label at a point of a side is not cut by that side.
+  static const _onSurface = .2;
+
+  /// The nearest solid at [position], or null for none.
+  SolidHit? hit(Offset position) {
+    if (isFlat) return _hitFlat(position);
+    final moment = _drawn;
+    final scene = _scene;
+    if (moment == null || scene == null) return null;
+    final found = scene.hit(position, size);
+    if (found == null) return null;
+    final (solid, spot) = found;
+    final page = pageSizeOf(solid);
+    Matrix4? toPage;
+    if (spot != null && !page.isEmpty) {
+      // How the page runs around the point, from two points beside it.
+      Offset? next(Offset step) {
+        for (final way in [1.0, -1.0]) {
+          final beside = scene.hit(position + step * way, size);
+          if (beside == null || !identical(beside.$1, solid)) continue;
+          final there = beside.$2;
+          if (there != null) return (there - spot) * way;
+        }
+        return null;
+      }
+
+      final across = next(const Offset(1, 0));
+      final down = next(const Offset(0, 1));
+      if (across != null && down != null) {
+        final at = spot.scale(page.width, page.height);
+        final a = across.scale(page.width, page.height);
+        final b = down.scale(page.width, page.height);
+        toPage = Matrix4(
+          a.dx,
+          a.dy,
+          0,
+          0, //
+          b.dx,
+          b.dy,
+          0,
+          0, //
+          0,
+          0,
+          1,
+          0, //
+          at.dx,
+          at.dy,
+          0,
+          1,
+        )..translateByDouble(-position.dx, -position.dy, 0, 1);
+      }
+    }
+    return SolidHit(solid, toPage);
+  }
+
+  SolidHit? _hitFlat(Offset position) {
+    for (final stance in _now.stances.values.toList().reversed) {
+      if (stance.presence == 0) continue;
+      final place = Matrix4.tryInvert(onPage(stance.solid)!);
+      if (place == null) continue;
+      final at = MatrixUtils.transformPoint(place, position);
+      if (!stance.shape.footprint.any((it) => it.$1.contains(at))) continue;
+      final page = stance.shape.face;
+      return SolidHit(
+        stance.solid,
+        Matrix4.translationValues(page.width / 2, page.height / 2, 0)
+          ..multiply(place),
+      );
+    }
+    return null;
+  }
+}
+
+extension on Stance {
+  /// Whether the solid itself has no height, so that its parts lie in it.
+  bool get _isPressed => toSpace.getColumn(1).length < Spot.flat * 2;
+}

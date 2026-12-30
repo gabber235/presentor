@@ -17,6 +17,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.7.0"
+  archive:
+    dependency: transitive
+    description:
+      name: archive
+      sha256: "391f231752160a87b9952569cbc03a4001a7bd8782fa9429ea6c4bde077af9b9"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.8.3"
   args:
     dependency: transitive
     description:
@@ -41,6 +49,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  brotli_fast:
+    dependency: transitive
+    description:
+      name: brotli_fast
+      sha256: "1acc8f2170c4582bd7dc475f2ff5a19971866915e26e5bb2f1318833897dd8fc"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.0"
   characters:
     dependency: transitive
     description:
@@ -137,6 +153,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.8"
+  data_assets:
+    dependency: transitive
+    description:
+      name: data_assets
+      sha256: "8bfdbf25ec8a0f4b5a3c993042c4ab9996ba354f0b03d40f4e360f3730d71cae"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.20.0"
   desktop_drop:
     dependency: transitive
     description:
@@ -249,11 +273,32 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.9.3+6"
+  flat_buffers:
+    dependency: transitive
+    description:
+      name: flat_buffers
+      sha256: "7c1de2d6eb5f3e61e5c50040841109f509deaaf2b12ec0d57b92456d9ea50345"
+      url: "https://pub.dev"
+    source: hosted
+    version: "25.9.23"
   flutter:
     dependency: "direct main"
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_gpu:
+    dependency: transitive
+    description: flutter
+    source: sdk
+    version: "0.0.0"
+  flutter_gpu_shaders:
+    dependency: transitive
+    description:
+      name: flutter_gpu_shaders
+      sha256: "7f01082ae88cd5eda3e3aa65335129c8c8838513d35788c229289e87e452c0c1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.3"
   flutter_hooks:
     dependency: "direct main"
     description:
@@ -275,6 +320,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_scene:
+    dependency: transitive
+    description:
+      name: flutter_scene
+      sha256: "193e49cd4e1b0c253813f52cf0f26e017c8a5b68b2f9b3c11dc6c3b92266010e"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.25.1"
   flutter_secure_storage_darwin:
     dependency: transitive
     description:
@@ -326,7 +379,7 @@ packages:
     source: hosted
     version: "4.2.0"
   glob:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: glob
       sha256: "218aeb56050c714f62a3182775320dfa04602b55074873e24e31bbd39bda96fb"
@@ -373,6 +426,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.3"
+  image:
+    dependency: transitive
+    description:
+      name: image
+      sha256: c2ea4b4c72d9d54359278cc843848c9b622fb82d0e596043b7ab6018490d56e5
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.15.1"
   intl:
     dependency: transitive
     description:
@@ -629,6 +690,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.5.3"
+  posix:
+    dependency: transitive
+    description:
+      name: posix
+      sha256: "613646d076944f3acc125830af935b48d4b8a57a388691547bbfd25b434f4d63"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.5.4"
   process:
     dependency: transitive
     description:
@@ -709,6 +778,37 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.0"
+  scene:
+    dependency: transitive
+    description:
+      name: scene
+      sha256: d32dcaf08e6f37043cf18176a139fe8f19c02fe288747d04caaf5e1ba43acf74
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.0"
+  scene3d:
+    dependency: "direct overridden"
+    description:
+      path: "third_party/scene3d"
+      relative: true
+    source: path
+    version: "0.25.0"
+  scene_core:
+    dependency: transitive
+    description:
+      name: scene_core
+      sha256: "87c2e93cd1c5ec522740299d813172992e2d3c7c350bc0e8313e429be7583b4a"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.25.0"
+  scene_text:
+    dependency: transitive
+    description:
+      name: scene_text
+      sha256: "78e1b5233c3a2621c4b2bf945d303f10cd13ee359733b6a6744251d46ad650e5"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   shelf:
     dependency: transitive
     description:
@@ -987,5 +1087,5 @@ packages:
     source: hosted
     version: "2.2.4"
 sdks:
-  dart: ">=3.13.0 <4.0.0"
+  dart: ">=3.13.5 <4.0.0"
   flutter: ">=3.50.0 <3.51.0"

@@ -1,0 +1,4 @@
+{
+  "DepthPicture": { "type": "fragment", "file": "shaders/depth_picture.frag" },
+  "Page": { "type": "fragment", "file": "shaders/page.frag" }
+}

@@ -1,0 +1,472 @@
+import "dart:async";
+import "dart:math";
+import "dart:ui" as ui;
+
+import "package:collection/collection.dart";
+import "package:flutter/foundation.dart";
+import "package:flutter_scene/scene.dart";
+import "package:presentor_3d/src/axes.dart";
+import "package:presentor_3d/src/light.dart";
+import "package:presentor_3d/src/render/bounce.dart";
+import "package:presentor_3d/src/render/engine.dart";
+import "package:presentor_3d/src/render/page_picture.dart";
+import "package:presentor_3d/src/render/space_view.dart";
+import "package:presentor_3d/src/shape.dart";
+import "package:presentor_3d/src/shot.dart";
+import "package:presentor_3d/src/solid.dart";
+import "package:scene_core/src/gpu/gpu.dart" as gpu;
+import "package:vector_math/vector_math.dart";
+
+/// The solids of one view as the engine draws them.
+class SpaceScene {
+  /// Creates an empty scene; [_changed] is called when something in it, such
+  /// as a model, has become ready to show.
+  SpaceScene(this._engine, this._changed) : _away = AwayPass(_engine.shaders) {
+    _scene
+      ..toneMapping = ToneMappingMode.pbrNeutral
+      ..skyEnvironment = SkyEnvironment(_sky)
+      ..directionalLight = _sun
+      ..renderQuality.tier = RenderQualityTier.high
+      ..renderQuality.adaptive = false
+      ..ambientOcclusion.method = AmbientOcclusionMethod.groundTruth
+      ..ambientOcclusion.radius = .3
+      ..ambientOcclusion.power = 1
+      ..ambientOcclusion.specularMode = SpecularAmbientOcclusionMode.simple
+      ..addRenderPass(PagesPass(_engine.shaders, () => _pages))
+      ..addRenderPass(_away)
+      ..add(Node()..addComponent(_volume))
+      ..globalIllumination.volumeMode = IrradianceVolumeMode.component
+      ..globalIllumination.receiver = IrradianceFieldReceiver.sphericalHarmonics
+      ..globalIllumination.feed = IrradianceFeed.screenSpace
+      ..globalIllumination.hysteresis = .8
+      ..globalIllumination.enabled = false;
+  }
+
+  final Engine _engine;
+  final VoidCallback _changed;
+  final Scene _scene = Scene();
+  late final _bounce = Bounce(_scene);
+  final _volume = IrradianceVolumeComponent(resolution: Vector3(14, 6, 10));
+  final AwayPass _away;
+  final _bodies = <Solid, _Body>{};
+  final _pages = <PagePicture>{};
+
+  static final _sky = GradientSkySource(
+    zenithColor: Vector3(.86, .93, 1.06),
+    horizonColor: Vector3(1, 1, 1),
+    groundColor: Vector3(.62, .58, .54),
+    sunColor: Vector3.zero(),
+  );
+
+  final _sun = DirectionalLight(
+    castsShadow: true,
+    cacheStaticShadows: false,
+    shadowCascadeCount: 2,
+    shadowFilter: DirectionalShadowFilter.pcss,
+  );
+
+  PerspectiveCamera? _camera;
+  bool _wantsAway = false;
+
+  /// The middle of what [stance] shows and how far it reaches from there, in
+  /// the engine's axes about the solid, or null when its shape knows that.
+  (Vector3, double)? boundsOf(Stance stance) =>
+      _bodies[stance.solid]?.modelBounds;
+
+  /// Brings every solid, the camera and the light to where they are now.
+  /// [dotsPerUnit] is how many dots of the screen one unit of the engine
+  /// covers in the middle of the picture.
+  void follow(
+    Iterable<Stance> stances,
+    Sight view,
+    Light light,
+    PagePicture? Function(Solid solid) pictureOf, {
+    required double dotsPerUnit,
+    required ui.Size page,
+  }) {
+    _reach(page);
+    var farthest = view.distance;
+    final gone = _bodies.keys.toSet();
+    _pages.clear();
+    for (final stance in stances) {
+      if (stance.presence <= 0) continue;
+      gone.remove(stance.solid);
+      final (middle, reach) = boundsOf(stance) ?? stance.shape.around;
+      final toSpace = stance.toSpace;
+      farthest = max(
+        farthest,
+        toSpace.transformed3(middle).distanceTo(view.eye) +
+            reach * toSpace.getMaxScaleOnAxis(),
+      );
+      final body = _bodies[stance.solid] ??= _Body(_scene, _changed);
+      final page = pictureOf(stance.solid);
+      if (page != null && stance.solid.page != null) {
+        _pages.add(page);
+        final away = (stance.toSpace.getTranslation() - view.eye).dot(
+          -view.back,
+        );
+        page.refresh(
+          dotsPerUnit *
+              unitsPerPixel *
+              stance.toSpace.getMaxScaleOnAxis() *
+              (view.distance / max(away, view.distance / 8)),
+        );
+      }
+      body.follow(
+        stance,
+        _sink * stance.toSpace as Matrix4,
+        light,
+        stance.solid.page == null ? null : page,
+      );
+    }
+    for (final solid in gone) {
+      _bodies.remove(solid)!.dispose();
+    }
+    if (!light.isFlat) {
+      _bounce.follow([
+        for (final stance in stances)
+          if (stance.presence > .5)
+            (stance.shape, _sink * stance.toSpace as Matrix4),
+      ]);
+    }
+    _light(light, min(farthest, view.distance * 6));
+    _camera = PerspectiveCamera(
+      position: _sink.transformed3(view.eye),
+      target: _sink.transformed3(view.middle),
+      up: view.up,
+      fovRadiansY: view.lens * degrees2Radians,
+      fovNear: max(.02, view.distance * .02),
+      fovFar: view.distance * 12 + 100,
+    );
+    _away
+      ..wanted = _wantsAway
+      ..far = view.distance * 4 + 20;
+  }
+
+  /// Lets light bounce in the room above the page. The light fades to that of
+  /// the open sky over the outermost cell, so the page lies a cell inside.
+  void _reach(ui.Size page) {
+    final wide = page.width * unitsPerPixel;
+    final deep = page.height * unitsPerPixel;
+    final cells = _volume.resolution - Vector3.all(1);
+    final cell = Vector3(
+      wide / (cells.x - 2 * _margin),
+      deep / 2 / (cells.y - 1),
+      deep / (cells.z - 2 * _margin),
+    );
+    final extents = Vector3(
+      cell.x * cells.x,
+      cell.y * cells.y,
+      cell.z * cells.z,
+    )..scale(.5);
+    if (_volume.extents == extents) return;
+    _volume
+      ..extents = extents
+      ..node.localTransform = Matrix4.translationValues(
+        wide / 2,
+        extents.y - cell.y,
+        deep / 2,
+      );
+    _sink.setTranslationRaw(0, -cell.y * .06, 0);
+  }
+
+  static const _margin = 1.3;
+
+  /// Moves everything a little under where the engine gathers light, which it
+  /// does at whole steps from 0: in the page itself that light would be dark.
+  final _sink = Matrix4.identity();
+
+  /// How bright the page is lit: a little over 1, for the darkening that keeps
+  /// highlights from burning out.
+  static const _bright = 1.15;
+
+  void _light(Light light, double farthest) {
+    final color = light.sunColor.linear;
+    final real = 1 - light.flat;
+    _sun
+      ..direction = -engineWayAt(light.turn, light.tilt)
+      ..color = color
+      ..intensity =
+          pi * _bright * real * light.sun / max(.25, cosOf(light.tilt))
+      ..castsShadow = real * light.sun > .001
+      ..shadowMaxDistance = farthest
+      ..shadowFadeRange = farthest * .1
+      ..shadowDepthBias = farthest * .0007
+      ..shadowNormalBias = farthest * .001
+      ..shadowSoftness = farthest * .003;
+    _scene
+      ..environmentIntensity = _bright * real * (1 - light.sun)
+      ..toneMappingStrength = real
+      ..ambientOcclusion.enabled = !light.isFlat
+      ..globalIllumination.enabled = !light.isFlat;
+  }
+
+  /// Whether every page and model is there as it is now.
+  bool get isReady =>
+      _pages.every((page) => page.isFresh) &&
+      _bodies.values.every((body) => !body.isLoading);
+
+  /// Why a model is not there, or null.
+  Object? get error =>
+      _bodies.values.map((body) => body.error).nonNulls.firstOrNull;
+
+  /// Loads the models again that did not come.
+  void retry() {
+    for (final body in _bodies.values) {
+      if (body.error != null) body.load(body.model!);
+    }
+  }
+
+  /// Draws the solids for [presenter] with [ratio] dots per pixel.
+  void present(ViewPresenter presenter, double ratio) => _scene.presentView(
+    _camera!,
+    presenter,
+    viewport: presenter.bounds,
+    pixelRatio: ratio,
+  );
+
+  /// Something flat stands among the solids, so the picture has to say how
+  /// far away everything is; [asked] is called when it did not yet.
+  void wantAway(VoidCallback asked) {
+    if (_wantsAway) return;
+    _wantsAway = true;
+    asked();
+  }
+
+  /// Draws what in [picture] is nearer than [away] over a flat thing again.
+  void paintNearer(
+    ui.Canvas canvas,
+    ui.Size size,
+    ui.Image picture,
+    double away,
+  ) {
+    final distances = _away.picture;
+    if (distances == null) return;
+    final image = gpu.gpuHost.textureToImage(distances) as ui.Image;
+    final shader = _engine.cover.fragmentShader()
+      ..setFloat(0, size.width)
+      ..setFloat(1, size.height)
+      ..setFloat(2, image.width.toDouble())
+      ..setFloat(3, image.height.toDouble())
+      ..setFloat(4, _away.far)
+      ..setFloat(5, away)
+      ..setImageSampler(0, picture, filterQuality: ui.FilterQuality.low)
+      ..setImageSampler(1, image);
+    canvas.drawRect(ui.Offset.zero & size, ui.Paint()..shader = shader);
+  }
+
+  /// The nearest solid at [position] of a view of [size], and where on its
+  /// page from 0 to 1 that is, or null for the page when it is beside it.
+  (Solid, ui.Offset?)? hit(ui.Offset position, ui.Size size) {
+    final camera = _camera;
+    if (camera == null) return null;
+    final ray = camera.screenPointToRay(
+      Vector2(position.dx, position.dy),
+      Size2D(size.width, size.height),
+    );
+    final found = _scene.raycast(ray);
+    if (found == null) return null;
+    for (final MapEntry(key: solid, value: body) in _bodies.entries) {
+      if (!body.holds(found.node)) continue;
+      final uv = body.pieceOf(found.node)?.top ?? false ? found.uv : null;
+      return (solid, uv == null ? null : ui.Offset(uv.x, uv.y));
+    }
+    return null;
+  }
+
+  /// Lets go of everything on the graphics card.
+  void dispose() {
+    for (final body in _bodies.values) {
+      body.dispose();
+    }
+    _bodies.clear();
+    _pages.clear();
+    _scene.dispose();
+  }
+}
+
+/// One solid in the engine.
+class _Body {
+  _Body(this._scene, this._changed) {
+    _scene.add(_node);
+  }
+
+  final Scene _scene;
+  final VoidCallback _changed;
+  final Node _node = Node();
+  final _pieces = <_PieceBody>[];
+  Shape? _shape;
+  bool _isGone = false;
+
+  /// Whether its model is still on its way.
+  bool isLoading = false;
+
+  /// Why its model is not there, or null.
+  Object? error;
+
+  /// The model it shows, or null for a shape of its own.
+  ModelShape? get model => switch (_shape) {
+    final ModelShape model => model,
+    _ => null,
+  };
+
+  /// What a model reaches, once it has been loaded.
+  (Vector3, double)? modelBounds;
+
+  /// Whether [node] is a surface of this solid or a part of its model.
+  bool holds(Node node) {
+    for (Node? at = node; at != null; at = at.parent) {
+      if (identical(at, _node)) return true;
+    }
+    return false;
+  }
+
+  Piece? pieceOf(Node node) =>
+      _pieces.firstWhereOrNull((it) => identical(it.node, node))?.piece;
+
+  void follow(Stance stance, Matrix4 place, Light light, PagePicture? page) {
+    if (stance.shape != _shape) _reshape(stance.shape);
+    _node.localTransform = place;
+    for (final piece in _pieces) {
+      piece.color(
+        stance.presence,
+        light.flat,
+        piece.piece.top ? page?.source : null,
+      );
+    }
+  }
+
+  void _reshape(Shape shape) {
+    final first = _shape == null;
+    _shape = shape;
+    if (shape is ModelShape) return load(shape);
+    final pieces = shape.pieces;
+    final fits =
+        !first &&
+        pieces.length == _pieces.length &&
+        pieces.indexed.every((it) => _pieces[it.$1].fits(it.$2));
+    if (fits) {
+      for (final (index, piece) in pieces.indexed) {
+        _pieces[index].become(piece);
+      }
+      return;
+    }
+    _clear();
+    for (final piece in pieces) {
+      final body = _PieceBody(piece);
+      _pieces.add(body);
+      _node.add(body.node);
+    }
+  }
+
+  /// Loads its model, also again after an [error].
+  void load(ModelShape shape) {
+    error = null;
+    isLoading = true;
+    unawaited(
+      _show(shape)
+          .onError<Object>((error, stack) {
+            if (_isGone || _shape != shape) return;
+            this.error = error;
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stack,
+                library: "presentor_3d",
+                context: ErrorDescription("while loading $shape"),
+              ),
+            );
+          })
+          .whenComplete(() {
+            if (_isGone || _shape != shape) return;
+            isLoading = false;
+            _changed();
+          }),
+    );
+  }
+
+  Future<void> _show(ModelShape shape) async {
+    final whole = await Node.fromGlbAsset(shape.asset);
+    if (_isGone || _shape != shape) return;
+    final part = shape.part;
+    final model = part == null ? whole : whole.getChildByName(part);
+    if (model == null) {
+      throw FlutterError('The model "${shape.asset}" has no part "$part".');
+    }
+    model.detach();
+    final scale = shape.scale * unitsPerPixel;
+    model.localTransform = Matrix4.diagonal3Values(scale, scale, scale);
+    _clear();
+    _node.add(model);
+    final bounds = model.combinedWorldBounds;
+    if (bounds != null) {
+      final place = Matrix4.inverted(_node.localTransform);
+      modelBounds = (
+        place.transformed3(bounds.center),
+        (bounds.max - bounds.min).length / 2,
+      );
+    }
+  }
+
+  void _clear() {
+    for (final child in _node.children.toList()) {
+      _node.remove(child);
+    }
+    _pieces.clear();
+  }
+
+  void dispose() {
+    _isGone = true;
+    _clear();
+    _scene.remove(_node);
+  }
+}
+
+/// The triangles of one surface in the engine.
+class _PieceBody {
+  _PieceBody(this.piece) {
+    node = Node(mesh: Mesh(_geometry, _material));
+  }
+
+  Piece piece;
+  late final Node node;
+
+  late final MeshGeometry _geometry = MeshGeometry.fromArrays(
+    positions: piece.positions,
+    normals: piece.normals,
+    texCoords: piece.onPage,
+    indices: piece.indices,
+    storage: GeometryStorage.updatable,
+  );
+
+  late final _material = PhysicallyBasedMaterial()
+    ..name = piece.isOpen ? Engine.thinName : "solid";
+
+  bool fits(Piece other) =>
+      other.top == piece.top &&
+      other.positions.length == piece.positions.length &&
+      listEquals(other.indices, piece.indices);
+
+  void become(Piece other) {
+    piece = other;
+    _geometry
+      ..updatePositions(other.positions)
+      ..updateNormals(other.normals);
+  }
+
+  void color(double presence, double flat, TextureSource? page) {
+    final surface = piece.surface;
+    final own = page == null ? surface.color.linear : Vector3.all(1);
+    final alpha = presence * (page == null ? surface.color.a : 1);
+    final shines = own.scaled(flat) + surface.color.linear.scaled(surface.glow);
+    _material
+      ..baseColorTexture = page
+      ..emissiveTexture = page
+      ..baseColorFactor = Vector4(own.x, own.y, own.z, alpha)
+      ..emissiveFactor = Vector4(shines.x, shines.y, shines.z, 1)
+      ..roughnessFactor = surface.rough
+      ..metallicFactor = surface.metal
+      ..doubleSided = piece.isOpen
+      ..alphaMode = alpha < 1 ? AlphaMode.blend : AlphaMode.opaque;
+  }
+}

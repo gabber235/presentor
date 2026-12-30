@@ -24,6 +24,8 @@ workspace:
   - examples/simple_presentation
   - examples/starlink
   - examples/traffic_jam
+  - packages/presentor_3d
+  - packages/presentor_3d/example
   - packages/presentor_cli
   - packages/presentor_launcher
   - packages/presentor_studio
@@ -43,6 +45,9 @@ dependencies:
   matrix4_transform: ^4.0.1
   presentor_timing: ^0.1.3 # x-release-please-version
   web: ^1.1.0
+dependency_overrides:
+  scene3d:
+    path: third_party/scene3d
 dev_dependencies:
   analyzer: ^14.7.0
   flutter_test:

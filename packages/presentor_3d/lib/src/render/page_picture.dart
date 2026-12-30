@@ -1,0 +1,236 @@
+import "dart:async";
+import "dart:ui" as ui;
+
+import "package:flutter/rendering.dart";
+import "package:flutter/widgets.dart";
+import "package:flutter_scene/scene.dart";
+import "package:scene_core/src/gpu/gpu.dart" as gpu;
+
+/// The page of one solid as a picture on its surface: drawn anew when what
+/// it shows changes or when it is seen from much nearer.
+///
+/// A card that can read Flutter's pictures copies them itself; on others the
+/// dots go through the processor.
+class PagePicture {
+  /// Creates the picture of a page of [size]; [changed] is called whenever
+  /// there is a new one.
+  PagePicture(this.changed);
+
+  /// Called when a new picture is ready to be shown.
+  final VoidCallback changed;
+
+  /// What the surface shows, or null until the first picture is ready.
+  TextureSource? get source => _source;
+  TextureSource? _source;
+
+  /// Whether what is on the surface is what the page shows now.
+  bool get isFresh => !_stale && !_busy && _raw == null && _source != null;
+
+  PageLayer? _layer;
+  Size _size = Size.zero;
+  double _density = 0;
+  bool _stale = true;
+  bool _busy = false;
+  bool _disposed = false;
+
+  gpu.Texture? _raw;
+  gpu.Texture? _kept;
+  LiveTexture? _live;
+
+  static const _densities = [1.0, 1.5, 2.0, 3.0, 4.0];
+  static const _widest = 4096.0;
+
+  /// The page now is [layer], [size] large.
+  void show(PageLayer layer, Size size) {
+    if (identical(layer, _layer) && size == _size) return;
+    _layer = layer;
+    _size = size;
+    _stale = true;
+  }
+
+  /// What the page shows has changed.
+  void markStale() => _stale = true;
+
+  /// Draws the page again when it is stale or needs more dots than it has:
+  /// [scale] is how many dots of the screen one pixel of the page covers.
+  void refresh(double scale) {
+    final most = _widest / _size.longestSide;
+    final density = _densities
+        .firstWhere((it) => it >= scale * .95, orElse: () => _densities.last)
+        .clamp(0.0, most);
+    if (density > _density || density < _density / 2.5) {
+      _density = density;
+      _stale = true;
+    }
+    if (_stale && !_busy) unawaited(_draw());
+  }
+
+  Future<void> _draw() async {
+    final layer = _layer;
+    if (layer == null || _size.isEmpty || !layer.attached) return;
+    _stale = false;
+    _busy = true;
+    try {
+      final image = await layer.draw(_size, _density);
+      final raw = gpu.gpuHost.capabilities.imageToTexture
+          ? gpu.gpuHost.imageToTexture(image)
+          : null;
+      if (raw != null) {
+        image.dispose();
+        _raw = raw;
+      } else {
+        final live = _live ??= LiveTexture(
+          sampling: const TextureSampling(
+            addressMode: gpu.SamplerAddressMode.clampToEdge,
+          ),
+        );
+        await live.update(image);
+        image.dispose();
+        _source = live;
+      }
+    } finally {
+      _busy = false;
+      if (!_disposed) changed();
+    }
+  }
+
+  /// Copies a new picture to the surface with smaller copies of itself, so
+  /// that it stays calm where it is seen small or from aside.
+  void _keep(RenderPassContext context, gpu.ShaderLibrary shaders) {
+    final raw = _raw;
+    if (raw == null) return;
+    _raw = null;
+    var kept = _kept;
+    if (kept?.width != raw.width || kept?.height != raw.height) {
+      kept = _kept = gpu.gpuContext.createTexture(
+        gpu.StorageMode.devicePrivate,
+        raw.width,
+        raw.height,
+        mipLevelCount: gpu.Texture.fullMipCount(raw.width, raw.height),
+      );
+      _source = GpuTextureSource(kept);
+    }
+    context
+      ..applyShader(shaders["Page"]!, target: kept, textures: {"page": raw})
+      ..generateMipmaps(kept!);
+  }
+
+  /// Lets go of the pictures.
+  void dispose() {
+    _disposed = true;
+    _live?.dispose();
+    _source = null;
+    _raw = null;
+    _kept = null;
+    _layer = null;
+  }
+}
+
+/// Puts new pictures of pages on their surfaces, before the solids are drawn.
+class PagesPass extends CustomRenderPass {
+  /// Creates the pass with the [shaders] of this package.
+  PagesPass(this._shaders, this._pages);
+
+  final gpu.ShaderLibrary _shaders;
+  final Iterable<PagePicture> Function() _pages;
+
+  @override
+  String get name => "pages";
+
+  @override
+  RenderStage get stage => RenderStage.beforeScene;
+
+  @override
+  void execute(RenderPassContext context) {
+    for (final page in _pages()) {
+      page._keep(context, _shaders);
+    }
+  }
+}
+
+/// Holds the drawing of a page, on the slide or for a picture alone.
+class PageLayer extends OffsetLayer {
+  /// Whether the slide shows it itself, as an ordinary drawing.
+  bool isOnSlide = true;
+
+  bool _drawing = false;
+
+  /// The page of [size] as a picture with [density] dots per pixel.
+  Future<ui.Image> draw(Size size, double density) {
+    _drawing = true;
+    try {
+      return toImage(Offset.zero & size, pixelRatio: density);
+    } finally {
+      _drawing = false;
+    }
+  }
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    if (_drawing) return super.addToScene(builder);
+    if (isOnSlide) return super.addToScene(builder);
+    final aside = ui.SceneBuilder();
+    super.addToScene(aside);
+    aside.build().dispose();
+    engineLayer = builder.pushOffset(
+      0,
+      0,
+      oldLayer: engineLayer as ui.OffsetEngineLayer?,
+    );
+    builder.pop();
+  }
+}
+
+/// Tells when anything in it is drawn differently, in the frame in which that
+/// happens, however deep in it the change is.
+class ChangeSensor extends SingleChildRenderObjectWidget {
+  /// Watches [child].
+  const ChangeSensor({required this.changed, super.child, super.key});
+
+  /// Called while the frame with the change is put together.
+  final VoidCallback changed;
+
+  @override
+  RenderChangeSensor createRenderObject(BuildContext context) =>
+      RenderChangeSensor(changed);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderChangeSensor renderObject,
+  ) => renderObject.changed = changed;
+}
+
+/// The render object of a [ChangeSensor].
+class RenderChangeSensor extends RenderProxyBox {
+  /// Creates the sensor.
+  RenderChangeSensor(this.changed);
+
+  /// Called while the frame with the change is put together.
+  VoidCallback changed;
+
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      context.pushLayer(_SensorLayer(() => changed()), super.paint, offset);
+}
+
+class _SensorLayer extends ContainerLayer {
+  _SensorLayer(this._changed);
+
+  final VoidCallback _changed;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    _changed();
+    engineLayer = builder.pushOffset(
+      0,
+      0,
+      oldLayer: engineLayer as ui.OffsetEngineLayer?,
+    );
+    addChildrenToScene(builder);
+    builder.pop();
+  }
+}
