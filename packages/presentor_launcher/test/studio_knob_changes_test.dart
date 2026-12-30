@@ -447,7 +447,7 @@ void main() {
       _Page("One", [scores]),
     ]);
     expect(
-      find.textContaining("row 2"),
+      find.textContaining("Row 2"),
       findsOneWidget,
       reason: "the presenter should read which row is wrong",
     );
@@ -546,7 +546,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(folder.saved("accent"), "#112233", reason: "Enter takes a swatch");
-    await tabTo("Pick a colour");
+    await tabTo("Pick a color");
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     await tabTo("Hue");

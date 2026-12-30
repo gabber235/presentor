@@ -296,12 +296,13 @@ extension StudioConflictSettling on StudioConflict {
   StudioChange taking(Object? side, {required StudioRows rows}) {
     final change = StudioChange(_edits(side, rows), whole: true);
     if (rows.apply(change).skipped.isEmpty) return change;
-    throw const FormatException("It does not fit what the file holds");
+    throw const FormatException("It no longer matches the saved data.");
   }
 
   List<RowEdit> _edits(Object? side, StudioRows rows) {
     final table = described;
-    if (table == null) throw FormatException("There is no table ${this.table}");
+    if (table == null)
+      throw FormatException('The studio file has no "${this.table}" table.');
     final held = rows.held(table, key);
     if (column case final column?) {
       if (held != null) {
@@ -350,7 +351,13 @@ extension StudioConflictSettling on StudioConflict {
     final table = described!;
     if (rows.unreadable(table, row) case final why?) {
       throw FormatException(
-        column == null ? why : "What it belongs to was removed since",
+        column == null
+            ? why
+            : switch (table) {
+                StudioTable.clips => "The clip was removed.",
+                StudioTable.notes => "The note was removed.",
+                _ => "The item was removed.",
+              },
       );
     }
     return RowEdit(

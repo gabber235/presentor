@@ -94,7 +94,7 @@ class _TopBar extends StatelessWidget {
           ],
           if (studio.conflictCount case final left when left > 0) ...[
             Tooltip(
-              message: "A merge left two versions here. Choose between them",
+              message: "Compare versions and choose what to keep",
               child: _ChromeButton(
                 key: const ValueKey("studio_conflicts"),
                 label: MediaQuery.sizeOf(context).width >= 1100

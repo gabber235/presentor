@@ -87,8 +87,8 @@ class _SettingsState extends State<_Settings> {
               key: const ValueKey("studio_handles"),
               visualDensity: VisualDensity.compact,
               tooltip: _studio.showsHandles
-                  ? "Hide the handles on the slide"
-                  : "Show the handles on the slide",
+                  ? "Hide slide handles"
+                  : "Show slide handles",
               icon: Icon(
                 _studio.showsHandles
                     ? Icons.control_camera_rounded
@@ -109,20 +109,20 @@ class _SettingsState extends State<_Settings> {
           ),
         for (final name in shared)
           _SettingsNote(
-            "Two knobs of this talk are called $name, so they change "
-            "together. Give each its own name in the code.",
+            'Settings named "$name" change together. Give each a unique name '
+            "in the code.",
           ),
         if (sections.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              "Nothing found",
+              "No matching settings",
               style: 13.0.chrome(color: ChromeColors.muted),
             ),
           ),
         ...sections,
         if (unoffered.isNotEmpty && _query.isEmpty) ...[
-          const _SettingsHeading("Saved, but no longer offered"),
+          const _SettingsHeading("Saved settings without controls"),
           for (final MapEntry(key: name, :value) in unoffered.entries)
             _UnofferedLine(
               name: name,
@@ -337,7 +337,7 @@ class _UnofferedLine extends StatelessWidget {
       ),
       IconButton(
         visualDensity: VisualDensity.compact,
-        tooltip: "Forget $name",
+        tooltip: "Remove the saved value for $name",
         icon: const Icon(Icons.close_rounded, size: 15),
         color: ChromeColors.muted,
         onPressed: onForget,
@@ -398,18 +398,34 @@ class _SettingsSearch extends StatelessWidget {
 
 /// What the controls draw on the slide. It follows the studio by itself, so
 /// pointing at a handle does not build the slide again.
-class _SlideHandles extends StatelessWidget {
+class _SlideHandles extends StatefulWidget {
   const _SlideHandles({required this.studio});
 
   final StudioController studio;
 
   @override
+  State<_SlideHandles> createState() => _SlideHandlesState();
+}
+
+class _SlideHandlesState extends State<_SlideHandles> {
+  StudioController get _studio => widget.studio;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final signals = Presentation.maybeSignalsOf(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _studio.readsWith(signals);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: studio,
+    listenable: _studio,
     builder: (context, _) => KnobHandles(
-      controls: studio.handled,
-      active: studio.activeControl,
-      onActive: studio.pointAt,
+      controls: _studio.handled,
+      active: _studio.activeControl,
+      onActive: _studio.pointAt,
     ),
   );
 }

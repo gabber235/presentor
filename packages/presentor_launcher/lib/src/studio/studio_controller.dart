@@ -1,5 +1,6 @@
 import "dart:async";
 import "dart:collection";
+import "dart:convert";
 import "dart:math";
 
 import "package:collection/collection.dart";
@@ -28,6 +29,7 @@ part "studio_knobs.dart";
 part "studio_notes.dart";
 part "studio_playing.dart";
 part "studio_timing_edits.dart";
+part "studio_words.dart";
 
 /// The state of the launcher's studio for one talk: its timeline, the one
 /// a film follows and `presentor studio show` prints
@@ -142,6 +144,15 @@ class StudioController extends ChangeNotifier {
   /// What the file holds with the edits sent and not yet written, and that
   /// with what is only shown: a drag or a version of a conflict.
   late StudioRows _kept = _file;
+
+  /// What all at once can settle of the choices in [rows].
+  ({StudioRows? rows, Map<VersionOrigin, bool> can}) _everyOf = (
+    rows: null,
+    can: const {},
+  );
+
+  /// The signals of the slide in the preview, which know what it read.
+  Signals? _slideSignals;
   late StudioRows _shown = _file;
   ConflictVersion? _lookedAt;
   ConflictVersion? _heard;
@@ -697,11 +708,15 @@ class StudioController extends ChangeNotifier {
         _show();
         final merged = rows.conflicts.toSet().difference({...before.conflicts});
         if (merged.isNotEmpty) {
-          final count = merged.length;
-          return _say(
-            "A merge left more than one version of $count "
-            "value${count == 1 ? "" : "s"}",
+          final added = merged.whereNot(
+            (conflict) => before.conflicts.any(conflict.isWith),
           );
+          return _say(switch (added.length) {
+            0 when merged.length == 1 => "1 choice changed",
+            0 => "${merged.length} choices changed",
+            1 => "1 new choice to make",
+            final count => "$count new choices to make",
+          });
         }
         if (_sayAnswered(before) || change.isEmpty) return;
         _say(describeChange(change));
@@ -1044,10 +1059,7 @@ class StudioController extends ChangeNotifier {
   /// something else there by then.
   void _sayLeftOut(String what, AppliedChange? applied) {
     if (applied == null || applied.skipped.isEmpty) return;
-    _say(
-      "$what ${describeChange(applied.skipped)}: another process changed it "
-      "since",
-    );
+    _say("$what ${describeChange(applied.skipped)}. The talk changed.");
     _notify();
   }
 
@@ -1234,10 +1246,7 @@ class StudioController extends ChangeNotifier {
   bool _refuses() {
     if (!looking) return false;
     look(null);
-    _say(
-      "Not changed, since another version was on the slide. Now you can "
-      "change it",
-    );
+    _say("Preview closed. Your edit wasn't saved. Try again.");
     _notify();
     return true;
   }
@@ -1298,67 +1307,6 @@ class _Pending {
   final StudioChange change;
   final _Kind kind;
   final done = Completer<AppliedChange?>();
-}
-
-/// What [change] writes, said in a line for a toast, one part per edit
-/// and read through its table's description ([StudioTable.showCell]),
-/// such as `hold of Launch/intro 2290ms → 3790ms` or `gain of tick -3dB →
-/// -9dB` where it says what was held ([RowEdit.were]), or `hold of
-/// Launch/orbit` where it does not: what another process changed
-/// ([StudioLayerDiff.changeTo]), and what an undo skipped. A patch of some
-/// columns of a row says those columns.
-String describeChange(StudioChange change) {
-  final lines = [for (final edit in change.edits) _describe(edit)];
-  if (lines.isEmpty) return "nothing";
-  final more = lines.length - 1;
-  return "${lines.first}${more == 0 ? "" : " and $more more"}";
-}
-
-String _describe(RowEdit edit) {
-  final table = edit.table;
-  final were = edit.were;
-  final row = edit.row;
-  if (table.name == StudioTable.conflicts.name) {
-    return "the choice for ${edit.key.join(" ").trim()}";
-  }
-  if (table.name == StudioTable.settings.name) {
-    final key = "${edit.key.first}";
-    if (!edit.isRow) return "every setting of $key";
-    final name = "${edit.key.last} of $key";
-    if (were == null) return name;
-    String shown(Map<String, Object?>? row) => switch (row) {
-      null => "code",
-      final row =>
-        table.showCell(
-              edit.key,
-              SettingField.value.columnName,
-              row[SettingField.value.columnName],
-            ) ??
-            "?",
-    };
-    return "$name ${shown(were.row)} → ${shown(row)}";
-  }
-  final noun = switch (table.commands) {
-    NounCommands(:final noun) => noun,
-    _ => table.name,
-  };
-  final named = "$noun ${edit.key.join(" ")}";
-  if (were == null) return named;
-  final was = were.row;
-  if (row == null) return was == null ? named : "$named removed";
-  if (was == null) return edit.patch ? named : "$named added";
-  for (final column in table.columns) {
-    final name = column.columnName;
-    if (column.isKey || !row.containsKey(name) || !was.containsKey(name)) {
-      continue;
-    }
-    if (RowEdit.same({name: was[name]}, {name: row[name]})) continue;
-    String shown(Object? stored) =>
-        table.showCell(edit.key, name, stored) ?? "?";
-    return "${column.word} of ${edit.key.join(" ")} "
-        "${shown(was[name])} → ${shown(row[name])}";
-  }
-  return "$named changed";
 }
 
 /// The short name of a stage, a beat or a mark of one in the editor.

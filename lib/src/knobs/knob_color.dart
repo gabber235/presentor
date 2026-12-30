@@ -124,7 +124,7 @@ class _KnobColorState extends State<KnobColor> with HoldsEdit {
           children: [
             _swatch(
               edit.value,
-              label: "Pick a colour",
+              label: "Pick a color",
               onTap: () => setState(() => _open = !_open),
               size: const Size(44, 32),
               chosen: _open,

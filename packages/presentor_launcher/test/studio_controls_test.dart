@@ -320,7 +320,7 @@ void main() {
     tester,
   ) async {
     await tester.openStage(folder, slide: [_speed]);
-    final back = inLine("Speed", find.byTooltip("Back to what the code says"));
+    final back = inLine("Speed", find.byTooltip("Reset to talk default"));
     expect(back, findsNothing, reason: "nothing was changed yet");
     final speed = inLine("Speed", find.byType(TextField));
     await tester.tap(speed);
@@ -403,7 +403,7 @@ void main() {
       reason: "the slide should show both",
     );
     expect(
-      find.byTooltip("Back to what the code says"),
+      find.byTooltip("Reset to talk default"),
       findsNWidgets(2),
       reason: "the panel and the changed knob in it should be marked",
     );
@@ -431,7 +431,7 @@ void main() {
       );
       while (tester.takeException() != null) {}
       expect(
-        find.text("Broken does not work: no sun"),
+        find.text("Can't show Broken. no sun"),
         findsNWidgets(2),
         reason: "the settings and the slide should say what went wrong",
       );
@@ -464,7 +464,7 @@ void main() {
       ..save("oldName", 4);
     final studio = await tester.openStage(folder, talk: [_side]);
     expect(
-      inLine("Side", find.textContaining("A saved value is not used")),
+      inLine("Side", find.textContaining("The slide uses the default.")),
       findsOneWidget,
       reason: "a refused value should not be lost silently",
     );
@@ -473,10 +473,8 @@ void main() {
       findsOneWidget,
       reason: "a value without a knob should be shown too",
     );
-    await tester.tap(find.byTooltip("Forget oldName"));
-    await tester.tap(
-      inLine("Side", find.byTooltip("Back to what the code says")),
-    );
+    await tester.tap(find.byTooltip("Remove the saved value for oldName"));
+    await tester.tap(inLine("Side", find.byTooltip("Reset to talk default")));
     await tester.pumpAndSettle();
     expect(
       (folder.saved("oldName"), folder.saved("side")),

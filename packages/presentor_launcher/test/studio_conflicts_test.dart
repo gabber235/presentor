@@ -423,7 +423,7 @@ void main() {
 
     expect(
       (_button.evaluate().length, _panel.evaluate().length, studio.toast),
-      (1, 1, "A merge left more than one version of 1 value"),
+      (1, 1, "1 new choice to make"),
       reason: "the choice should show without opening the talk again",
     );
     expect(
@@ -609,7 +609,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.textContaining("This version does not fit any more."),
+        find.textContaining(
+          "This version is unavailable. The clip was removed.",
+        ),
         findsWidgets,
         reason: "a version nothing can hold should say why",
       );

@@ -72,6 +72,18 @@ class _ConflictPanelState extends State<_ConflictPanel> {
     if (_studio.lookedAt == version) _studio.look(_picked);
   }
 
+  String _introduce(List<ConflictVersion> versions) {
+    if (!versions.any(
+      (one) => one.origin != VersionOrigin.inUse && one.change != null,
+    )) {
+      return "Only the current version is available. You can decide later.";
+    }
+    return [
+      "Different copies of this talk had different edits here.",
+      if (!_studio.playing && !_studio.recording) "Hover to compare.",
+    ].join(" ");
+  }
+
   @override
   Widget build(BuildContext context) {
     final conflict = widget.conflict;
@@ -125,14 +137,10 @@ class _ConflictPanelState extends State<_ConflictPanel> {
                 ],
               ),
             ),
-            Text(switch (conflict.versions.length) {
-              2 =>
-                "A merge found two versions of this. Both stay until you "
-                    "choose.",
-              final count =>
-                "Merges found $count versions of this. All of them stay until "
-                    "you choose.",
-            }, style: 12.0.chrome(color: ChromeColors.muted)),
+            Text(
+              _introduce(versions),
+              style: 12.0.chrome(color: ChromeColors.muted),
+            ),
             const SizedBox(height: 12),
             Text(what, style: 17.0.chrome(weight: 650)),
             const SizedBox(height: 2),
@@ -151,12 +159,12 @@ class _ConflictPanelState extends State<_ConflictPanel> {
             if (all.length > 1) ...[
               const SizedBox(height: 4),
               Text(
-                "All ${all.length} at once",
+                "${all.length} choices left in this talk",
                 style: 12.0.chrome(color: ChromeColors.muted),
               ),
               for (final (origin, words) in [
-                (VersionOrigin.inUse, "Keep everything as it is now"),
-                (VersionOrigin.other, "Use the other version everywhere"),
+                (VersionOrigin.inUse, "Keep all current versions"),
+                (VersionOrigin.other, "Use the other version when possible"),
               ])
                 TextButton(
                   key: ValueKey(("every", origin)),
@@ -166,12 +174,17 @@ class _ConflictPanelState extends State<_ConflictPanel> {
                     minimumSize: const Size(0, 28),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     foregroundColor: ChromeColors.text,
+                    disabledForegroundColor: ChromeColors.muted.withValues(
+                      alpha: 0.55,
+                    ),
                     textStyle: 13.0.chrome(weight: 550),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(6),
                     ),
                   ),
-                  onPressed: () => _choose(() => _studio.chooseEvery(origin)),
+                  onPressed: _studio.canChooseEvery(origin)
+                      ? () => _choose(() => _studio.chooseEvery(origin))
+                      : null,
                   child: Text(words),
                 ),
             ],
@@ -203,19 +216,50 @@ class _VersionCard extends StatelessWidget {
 
   bool get _inUse => version.origin == VersionOrigin.inUse;
 
-  String get _title => switch (version) {
-    ConflictVersion(origin: VersionOrigin.inUse) => "In use now",
-    ConflictVersion(origin: VersionOrigin.before) => "Before the last edit",
-    ConflictVersion(:final number?) => "Other version $number",
-    _ => "The other version",
+  List<String> get _titles => switch (version) {
+    ConflictVersion(origin: VersionOrigin.inUse) => const [
+      "Current version",
+      "Current",
+    ],
+    ConflictVersion(origin: VersionOrigin.before) => const ["Earlier version"],
+    ConflictVersion(:final number?) => ["Other version $number"],
+    _ => const ["Other version"],
   };
+
+  /// What the version is of where it is one without it: a clip or a note.
+  String? get _absent {
+    final conflict = version.conflict;
+    final isAbsent = conflict.column == null
+        ? version.side == null
+        : version.isGone;
+    return switch (conflict.described) {
+      StudioTable.clips when isAbsent => "clip",
+      StudioTable.notes when isAbsent => "note",
+      _ => null,
+    };
+  }
+
+  String get _act => switch (_absent) {
+    null => _inUse ? "Keep this" : "Use this",
+    _ when _inUse => "Leave out",
+    final noun => "Remove $noun",
+  };
+
+  /// What there is to see of a version other than the one in use.
+  String get _seen {
+    if (version.change == null) return "No preview";
+    final knob = studio.knobOfConflict(version.conflict);
+    return knob == null || studio.isRead(knob)
+        ? "In preview"
+        : "No change here now";
+  }
 
   @override
   Widget build(BuildContext context) {
     final shown = _inUse
-        ? studio.lookedAt == null || studio.lookedAt == version
-        : studio.lookedAt == version;
-    final onSlide = studio.knobOfConflict(version.conflict) != null;
+        ? !studio.looking
+        : studio.looking && studio.lookedAt == version;
+    final isUnavailable = version.change == null;
     final sounds =
         version.conflict.table == StudioTable.clips.name &&
         version.change != null &&
@@ -254,20 +298,30 @@ class _VersionCard extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              _title,
+                            _FirstThatFits(
+                              _titles,
                               style: 12.0.chrome(
                                 weight: 600,
                                 color: ChromeColors.muted,
                               ),
                             ),
-                            Visibility.maintain(
-                              visible: shown,
-                              child: Text(
-                                onSlide ? "On the slide" : "On the timeline",
-                                style: 11.0.chrome(color: StudioColors.accent),
+                            if (!_inUse)
+                              Visibility(
+                                visible: shown || isUnavailable,
+                                maintainSize: true,
+                                maintainAnimation: true,
+                                maintainState: true,
+                                child: Text(
+                                  _seen,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: 11.0.chrome(
+                                    color: isUnavailable
+                                        ? ChromeColors.muted
+                                        : StudioColors.accent,
+                                  ),
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),
@@ -287,7 +341,7 @@ class _VersionCard extends StatelessWidget {
                         ),
                       _ChromeButton(
                         key: ValueKey(("choose", version.name)),
-                        label: _inUse ? "Keep this" : "Use this",
+                        label: _act,
                         on: true,
                         onPressed: version.change == null ? null : onChoose,
                       ),
@@ -300,13 +354,14 @@ class _VersionCard extends StatelessWidget {
                   ),
                   if (version.ends case final ends when ends.isNotEmpty)
                     Text(
-                      "This also removes what else you can choose: "
-                      "${ends.map((one) => studio.describe(one).what).join(", ")}",
+                      "This also clears the choice"
+                      "${ends.length == 1 ? "" : "s"} for "
+                      "${_listed([for (final one in ends) studio.describe(one).what])}.",
                       style: 12.0.chrome(color: StudioColors.problem),
                     ),
                   if (version.problem case final problem?)
                     Text(
-                      "This version does not fit any more. $problem",
+                      "This version is unavailable. $problem",
                       style: 12.0.chrome(color: StudioColors.problem),
                     ),
                 ],
@@ -334,6 +389,18 @@ class _VersionValue extends StatelessWidget {
 
   StudioConflict get _conflict => version.conflict;
 
+  /// What the other versions say of what this one does, that in use first.
+  List<String> _others(String Function(ConflictVersion version) say) => [
+    for (final other in versions)
+      if (other.name != version.name) say(other),
+  ];
+
+  _Said _saidBeside(String Function(ConflictVersion version) say) => _Said(
+    say(version),
+    others: _others(say),
+    marks: version.origin != VersionOrigin.inUse,
+  );
+
   static Object? _valueIn(StudioConflict conflict, Object? side) =>
       switch (side) {
         final Map<String, Object?> row => row[SettingField.value.columnName],
@@ -343,13 +410,31 @@ class _VersionValue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final table = _conflict.described;
-    if (table == null) return _Said(_conflict.show(version.side));
+    if (table == null) {
+      return _saidBeside((version) => _conflict.show(version.side));
+    }
     if (table.name != StudioTable.settings.name) return _facts(table);
     final setting = StudioSetting.named("${_conflict.key.last}");
     Object? read(Object? side) =>
         setting?.value.load(_valueIn(_conflict, side));
     final value = read(version.side);
     if (studio.knobOfConflict(_conflict) case final knob?) {
+      if (knob.kind is TextKind) {
+        final coded = studio.codedValueOf(knob);
+        String say(ConflictVersion version) {
+          final value = read(version.side) ?? coded;
+          return knob.problemOf(value) == null
+              ? knob.describe(value)
+              : "$value";
+        }
+
+        return _KnobNote(
+          knob: knob,
+          saved: value,
+          coded: coded,
+          child: _saidBeside(say),
+        );
+      }
       return _KnobVersion(
         knob: knob,
         saved: value,
@@ -360,7 +445,13 @@ class _VersionValue extends StatelessWidget {
       );
     }
     return _Said(switch (value) {
-      null => "What the code says",
+      null when _valueIn(_conflict, version.side) != null =>
+        "${_valueIn(_conflict, version.side)}",
+      null
+          when setting == StudioSetting.hold &&
+              studio.voiceOf("${_conflict.key.first}") != null =>
+        "Follows the voice",
+      null => "Talk default",
       final Duration time => studioTime(time),
       final double speed => speedText(speed),
       final value => "$value",
@@ -372,7 +463,11 @@ class _VersionValue extends StatelessWidget {
   Widget _facts(StudioTable table) {
     if (version.isGone) return const _Said("Removed", gone: true);
     if (_conflict.column case final column?) {
-      return _Said(_said(table, column, {column: version.side}));
+      return _saidBeside(
+        (version) => version.isGone
+            ? ""
+            : studio.sayCell(table, column, {column: version.side}),
+      );
     }
     final row = version.side;
     if (row is! Map<String, Object?>) return const _Said("Removed", gone: true);
@@ -391,45 +486,216 @@ class _VersionValue extends StatelessWidget {
       children: [
         for (final column in columns)
           _Fact(
-            _conflict.wordFor(column.columnName),
-            _said(table, column.columnName, row),
+            table.wordFor(column.columnName),
+            studio.sayCell(table, column.columnName, row),
           ),
       ],
     );
   }
-
-  String _said(StudioTable table, String name, Map<String, Object?> row) {
-    final column = table.column(name);
-    final value = column?.kindIn(row)?.load(row[name]) ?? column?.fallback;
-    return switch (value) {
-      null => "Not set",
-      final Duration time => studioTime(time),
-      final double gain => StudioValue.decibels.show(gain),
-      final bool on => on ? "On" : "Off",
-      final String hash when name == ClipField.sound.columnName =>
-        studio.nameOfSound(hash) ?? hash,
-      final String key when name == ClipField.key.columnName => studioName(key),
-      final value => "$value",
-    };
-  }
 }
 
-class _Said extends StatelessWidget {
-  const _Said(this.text, {this.gone = false});
+/// The first of [texts] there is room for on one line, or the last.
+class _FirstThatFits extends StatelessWidget {
+  const _FirstThatFits(this.texts, {required this.style});
+
+  final List<String> texts;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => Text(
+      texts.firstWhere(
+        (text) => !_isCut(context, text, style, box.maxWidth, lines: 1),
+        orElse: () => texts.last,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    ),
+  );
+}
+
+/// Whether [text] needs more than [lines] of [width].
+bool _isCut(
+  BuildContext context,
+  String text,
+  TextStyle style,
+  double width, {
+  required int lines,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: lines,
+  )..layout(maxWidth: width);
+  final cut = painter.didExceedMaxLines;
+  painter.dispose();
+  return cut;
+}
+
+String _listed(List<String> names) => names.length < 2
+    ? names.join()
+    : "${names.take(names.length - 1).join(", ")} and ${names.last}";
+
+/// The words of a version. A text there is no room for starts at what sets it
+/// apart from the [others], which it marks where it [marks] them, and shows
+/// all of it on request.
+class _Said extends StatefulWidget {
+  const _Said(
+    this.text, {
+    this.others = const [],
+    this.marks = false,
+    this.gone = false,
+  });
 
   final String text;
+
+  /// What the other versions say, that in use first.
+  final List<String> others;
+  final bool marks;
   final bool gone;
 
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    maxLines: 6,
-    overflow: TextOverflow.ellipsis,
-    style: 15.0.chrome(
+  State<_Said> createState() => _SaidState();
+}
+
+class _SaidState extends State<_Said> {
+  static const _lines = 6;
+
+  /// How much of what is the same goes before the difference.
+  static const _lead = 40;
+
+  bool _all = false;
+
+  /// How many characters of [one] and [other] are the same, from the start.
+  static int _shared(String one, String other) {
+    final most = min(one.length, other.length);
+    var at = 0;
+    while (at < most && one[at] == other[at]) {
+      at++;
+    }
+    return at;
+  }
+
+  /// Where the text starts to differ from any of the others.
+  int get _apart =>
+      [
+        for (final other in widget.others)
+          if (other != widget.text) _shared(widget.text, other),
+      ].minOrNull ??
+      0;
+
+  /// The words that differ from the version in use.
+  ({int start, int end}) get _difference {
+    final text = widget.text;
+    final used = widget.others.first;
+    final start = _shared(text, used);
+    var end = text.length;
+    var back = used.length;
+    while (end > start && back > start && text[end - 1] == used[back - 1]) {
+      end--;
+      back--;
+    }
+    final space = RegExp(r"\s");
+    return (
+      start: start == 0 ? 0 : text.lastIndexOf(space, start - 1) + 1,
+      end: switch (text.indexOf(space, end)) {
+        -1 => text.length,
+        final next => next,
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _Said(:text, :others, :marks, :gone) = widget;
+    final style = 15.0.chrome(
       weight: 600,
       color: gone ? ChromeColors.muted : ChromeColors.text,
-    ),
-  );
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (!_isCut(context, text, style, box.maxWidth, lines: _lines)) {
+          return Text(text, style: style);
+        }
+        final lead = _apart - _lead;
+        final from = _all || lead <= 0 ? 0 : text.lastIndexOf(" ", lead) + 1;
+        final (:start, :end) = marks && others.isNotEmpty
+            ? _difference
+            : (start: text.length, end: text.length);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text.rich(
+              TextSpan(
+                children: [
+                  if (from > 0) const TextSpan(text: "… "),
+                  TextSpan(text: text.substring(from, max(from, start))),
+                  TextSpan(
+                    text: text.substring(max(from, start), max(from, end)),
+                    style: const TextStyle(color: StudioColors.accent),
+                  ),
+                  TextSpan(text: text.substring(max(from, end))),
+                ],
+              ),
+              maxLines: _all ? null : _lines,
+              overflow: _all ? null : TextOverflow.ellipsis,
+              style: style,
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                minimumSize: const Size(0, 24),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: const Color(0xFFC6BAFF),
+                textStyle: 12.0.chrome(weight: 550),
+              ),
+              onPressed: () => setState(() => _all = !_all),
+              child: Text(_all ? "Show less" : "Show all"),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Says under [child], the value of a knob, where it is not one the version
+/// saves or not one the talk takes.
+class _KnobNote extends StatelessWidget {
+  const _KnobNote({
+    required this.knob,
+    required this.saved,
+    required this.coded,
+    required this.child,
+  });
+
+  final Knob<Object> knob;
+  final Object? saved;
+
+  /// What the code gives, as it is saved, which a version without a value has.
+  final Object coded;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final problem = knob.problemOf(saved ?? coded);
+    if (saved != null && problem == null) return child;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 4,
+      children: [
+        child,
+        Text(
+          problem ?? "Talk default",
+          style: 12.0.chrome(
+            color: problem == null ? ChromeColors.muted : StudioColors.problem,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// The value [saved] of a knob: a colour with its colour, rows with what sets
@@ -470,8 +736,7 @@ class _KnobVersion extends StatelessWidget {
       IntegerKind() ||
       DurationKind() ||
       ToggleKind() ||
-      ChoiceKind() ||
-      TextKind() => _Said(knob.describe(value)),
+      ChoiceKind() => _Said(knob.describe(value)),
       final PositionKind kind => _Said(_place(kind.load(value))),
       final BoxKind kind => _Said(_box(kind.load(value))),
       _ => ExcludeFocus(
@@ -483,22 +748,7 @@ class _KnobVersion extends StatelessWidget {
         ),
       ),
     };
-    if (saved != null && problem == null) return shown;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 4,
-      children: [
-        shown,
-        Text(
-          problem == null
-              ? "What the code says"
-              : "The talk does not take this. $problem",
-          style: 12.0.chrome(
-            color: problem == null ? ChromeColors.muted : StudioColors.problem,
-          ),
-        ),
-      ],
-    );
+    return _KnobNote(knob: knob, saved: saved, coded: coded, child: shown);
   }
 
   static final _number = const NumberKind().show;
@@ -652,7 +902,7 @@ class _RowsVersion extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 20, top: 3),
             child: Text(
-              left == 1 ? "1 row is the same" : "$left rows are the same",
+              left == 1 ? "1 unchanged row" : "$left unchanged rows",
               style: 12.0.chrome(color: ChromeColors.muted),
             ),
           ),
@@ -698,6 +948,7 @@ class _RowsVersion extends StatelessWidget {
                   row,
                   gone: gone,
                   differs: !gone && !_same(field, was, now),
+                  isWhole: beside == null || icon != null,
                 ),
               ),
           ],
@@ -711,6 +962,7 @@ class _RowsVersion extends StatelessWidget {
     KnobValues row, {
     required bool gone,
     required bool differs,
+    required bool isWhole,
   }) => Padding(
     padding: const EdgeInsets.only(right: 6),
     child: Row(
@@ -729,8 +981,8 @@ class _RowsVersion extends StatelessWidget {
         Flexible(
           child: Text(
             field.describe(row.savedOf(field)),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+            maxLines: isWhole ? null : 2,
+            overflow: isWhole ? null : TextOverflow.ellipsis,
             style: 13.0
                 .chrome(
                   weight: differs ? 650 : 500,
@@ -742,6 +994,145 @@ class _RowsVersion extends StatelessWidget {
                 )
                 .copyWith(decoration: gone ? TextDecoration.lineThrough : null),
           ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The [child] of the inspector, which scrolls, and under it how many versions
+/// of the choice in [panel] are still below what is in view.
+class _VersionsBelow extends StatefulWidget {
+  const _VersionsBelow({required this.panel, required this.child});
+
+  final GlobalKey panel;
+  final Widget child;
+
+  @override
+  State<_VersionsBelow> createState() => _VersionsBelowState();
+}
+
+class _VersionsBelowState extends State<_VersionsBelow> {
+  /// How much of a card has to be in view to see that it is there: its title.
+  static const _head = 40.0;
+
+  final _view = GlobalKey();
+  final _scroll = ScrollController();
+  final _below = ValueNotifier(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _countSoon();
+  }
+
+  @override
+  void didUpdateWidget(_VersionsBelow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _countSoon();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _below.dispose();
+    super.dispose();
+  }
+
+  void _countSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) _below.value = _hidden.length;
+  });
+
+  /// The cards whose title is below what is in view, the nearest first.
+  List<RenderBox> get _hidden {
+    final view = _view.currentContext!.findRenderObject()! as RenderBox;
+    final cards = <RenderBox>[];
+    void find(Element element) {
+      if (element.widget is! _VersionCard) {
+        return element.visitChildElements(find);
+      }
+      final card = element.renderObject! as RenderBox;
+      final head = card.localToGlobal(const Offset(0, _head), ancestor: view);
+      if (head.dy > view.size.height) cards.add(card);
+    }
+
+    widget.panel.currentContext?.visitChildElements(find);
+    return cards;
+  }
+
+  void _goOn() {
+    final next = _hidden.firstOrNull;
+    if (next == null) return;
+    final view = RenderAbstractViewport.of(next);
+    final to = min(
+      view.getOffsetToReveal(next, 1).offset,
+      view.getOffsetToReveal(next, 0).offset,
+    );
+    unawaited(
+      _scroll.animateTo(
+        min(to, _scroll.position.maxScrollExtent),
+        duration: 180.ms,
+        curve: Curves.easeOut,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<Notification>(
+    onNotification: (notification) {
+      if (notification is ScrollUpdateNotification ||
+          notification is ScrollMetricsNotification) {
+        _countSoon();
+      }
+      return false;
+    },
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            key: _view,
+            controller: _scroll,
+            child: widget.child,
+          ),
+        ),
+        ValueListenableBuilder(
+          valueListenable: _below,
+          builder: (context, below, _) => below == 0
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Material(
+                    key: const ValueKey("versions_below"),
+                    color: StudioColors.field,
+                    borderRadius: BorderRadius.circular(8),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      canRequestFocus: false,
+                      onTap: _goOn,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          spacing: 4,
+                          children: [
+                            Text(
+                              below == 1
+                                  ? "1 more version below"
+                                  : "$below more versions below",
+                              style: 12.0.chrome(weight: 600),
+                            ),
+                            const Icon(
+                              Icons.arrow_downward_rounded,
+                              size: 14,
+                              color: ChromeColors.text,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
         ),
       ],
     ),

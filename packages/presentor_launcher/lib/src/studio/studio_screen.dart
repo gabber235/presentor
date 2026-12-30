@@ -4,6 +4,7 @@ import "dart:math";
 import "package:collection/collection.dart";
 import "package:desktop_drop/desktop_drop.dart";
 import "package:flutter/gestures.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";

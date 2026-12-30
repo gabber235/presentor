@@ -181,10 +181,7 @@ class KnobControl<T extends Object> extends StatelessWidget {
       spacing: 6,
       children: [
         _Told(child: line),
-        Text(
-          "A saved value is not used. $problem",
-          style: 12.0.chrome(color: StudioColors.problem),
-        ),
+        Text(problem, style: 12.0.chrome(color: StudioColors.problem)),
       ],
     );
   }
@@ -384,7 +381,7 @@ class _Failed extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
-            "${scope.label} does not work: $_reason",
+            "Can't show ${scope.label}. $_reason",
             maxLines: 5,
             overflow: TextOverflow.ellipsis,
             style: 12.0.chrome(color: StudioColors.problem),

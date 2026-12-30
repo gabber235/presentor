@@ -1,6 +1,8 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:flutter/gestures.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -14,6 +16,8 @@ import "knob_studio.dart";
 final _height = Knob.number("height", 40, min: 0, max: 90);
 final _ship = Knob.text("ship", "Aurora");
 final _label = Knob.position("label", const Offset(20, 100));
+final _depth = Knob.number("depth", 5, min: 0, max: 9);
+final _crew = Knob.rows("crew", [Knob.text("name", "")], const []);
 final _both = StudioPanel(
   title: "Both",
   knobs: [_height, _ship],
@@ -159,7 +163,7 @@ void main() {
         _onKnob("ship", const ['"Aurora"', '"Borealis"']),
       ]);
       final studio = await openStudio(tester, [_both]);
-      await press(tester, find.text("The other version"));
+      await press(tester, find.text("Other version"));
       expect(
         find.textContaining("Borealis"),
         findsWidgets,
@@ -229,7 +233,7 @@ void main() {
 
       expect(
         [folder.read().clips.single, studio.looking, studio.toast],
-        [_bell(gain: -6), false, contains("Not changed")],
+        [_bell(gain: -6), false, contains("Preview closed.")],
         reason: "an edit of what was looked at should be refused and say so",
       );
     });
@@ -242,7 +246,7 @@ void main() {
     final grip = tester.getCenter(
       find.descendant(of: gripOf("Label"), matching: find.byType(CustomPaint)),
     );
-    await press(tester, find.text("The other version"));
+    await press(tester, find.text("Other version"));
     expect(find.text("One 80.0 Aurora"), findsOne, reason: "it is looked at");
     expect(
       studio.handled,
@@ -285,7 +289,7 @@ void main() {
     heights([60, 80]);
     final studio = await openStudio(tester);
 
-    await press(tester, find.text("The other version"));
+    await press(tester, find.text("Other version"));
     studio.select(const SelectedStage("One/start"));
     await tester.pumpAndSettle();
     expect(
@@ -365,7 +369,7 @@ void main() {
       );
       expect(
         [studio.toast, find.text("One 70.0 Aurora").evaluate().length],
-        [contains("Not chosen"), 1],
+        [contains("Choose again."), 1],
         reason: "it should be said, and the slide should show the new value",
       );
     });
@@ -416,7 +420,7 @@ void main() {
     expect(
       [
         for (final title in [
-          "In use now",
+          "Current version",
           "Other version 1",
           "Other version 2",
         ])
@@ -426,9 +430,9 @@ void main() {
       reason: "each version should have its card",
     );
     expect(
-      find.textContaining("found 3 versions"),
+      find.textContaining("Hover to compare."),
       findsOne,
-      reason: "the panel should say how many there are",
+      reason: "the panel should say how to see each",
     );
     await press(tester, _choice((VersionOrigin.other, 2)));
     expect(
@@ -457,7 +461,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining("what else you can choose: Volume of bell"),
+      find.textContaining("This also clears the choice for Volume of bell."),
       findsOne,
       reason: "the version without the sound ends the choice of its volume",
     );
@@ -512,8 +516,8 @@ void main() {
     );
     expect(
       studio.toast,
-      "2 stay open, 1 with more than one other version, 1 with one that does "
-      "not fit any more",
+      "2 choices left. One has 3 or more versions. The other has an "
+      "unavailable version.",
       reason: "it should say how many are left and why",
     );
     expect(
@@ -610,6 +614,370 @@ void main() {
     }
   });
 
+  bool isBordered(WidgetTester tester, Object name) => tester
+      .widgetList<Material>(
+        find.ancestor(of: _choice(name), matching: find.byType(Material)),
+      )
+      .map((material) => material.shape)
+      .whereType<RoundedRectangleBorder>()
+      .any((shape) => shape.side != BorderSide.none);
+
+  Future<TestGesture> pointAt(WidgetTester tester, Finder found) async {
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    await mouse.moveTo(tester.getCenter(found));
+    await tester.pumpAndSettle();
+    return mouse;
+  }
+
+  /// Whether the panel has [words] where a person can read them, not cut off.
+  bool isRead(WidgetTester tester, String words) => tester
+      .renderObjectList<RenderParagraph>(
+        find.descendant(
+          of: find.byKey(const ValueKey("studio_conflict")),
+          matching: find.byType(RichText),
+        ),
+      )
+      .any((paragraph) {
+        final at = paragraph.text.toPlainText().indexOf(words);
+        if (at < 0) return false;
+        final last = at + words.length;
+        return paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: last - 1, extentOffset: last),
+            )
+            .any((box) => box.bottom <= paragraph.size.height + 1);
+      });
+
+  void removeBell() => write(StudioChange([RowEdit.clip("bell", null)]));
+
+  testWidgets("only a version that is shown has the border", (tester) async {
+    write(StudioChange([RowEdit.clip("bell", _bell(gain: -6))]));
+    leave([
+      _onGain(const [-6, -9]),
+    ]);
+    removeBell();
+    final studio = await openStudio(tester);
+
+    await pointAt(tester, _choice(VersionOrigin.other));
+
+    expect(studio.looking, isFalse, reason: "nothing can hold that version");
+    expect(
+      [
+        for (final origin in [
+          VersionOrigin.inUse,
+          VersionOrigin.before,
+          VersionOrigin.other,
+        ])
+          isBordered(tester, origin),
+      ],
+      [true, false, false],
+      reason: "the timeline keeps showing what is in use",
+    );
+    expect(
+      find.text("No preview"),
+      findsNWidgets(2),
+      reason: "a version that cannot be shown should say so",
+    );
+  });
+
+  testWidgets("a preview of a setting the slide does not read says that it "
+      "changes nothing", (tester) async {
+    folder
+      ..save("depth", 5.0)
+      ..save("height", 60.0);
+    final (depth, height) = (
+      _onKnob("depth", const ["5.0", "7.0"]),
+      _onKnob("height", const ["60.0", "80.0"]),
+    );
+    leave([depth, height]);
+    final studio = await openStudio(tester, [_height, _depth]);
+
+    for (final (conflict, said) in [
+      (depth, findsOne),
+      (height, findsNothing),
+    ]) {
+      studio.openToChoose(conflict);
+      await tester.pumpAndSettle();
+      final mouse = await pointAt(tester, _choice(VersionOrigin.other));
+      expect(studio.looking, isTrue, reason: "the version should be shown");
+      expect(
+        find.text("No change here now"),
+        said,
+        reason: "${conflict.key.first} should say what can be seen of it",
+      );
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets("the other version of all is off where it would change nothing", (
+    tester,
+  ) async {
+    write(StudioChange([RowEdit.clip("bell", _bell(gain: -6))]));
+    folder.save("ship", "Aurora");
+    leave([
+      _onKnob("ship", const ['"Aurora"', '"Borealis"', '"Calypso"']),
+      _onGain(const [-6, -9]),
+    ]);
+    removeBell();
+    await openStudio(tester);
+    bool isOn(VersionOrigin origin) => tester
+        .widget<TextButton>(find.byKey(ValueKey(("every", origin))))
+        .enabled;
+
+    expect(
+      [isOn(VersionOrigin.other), isOn(VersionOrigin.inUse)],
+      [false, true],
+      reason:
+          "one has two other versions, and that of the other cannot be used",
+    );
+
+    folder.save("height", 60.0);
+    leave([
+      _onKnob("height", const ["60.0", "80.0"]),
+    ]);
+    folder.follow();
+    await tester.pumpAndSettle();
+    expect(
+      isOn(VersionOrigin.other),
+      isTrue,
+      reason: "there is one other version to take now",
+    );
+  });
+
+  testWidgets("all at once counts only what is still open afterwards", (
+    tester,
+  ) async {
+    final ours = _bell(gain: -6);
+    write(
+      StudioChange([RowEdit.clip("bell", ours.copyWith(key: "Old/start"))]),
+    );
+    folder.save("ship", "Aurora");
+    leave([
+      _onGain(const [-6, -9, -12]),
+      _onBell(ours),
+      _onKnob("ship", const ['"Aurora"', '"Borealis"', '"Calypso"']),
+    ]);
+    final studio = await openStudio(tester);
+    expect(studio.conflicts.map((one) => one.column).take(2), [
+      "gain_db",
+      null,
+    ], reason: "the volume should be passed before the sound goes");
+
+    await studio.chooseEvery(VersionOrigin.other);
+    await tester.pumpAndSettle();
+
+    expect(
+      [folder.read().clips.length, open().length, studio.toast],
+      [0, 1, "1 choice left. It has 3 or more versions."],
+      reason: "the volume went with the sound",
+    );
+  });
+
+  testWidgets("nothing a person reads names a stored id, hash or key", (
+    tester,
+  ) async {
+    write(StudioChange([RowEdit.clip("bell", _bell(gain: -6))]));
+    StudioNote note(List<String> sounds) => StudioNote(
+      id: "1",
+      key: StudioClip.fixed,
+      clip: "bell",
+      before: jsonEncode(_bell(gain: -3).toRow()),
+      sounds: sounds,
+    );
+    final kept = note([_bellSound.hash]).toRow();
+    write(
+      StudioChange([
+        RowEdit(StudioTable.notes, const ["1"], kept),
+      ]),
+    );
+    final onNote = StudioConflict.between(
+      [
+        kept,
+        {
+          ...note([_bellSound.hash, "c" * 64]).toRow(),
+          "key": "One/start",
+          "clip": null,
+          "before": StudioNote.nothing,
+        },
+      ],
+      table: StudioTable.notes.name,
+      key: const ["1"],
+      base: null,
+    );
+    leave([onNote]);
+    final studio = await openStudio(tester);
+
+    String said() => [
+      for (final text in tester.widgetList<RichText>(
+        find.descendant(
+          of: find.byKey(const ValueKey("studio_conflict")),
+          matching: find.byType(RichText),
+        ),
+      ))
+        text.text.toPlainText(),
+    ].join("\n");
+    expect(
+      said(),
+      allOf(
+        isNot(anyOf(contains("bbbb"), contains("cccc"), contains("/time"))),
+        isNot(anyOf(contains("gain_db"), contains("{"))),
+        contains("bell, Volume -3dB"),
+      ),
+      reason: "a sound has a name, and what was there before its own words",
+    );
+    expect(studio.toast, isNull, reason: "nothing was said yet");
+  });
+
+  testWidgets("a message names a choice as the panel does", (tester) async {
+    heights([60, 80]);
+    final studio = await openStudio(tester);
+    await studio.choose(versionOf(studio, VersionOrigin.other));
+    folder.save("height", 70.0);
+
+    await studio.undo();
+    await tester.pumpAndSettle();
+
+    expect(
+      studio.toast,
+      allOf(contains("Height"), isNot(contains("[")), isNot(contains("knob"))),
+      reason: "a person knows the setting by its name",
+    );
+  });
+
+  testWidgets("a message says what changed as the screen does", (tester) async {
+    write(StudioChange([RowEdit.clip("bell", _bell())]));
+    final studio = await openStudio(tester);
+    final hold = StudioSetting.hold.on("One/start");
+    StudioLayer held(Duration time) =>
+        StudioLayer(Overrides({hold: time}), const []);
+    final bell = _bell(gain: -3);
+
+    for (final (change, said) in [
+      (
+        held(2.seconds).changeTo(held(3500.ms)),
+        "hold of start 00:02.000 → 00:03.500",
+      ),
+      (StudioChange([RowEdit.cell(hold, 2.seconds)]), "hold of start"),
+      (
+        StudioChange([
+          RowEdit.clipFields(bell, {ClipField.gain}, were: _bell(gain: -9)),
+        ]),
+        "volume of bell -9dB → -3dB",
+      ),
+      (
+        StudioChange([
+          RowEdit.clip("gone", null),
+          RowEdit.cell(StudioSetting.knob.on("height"), 60.0),
+        ]),
+        "a removed clip and 1 more",
+      ),
+    ]) {
+      expect(
+        studio.describeChange(change),
+        said,
+        reason: "it should name what is on screen, never a key or an id",
+      );
+    }
+  });
+
+  group("a long value shows what sets it apart", () {
+    final same = "The ship leaves the harbour before the tide turns. " * 12;
+
+    testWidgets("in a text, and all of it on request", (tester) async {
+      final [north, south] = [
+        for (final way in ["north", "south"]) "${same}It sails $way.",
+      ];
+      folder.save("ship", north);
+      leave([
+        _onKnob("ship", [jsonEncode(north), jsonEncode(south)]),
+      ]);
+      await openStudio(tester);
+
+      expect(
+        [isRead(tester, "north"), isRead(tester, "south")],
+        [true, true],
+        reason: "nobody can choose between two texts that look the same",
+      );
+      expect(
+        find.text("Show all"),
+        findsNWidgets(2),
+        reason: "each text should say that there is more",
+      );
+      await press(tester, find.text("Show all").first);
+      expect(
+        [
+          for (final paragraph in tester.renderObjectList<RenderParagraph>(
+            find.descendant(
+              of: find.byKey(const ValueKey("studio_conflict")),
+              matching: find.byType(RichText),
+            ),
+          ))
+            if (paragraph.text.toPlainText() == north)
+              paragraph.didExceedMaxLines,
+        ],
+        [false],
+        reason: "the whole text should be there to read",
+      );
+      expect(open(), hasLength(1), reason: "reading it chooses nothing");
+    });
+
+    testWidgets("in the cells of a list", (tester) async {
+      List<Map<String, String>> crew(String way) => [
+        {"name": "${same}It sails $way."},
+      ];
+      folder.save("crew", crew("north"));
+      leave([
+        _onKnob("crew", [jsonEncode(crew("north")), jsonEncode(crew("south"))]),
+      ]);
+      await openStudio(tester, [_height, _crew]);
+
+      expect(
+        [isRead(tester, "north"), isRead(tester, "south")],
+        [true, true],
+        reason: "a cell that differs should not be cut off",
+      );
+    });
+  });
+
+  testWidgets("a small window says how many versions are below, and goes "
+      "there", (tester) async {
+    heights([60, 80, 90]);
+    await tester.openControls(folder, [
+      _Page([_height]),
+    ], size: const Size(1200, 600));
+    final more = find.byKey(const ValueKey("versions_below"));
+    bool isIn(Object name) =>
+        find.byKey(const ValueKey("studio_inspector")).evaluate().isNotEmpty &&
+        tester
+            .getRect(find.byKey(const ValueKey("studio_inspector")))
+            .contains(tester.getCenter(_choice(name)));
+
+    for (var left = 2; left > 0; left--) {
+      expect(
+        find.descendant(
+          of: more,
+          matching: find.text(
+            left == 1 ? "1 more version below" : "$left more versions below",
+          ),
+        ),
+        findsOne,
+        reason: "nobody would know of the $left below otherwise",
+      );
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(
+        isIn((VersionOrigin.other, 3 - left)),
+        isTrue,
+        reason: "a press should show the next one",
+      );
+    }
+    expect(more, findsNothing, reason: "every version has been in view");
+    expect(open(), hasLength(1), reason: "looking around chooses nothing");
+  });
+
   group("the export window", () {
     final line = find.byKey(const ValueKey("export_choices"));
     final start = find.byKey(const ValueKey("export_start"));
@@ -643,7 +1011,10 @@ void main() {
         folder.follow();
         await tester.pumpAndSettle();
         expect(
-          find.descendant(of: window, matching: find.textContaining("open.")),
+          find.descendant(
+            of: window,
+            matching: find.textContaining("in this talk."),
+          ),
           said == null ? findsNothing : findsOne,
           reason: "it should be one line, or none",
         );

@@ -100,9 +100,9 @@ class NumberKind extends KnobKind<double> {
 
   @override
   double load(Object saved) {
-    final number = _numberOf(_bare(saved), "Write a number");
+    final number = _numberOf(_bare(saved), "Enter a number");
     if (number >= (min ?? number) && number <= (max ?? number)) return number;
-    throw FormatException(_limits("a number", min, max, _numberText));
+    throw FormatException(_limits(min, max, _numberText));
   }
 
   /// [saved] without the unit a person may have typed behind it.
@@ -146,13 +146,13 @@ class IntegerKind extends KnobKind<int> {
 
   @override
   int load(Object saved) {
-    final number = _numberOf(saved, "Write a whole number");
+    final number = _numberOf(saved, "Enter a whole number");
     if (number != number.roundToDouble()) {
-      throw const FormatException("Write a whole number");
+      throw const FormatException("Enter a whole number");
     }
     final whole = number.toInt();
     if (whole >= (min ?? whole) && whole <= (max ?? whole)) return whole;
-    throw FormatException(_limits("a whole number", min, max, (n) => "$n"));
+    throw FormatException(_limits(min, max, (n) => "$n"));
   }
 
   @override
@@ -183,16 +183,11 @@ class DurationKind extends KnobKind<Duration> {
   @override
   Duration load(Object saved) {
     final match = saved is String ? _written.firstMatch(saved) : null;
-    final amount = _numberOf(
-      match?[1] ?? saved,
-      "Write a time such as 1.5s or 250ms",
-    );
+    final amount = _numberOf(match?[1] ?? saved, "Try 1.5s or 250ms");
     final time = match?[2] == "s" ? amount.seconds : amount.ms;
     if (!time.isNegative && time <= (max ?? time)) return time;
     throw FormatException(
-      max == null
-          ? "A time cannot be below zero"
-          : "Write a time of at most ${show(max!)}",
+      max == null ? "Enter 0 or more" : "Enter 0 to ${show(max!)}",
     );
   }
 
@@ -224,17 +219,13 @@ class DurationKind extends KnobKind<Duration> {
   }
 }
 
-String _limits<N extends num>(
-  String what,
-  N? min,
-  N? max,
-  String Function(N) show,
-) => switch ((min, max)) {
-  (final min?, final max?) => "Write $what from ${show(min)} to ${show(max)}",
-  (final min?, null) => "Write $what of at least ${show(min)}",
-  (null, final max?) => "Write $what of at most ${show(max)}",
-  _ => "Write $what",
-};
+String _limits<N extends num>(N? min, N? max, String Function(N) show) =>
+    switch ((min, max)) {
+      (final min?, final max?) => "Enter ${show(min)} to ${show(max)}",
+      (final min?, null) => "Enter ${show(min)} or more",
+      (null, final max?) => "Enter ${show(max)} or less",
+      _ => "Enter a number",
+    };
 
 /// Something that is on or off.
 class ToggleKind extends KnobKind<bool> {
@@ -267,7 +258,7 @@ class ChoiceKind extends KnobKind<String> {
   @override
   String load(Object saved) => saved is String && choices.containsKey(saved)
       ? saved
-      : throw FormatException('"$saved" is not one of the choices');
+      : throw FormatException('"$saved" isn\'t an option');
 
   @override
   Object save(String value) => value;
@@ -290,7 +281,7 @@ class TextKind extends KnobKind<String> {
 
   @override
   String load(Object saved) =>
-      saved is String ? saved : throw const FormatException("Write a text");
+      saved is String ? saved : throw const FormatException("Enter text");
 
   @override
   Object save(String value) => value;
@@ -323,7 +314,7 @@ class ColorKind extends KnobKind<Color> {
     final match = saved is String ? _hex.firstMatch(saved.trim()) : null;
     final digits = match?[1];
     if (digits == null) {
-      throw const FormatException("Write a colour as #3A5BFF");
+      throw const FormatException("Enter a color like #3A5BFF");
     }
     return Color(int.parse(digits.padLeft(8, "f"), radix: 16));
   }
@@ -354,7 +345,7 @@ class PositionKind extends KnobKind<Offset> {
   @override
   Offset load(Object saved) => switch (saved) {
     {"x": final num x, "y": final num y} => Offset(x.toDouble(), y.toDouble()),
-    _ => throw const FormatException("A place has an x and a y"),
+    _ => throw const FormatException("Enter X and Y coordinates"),
   };
 
   @override
@@ -429,7 +420,7 @@ class BoxKind extends KnobKind<Rect> {
         height.toDouble(),
       ),
     _ => throw const FormatException(
-      "A box has an x, a y, a width and a height",
+      "Enter X and Y. Width and height must be greater than zero.",
     ),
   };
 
@@ -556,13 +547,13 @@ class RowsKind extends KnobKind<List<KnobValues>> {
   /// row keeps what was saved of it ([problemIn]).
   @override
   List<KnobValues> load(Object saved) {
-    if (saved is! List) throw const FormatException("There are no rows");
+    if (saved is! List) throw const FormatException("Expected a list of rows");
     return List.unmodifiable([
       for (final (index, row) in saved.indexed)
         if (row is Map)
           KnobValues.saved(fields, (field) => row[field.name])
         else
-          throw FormatException("Row ${index + 1} has no fields"),
+          throw FormatException("Can't read the fields in row ${index + 1}"),
     ]);
   }
 
@@ -578,9 +569,9 @@ class RowsKind extends KnobKind<List<KnobValues>> {
       for (final (index, row) in value.indexed)
         for (final field in fields)
           if (row.problemOf(field) case final problem?)
-            "${field.label} in row ${index + 1}: $problem",
+            "Row ${index + 1}, ${field.label}: $problem",
     ];
-    return problems.isEmpty ? null : problems.join(". ");
+    return problems.isEmpty ? null : problems.join("\n");
   }
 
   @override

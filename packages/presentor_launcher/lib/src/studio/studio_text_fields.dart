@@ -95,6 +95,7 @@ class _Fact extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
+        spacing: 8,
         children: [
           SizedBox(
             width: 96,

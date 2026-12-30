@@ -204,6 +204,30 @@ extension StudioConflicts on StudioController {
     if (_isChosen(await sent, version.conflict)) _sayChosen();
   }
 
+  /// Whether [chooseEvery] would settle anything with [origin].
+  bool canChooseEvery(VersionOrigin origin) {
+    final rows = _kept;
+    if (!identical(_everyOf.rows, rows)) _everyOf = (rows: rows, can: {});
+    return _everyOf.can[origin] ??= rows.conflicts.any(
+      (conflict) => switch (_everyIn(rows, conflict, origin)) {
+        [final version] => version.change != null,
+        _ => false,
+      },
+    );
+  }
+
+  /// The versions of [conflict] that all at once has to pick from for
+  /// [origin]: what is in use where there is no such version any more.
+  static List<ConflictVersion> _everyIn(
+    StudioRows rows,
+    StudioConflict conflict,
+    VersionOrigin origin,
+  ) {
+    final versions = _versionsIn(rows, conflict);
+    final found = versions.where((one) => one.origin == origin).toList();
+    return found.isEmpty ? [versions.first] : found;
+  }
+
   /// Keeps what is in use for everything left to choose, or takes the other
   /// version of all that has one that fits, as one step to undo. It says how
   /// many stay open and why, and opens the first of those.
@@ -217,13 +241,12 @@ extension StudioConflicts on StudioController {
     final unfit = <StudioConflict>[];
     for (final conflict in conflicts) {
       if (!rows.conflicts.contains(conflict)) continue;
-      final versions = _versionsIn(rows, conflict);
-      final found = versions.where((one) => one.origin == origin);
+      final found = _everyIn(rows, conflict, origin);
       if (found.length > 1) {
         several.add(conflict);
         continue;
       }
-      final change = (found.firstOrNull ?? versions.first).change;
+      final change = found.single.change;
       if (change == null) {
         unfit.add(conflict);
         continue;
@@ -235,22 +258,30 @@ extension StudioConflicts on StudioController {
       final sent = _send(StudioChange(edits, whole: true), _Kind.edit);
       if (!_isChosen(await sent)) return;
     }
+    final open = conflicts;
+    several.retainWhere(open.contains);
+    unfit.retainWhere(open.contains);
     final left = {...several, ...unfit};
-    final open = conflicts.firstWhereOrNull(left.contains);
-    if (open == null) return _sayChosen();
-    openToChoose(open);
-    _say(
-      [
-        "${left.length} stay${left.length == 1 ? "s" : ""} open",
-        if (several.isNotEmpty)
-          "${several.length} with more than one other version",
-        if (unfit.isNotEmpty)
-          "${unfit.length} with one that does not fit any more",
-      ].join(", "),
-      lasts: 10.seconds,
-    );
+    final first = open.firstWhereOrNull(left.contains);
+    if (first == null) return _sayChosen();
+    openToChoose(first);
+    _say(_sayLeft(several.length, unfit.length), lasts: 10.seconds);
     _notify();
   }
+
+  static String _sayLeft(int several, int unfit) => switch ((several, unfit)) {
+    (1, 0) => "1 choice left. It has 3 or more versions.",
+    (_, 0) => "$several choices left. Each has 3 or more versions.",
+    (0, 1) => "1 choice left. The other version is unavailable.",
+    (0, _) => "$unfit choices left. The other version is unavailable for each.",
+    (1, 1) =>
+      "2 choices left. One has 3 or more versions. The other has an "
+          "unavailable version.",
+    _ =>
+      "${several + unfit} choices left. $several ha${several == 1 ? "s" : "ve"} "
+          "3 or more versions. $unfit ha${unfit == 1 ? "s" : "ve"} an "
+          "unavailable version.",
+  };
 
   /// Whether a choice that did [applied] was written. Where the file held
   /// something else by then it says so, and opens [conflict] as it is now.
@@ -261,19 +292,19 @@ extension StudioConflicts on StudioController {
         ? null
         : conflicts.firstWhereOrNull(conflict.isWith);
     if (now != null) openToChoose(now);
-    _say(
-      conflict != null && now == null
-          ? "Not chosen: another process settled this in the meantime"
-          : "Not chosen: this changed in the meantime. Choose again",
-      lasts: 10.seconds,
-    );
+    _say(switch ((conflict, now)) {
+      (null, _) => "The talk changed. Make your choices again.",
+      (_, null) =>
+        "Your choice wasn't saved. There's nothing left to choose here.",
+      _ => "The talk changed. Choose again.",
+    }, lasts: 10.seconds);
     _notify();
     return false;
   }
 
   void _sayChosen() {
     if (conflictCount > 0) return;
-    _say("All chosen. Undo brings the choice back");
+    _say("All choices saved. Use Undo to choose again.");
     _notify();
   }
 
@@ -353,20 +384,20 @@ extension StudioConflicts on StudioController {
   /// What [conflict] is on and where that is, for the presenter.
   ({String what, String where}) describe(StudioConflict conflict) {
     final slide = slideOfConflict(conflict);
-    if (_knobNameOf(conflict) case final name?) {
-      final knob = knobOfConflict(conflict);
-      final control = [
-        ..._slideControls.flattened,
-        ..._talkControls,
-      ].where((control) => control.knobs.contains(knob)).firstOrNull;
+    final what = nameOfRow(
+      conflict.described ?? StudioTable.settings,
+      conflict.key,
+      conflict.column,
+      rows: conflict.column == null
+          ? [...conflict.others, conflict.ours, conflict.base]
+          : const [],
+    );
+    if (_knobNameOf(conflict) != null) {
       return (
-        what: switch (control) {
-          null => name,
-          _ when control == knob => control.label,
-          _ => "${control.label}, ${knob!.label}",
-        },
+        what: what,
         where: switch (slide) {
-          _ when knob == null => "The talk offers this setting no more",
+          _ when knobOfConflict(conflict) == null =>
+            "This setting isn't in the talk",
           null => "Whole talk",
           final slide => "Slide ${nameOfSlide(slide)}",
         },
@@ -374,90 +405,11 @@ extension StudioConflicts on StudioController {
     }
     final moment = _momentOf(conflict);
     final stage = moment == null ? null : _timeline.at(moment)?.stage;
-    final of = _nameOf(conflict);
-    final column = conflict.column;
     return (
-      what: conflict.table == StudioTable.settings.name
-          ? "${conflict.wordFor("${conflict.key.last}")} of $of"
-          : column == null
-          ? of
-          : "${conflict.wordFor(column)} of $of",
+      what: what,
       where: slide == null || stage == null
-          ? "The talk does not play this now"
+          ? "No matching point on the timeline"
           : "Slide ${nameOfSlide(slide)}, stage ${studioName(stage.key)}",
     );
-  }
-
-  /// The sound of a clip, the number of a note, or the stage, beat or mark of
-  /// a time.
-  String _nameOf(StudioConflict conflict) {
-    final id = "${conflict.key.first}";
-    if (conflict.table == StudioTable.notes.name) return "note $id";
-    if (conflict.table != StudioTable.clips.name) return studioName(id);
-    final names = [
-      for (final row in [
-        _kept.under(StudioTable.clips, conflict.key).firstOrNull,
-        if (conflict.column == null) ...[...conflict.others, conflict.base],
-      ])
-        if (row case {"sound": final String hash}) ?nameOfSound(hash),
-    ];
-    return names.firstOrNull ?? studioName(id);
-  }
-
-  /// The name of the sound of [hash], of the talk or of the library.
-  String? nameOfSound(String hash) =>
-      (_shown.sounds[hash] ?? _layer.library.sounds[hash])?.name;
-}
-
-/// What Studio calls the columns a merge can leave more versions of.
-extension ConflictWords on StudioConflict {
-  /// What Studio calls [column], or the setting of that name.
-  String wordFor(String column) {
-    if (table == StudioTable.clips.name) {
-      return switch (ClipField.values
-          .where((field) => field.columnName == column)
-          .firstOrNull) {
-        ClipField.key => "Plays at",
-        ClipField.track => "Track",
-        ClipField.sound => "Sound",
-        ClipField.offset => "Offset",
-        ClipField.gain => "Volume",
-        ClipField.cutIn => "Cut start",
-        ClipField.cutOut => "Cut end",
-        ClipField.fadeIn => "Fade in",
-        ClipField.fadeOut => "Fade out",
-        ClipField.fit => "Fit",
-        ClipField.length => "Length",
-        ClipField.loop => "Loop",
-        ClipField.until => "Plays until",
-        ClipField.handover => "Fade over",
-        ClipField.muted => "Muted",
-        ClipField.id || null => column,
-      };
-    }
-    if (table == StudioTable.notes.name) {
-      return switch (NoteField.values
-          .where((field) => field.columnName == column)
-          .firstOrNull) {
-        NoteField.key => "Place",
-        NoteField.offset => "Offset",
-        NoteField.length => "Length",
-        NoteField.clip => "Sound",
-        NoteField.text => "Text",
-        NoteField.state => "State",
-        NoteField.reply => "Answer",
-        NoteField.before => "Before it",
-        NoteField.sounds => "Sounds offered",
-        NoteField.id || null => column,
-      };
-    }
-    return switch (StudioSetting.named(column)) {
-      StudioSetting.hold => "Hold",
-      StudioSetting.speed => "Speed",
-      StudioSetting.length => "Length",
-      StudioSetting.wait => "Wait before",
-      StudioSetting.at => "Moment",
-      StudioSetting.knob || null => column,
-    };
   }
 }

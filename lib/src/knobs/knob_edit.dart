@@ -29,7 +29,7 @@ class KnobEdit<T extends Object> {
     required VoidCallback onCancel,
     String? Function()? problem,
     this.kind,
-    this.back = "Back to what the code says",
+    this.back = "Reset to talk default",
     String? spoken,
   }) : _value = value,
        _original = original,

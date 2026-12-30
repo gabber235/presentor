@@ -98,11 +98,24 @@ extension StudioKnobs on StudioController {
     final values = _valuesIn(_knobsNow, control.knobs);
     final problems = [
       for (final knob in control.knobs)
-        if (values.problemOf(knob) case final problem?)
+        if (values.warningOf(knob) case final problem?)
           [if (control != knob) knob.label, problem].join(": "),
     ];
-    return problems.isEmpty ? null : problems.join(". ");
+    return problems.isEmpty ? null : problems.join("\n");
   }
+
+  /// Says that the slide in the preview reads its settings from [signals],
+  /// or that there is none.
+  void readsWith(Signals? signals) {
+    if (_disposed || identical(signals, _slideSignals)) return;
+    _slideSignals = signals;
+    _notify();
+  }
+
+  /// Whether the slide in the preview read [knob]. Where it is not known, it
+  /// did.
+  bool isRead(Knob<Object> knob) =>
+      _slideSignals?.knobSettings.any((one) => one.name == knob.name) ?? true;
 
   static KnobValues _valuesIn(Overrides overrides, List<Knob<Object>> knobs) =>
       KnobValues.saved(

@@ -38,7 +38,8 @@ class _Inspector extends StatelessWidget {
         child: Focus(
           debugLabel: "what a field of the inspector gives the focus back to",
           skipTraversal: true,
-          child: SingleChildScrollView(
+          child: _VersionsBelow(
+            panel: conflicts,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: children,

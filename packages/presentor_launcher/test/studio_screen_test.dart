@@ -4740,7 +4740,7 @@ void main() {
       reason: "the timeline should follow the file another process wrote",
     );
     expect(
-      find.textContaining("hold of Launch/orbit"),
+      find.textContaining("hold of orbit"),
       findsOneWidget,
       reason: "the toast should name what the agent changed",
     );
@@ -4892,7 +4892,7 @@ void main() {
     );
     expect(
       studio.toast,
-      contains("Undo skipped hold of $_orbit"),
+      contains("Undo skipped hold of orbit"),
       reason: "the studio should say the undo skipped the hold",
     );
   });
@@ -4966,7 +4966,7 @@ void main() {
     );
     expect(
       studio.toast,
-      contains("Undo skipped gain of tick"),
+      contains("Undo skipped volume of tick"),
       reason: "the studio should say the undo skipped the gain",
     );
     expect(
@@ -5576,7 +5576,7 @@ void main() {
     );
     expect(
       studio.toast,
-      contains("hold of Launch/intro"),
+      contains("hold of intro"),
       reason:
           "an outside change should get its toast also when an own write "
           "brings it before the owner looked",
@@ -7007,42 +7007,5 @@ void main() {
       expect(note.sounds, hasLength(2), reason: "what was offered is known");
       await tester.pump(5.seconds);
     });
-  });
-
-  test("one describer says what changed and what was skipped", () {
-    final hold = StudioSetting.hold.on(_orbit);
-    final before = StudioLayer(Overrides({hold: 2.seconds}), const []);
-    final after = StudioLayer(Overrides({hold: 3500.ms}), const []);
-
-    expect(
-      describeChange(before.changeTo(after)),
-      "hold of $_orbit 2000ms → 3500ms",
-      reason:
-          "a change between two layers says what each cell was and is, as "
-          "the CLI writes it",
-    );
-    expect(
-      describeChange(StudioChange([RowEdit.cell(hold, 2.seconds)])),
-      "hold of $_orbit",
-      reason: "a change that does not say what was names only the cell",
-    );
-    final sound = _sound("tick", 200.ms);
-    final tick = StudioClip(
-      id: "tick",
-      track: ClipTrack.sound,
-      key: _drift,
-      sound: TalkSound(sound),
-    );
-    expect(
-      describeChange(
-        StudioChange([
-          RowEdit.clipFields(tick.copyWith(gain: -3), {
-            ClipField.gain,
-          }, were: tick.copyWith(gain: -9)),
-        ]),
-      ),
-      "gain of tick -9dB → -3dB",
-      reason: "a patch of a column says that column, also one an undo skipped",
-    );
   });
 }

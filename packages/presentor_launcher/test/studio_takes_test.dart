@@ -373,7 +373,7 @@ void main() {
     await tester.enterText(amount, "0");
     await tester.pump();
     expect(
-      find.text("Write a whole number of at least 1"),
+      find.text("Enter 1 or more"),
       findsOneWidget,
       reason: "a score needs a positive number",
     );

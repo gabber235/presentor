@@ -60,7 +60,7 @@ void main() {
     await tester.enterText(search, "nothing like it");
     await tester.pumpAndSettle();
     expect(
-      find.text("Nothing found"),
+      find.text("No matching settings"),
       findsOneWidget,
       reason: "an empty list should say why",
     );
@@ -71,7 +71,7 @@ void main() {
   ) async {
     await open(tester, [Knob.number("size", 1), Knob.number("size", 2)]);
     expect(
-      find.textContaining("Two knobs of this talk are called size"),
+      find.textContaining('Settings named "size" change together.'),
       findsOneWidget,
       reason: "the author should read that they change together",
     );
@@ -145,7 +145,7 @@ void main() {
     final studio = await tester.openControls(folder, [
       _Blank([accent]),
     ]);
-    await tester.tap(find.bySemanticsLabel("Pick a colour"));
+    await tester.tap(find.bySemanticsLabel("Pick a color"));
     await tester.pumpAndSettle();
     final shade = tester.getRect(find.bySemanticsLabel("Shade"));
     final gesture = await tester.startGesture(shade.center);

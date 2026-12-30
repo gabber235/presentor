@@ -257,7 +257,7 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
     back: edit.back,
     value: () => edit.value.read(this),
     original: () => edit.original.read(this),
-    problem: () => edit.value.problemOf(this),
+    problem: () => edit.value.warningOf(this),
     onChange: (value) => edit.change(edit.value.having(this, value)),
     onDone: edit.done,
     onCancel: edit.cancel,
@@ -289,14 +289,14 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   /// talk may trip over a value it did not save itself, and the show has to go
   /// on.
   ({T? value, String? problem}) _load(Object? saved) {
-    if (saved == null) return (value: null, problem: "There is no value");
+    if (saved == null) return (value: null, problem: "Missing value");
     try {
       final value = kind.load(saved);
       return (value: value, problem: kind.problemIn(value));
     } on FormatException catch (error) {
       return (value: null, problem: error.message);
     } on Object {
-      return (value: null, problem: "$saved does not fit $label");
+      return (value: null, problem: '"$saved" isn\'t valid for $label');
     }
   }
 
@@ -375,6 +375,17 @@ class KnobValues {
   /// it, or null.
   String? problemOf(Knob<Object> knob) => _entryOf(knob)?.problem;
 
+  /// [problemOf], for whoever changes [knob]: also that the slide shows its
+  /// default, where it took nothing of what is saved.
+  String? warningOf(Knob<Object> knob) {
+    final entry = _entryOf(knob);
+    final problem = entry?.problem;
+    if (entry == null || problem == null) return null;
+    return knob._load(entry.saved).value == null
+        ? "$problem\nThe slide uses the default."
+        : problem;
+  }
+
   /// The value of [knob] as it is saved, also one the knob does not take.
   Object savedOf(Knob<Object> knob) =>
       _entryOf(knob)?.saved ?? knob.kind.save(knob.fallback);
@@ -445,6 +456,6 @@ class KnobSetting {
   String toString() => [
     "$name = ${knob.kind.save(value)}",
     if (value != fallback) " (fallback ${knob.kind.save(fallback)})",
-    if (problem case final problem?) ". Not taken: $problem",
+    if (problem case final problem?) ". $problem",
   ].join();
 }

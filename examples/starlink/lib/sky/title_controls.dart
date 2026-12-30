@@ -11,7 +11,11 @@ import "package:starlink/sky/tile_planet.dart";
 import "package:starlink/sky/title_planet.dart";
 
 /// Where the title's words stand, on the [skyCanvas].
-final titlePlace = Knob.position("titlePlace", const Offset(134, 300));
+final titlePlace = Knob.position(
+  "titlePlace",
+  const Offset(134, 300),
+  label: "Title position",
+);
 
 final titleText = Knob.text(
   "titleText",
