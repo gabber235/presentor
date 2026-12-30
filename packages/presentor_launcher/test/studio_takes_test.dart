@@ -366,7 +366,7 @@ void main() {
     await tester.tapOn("take_edit_outcome");
     final amount = find.descendant(
       of: find.byWidgetPredicate(
-        (widget) => widget is KnobLine && widget.edit.label == "Points",
+        (widget) => widget is KnobControl && widget.edit.label == "Points",
       ),
       matching: find.byType(TextField),
     );

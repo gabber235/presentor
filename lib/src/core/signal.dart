@@ -240,6 +240,13 @@ class ConstantSignalData<T> extends SignalData<T> {
   ConstantSignalData<T> copy() => this;
 }
 
+/// The value a [Knob] was given from outside, until an animation gives it
+/// another.
+class GivenSignalData<T> extends ConstantSignalData<T> {
+  /// Creates data that holds [value].
+  const GivenSignalData(super.value, {super.debugLabel});
+}
+
 /// Signal data that works its value out from other signals, and does so again
 /// when one of them changes.
 sealed class ReactiveSignalData<T> extends SignalData<T> {
@@ -554,31 +561,6 @@ class Signals {
   /// its knobs and the times of its stages, beats and marks, by key.
   Overrides get overrides => _overrides;
   Overrides _overrides;
-
-  /// Gives every [Knob] the value [given] has for it from here on, also one
-  /// that was read already, so a slide that shows it follows while it is
-  /// changed in Studio. A knob an animation set or moved keeps what the
-  /// animation gave it. The other settings of [given] are left alone.
-  void giveKnobs(Overrides given) {
-    final before = _overrides;
-    final next = before.replacing(StudioSetting.knob, given);
-    if (next == before) return;
-    _overrides = next;
-    final changed = [
-      for (final MapEntry(key: signal, value: data) in _signals.entries)
-        if (signal.identity case final Knob<Object> knob)
-          if (_sameValue.equals(data.value, knob.valueIn(before)))
-            if (!_sameValue.equals(data.value, knob.valueIn(next))) signal,
-    ];
-    if (changed.isEmpty) return;
-    _apply((change) {
-      for (final signal in changed) {
-        _write(change, signal, initialData(signal));
-      }
-    });
-  }
-
-  static const _sameValue = DeepCollectionEquality();
 
   final Map<Signal, SignalData> _signals = {};
 
@@ -1360,6 +1342,40 @@ class Signals {
   /// The signals a binding lies over now.
   Iterable<Signal> get _bound =>
       _layers.keys.where((signal) => _topLayer(signal) != null);
+}
+
+/// Lets a tool that shows a slide change its knobs while it shows.
+extension KnobSignals on Signals {
+  /// Gives every [Knob] the value [given] has for it from here on, also one
+  /// that was read already, so a slide that shows it follows while it is
+  /// changed in Studio. A knob an animation set or moved keeps what the
+  /// animation gave it. The other settings of [given] are left alone.
+  void giveKnobs(Overrides given) {
+    final before = _overrides;
+    final next = before.replacing(StudioSetting.knob, given);
+    if (next == before) return;
+    _overrides = next;
+    final changed = [
+      for (final MapEntry(key: signal, value: data) in _signals.entries)
+        if ((signal.identity, data) case (
+          Knob(:final name),
+          GivenSignalData(),
+        ) when !_isSame(name, before, next))
+          signal,
+    ];
+    if (changed.isEmpty) return;
+    _apply((change) {
+      for (final signal in changed) {
+        _write(change, signal, initialData(signal));
+      }
+    });
+  }
+
+  static bool _isSame(String knob, Overrides one, Overrides other) =>
+      const DeepCollectionEquality().equals(
+        one.valueOf<Object>(StudioSetting.knob, knob),
+        other.valueOf<Object>(StudioSetting.knob, knob),
+      );
 }
 
 /// Represents a subscription to changes in a signal's value.

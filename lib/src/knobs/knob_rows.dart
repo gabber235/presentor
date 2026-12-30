@@ -35,12 +35,13 @@ class KnobRows extends StatelessWidget {
   KnobEdit<KnobValues> _rowAt(int index) => edit.part(
     (rows) => rows.elementAtOrNull(index) ?? KnobValues(),
     (rows, row) => [...rows.take(index), row, ...rows.skip(index + 1)],
+    label: "row ${index + 1}",
   );
 
-  Widget _fieldOf(Knob<Object> field, int index) =>
-      field.kind.control(_rowAt(index).of(field));
+  Widget _fieldOf(BuildContext context, Knob<Object> field, int index) =>
+      field.kind.control(context, _rowAt(index).of(field));
 
-  Widget _row(int index) => Padding(
+  Widget _row(BuildContext context, int index) => Padding(
     key: ValueKey(index),
     padding: const EdgeInsets.only(bottom: 6),
     child: Row(
@@ -70,7 +71,7 @@ class KnobRows extends StatelessWidget {
                     for (final field in fields)
                       Expanded(
                         flex: _flexOf(field),
-                        child: _fieldOf(field, index),
+                        child: _fieldOf(context, field, index),
                       ),
                   ],
                 )
@@ -89,7 +90,7 @@ class KnobRows extends StatelessWidget {
                           field.label,
                           style: 12.0.chrome(color: ChromeColors.muted),
                         ),
-                        _fieldOf(field, index),
+                        _fieldOf(context, field, index),
                       ],
                     ],
                   ),
@@ -148,7 +149,8 @@ class KnobRows extends StatelessWidget {
             Material(type: MaterialType.transparency, child: child),
         onReorderItem: _move,
         children: [
-          for (var index = 0; index < edit.value.length; index++) _row(index),
+          for (var index = 0; index < edit.value.length; index++)
+            _row(context, index),
         ],
       ),
       Align(

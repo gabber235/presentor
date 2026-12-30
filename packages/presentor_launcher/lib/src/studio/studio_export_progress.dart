@@ -97,7 +97,7 @@ extension _ExportProgress on _StudioExportDialogState {
               Text(
                 "${(fraction * 100).floor()}%",
                 key: const ValueKey("export_percent"),
-                style: 16.0.chrome(weight: 600, color: const Color(0xFFC4B8FF)),
+                style: 16.0.chrome(weight: 600, color: StudioColors.accent),
               ),
           ],
         ),
@@ -109,7 +109,7 @@ extension _ExportProgress on _StudioExportDialogState {
             value: fraction,
             minHeight: 6,
             color: const Color(0xFFB9AFFF),
-            backgroundColor: const Color(0xFF2C303A),
+            backgroundColor: StudioColors.field,
           ),
         ),
         const SizedBox(height: 8),
@@ -228,7 +228,7 @@ extension _ExportProgress on _StudioExportDialogState {
           const SizedBox(height: 10),
           Text(
             "Could not open the folder.",
-            style: 13.0.chrome(color: const Color(0xFFFFBF78)),
+            style: 13.0.chrome(color: StudioColors.problem),
           ),
         ],
         if (result.audioClipCount case final count? when count > 0) ...[
@@ -243,7 +243,7 @@ extension _ExportProgress on _StudioExportDialogState {
           _StatusBanner(
             key: const ValueKey("export_audio_cuts"),
             icon: Icons.warning_amber_rounded,
-            color: const Color(0xFFFFBF78),
+            color: StudioColors.problem,
             text: _cutSummary(result.audioCuts),
           ),
         ],

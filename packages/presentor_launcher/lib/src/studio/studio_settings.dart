@@ -100,7 +100,7 @@ class _SettingsState extends State<_Settings> {
                 size: 17,
               ),
               color: _studio.showsHandles
-                  ? KnobLook.accent
+                  ? StudioColors.accent
                   : ChromeColors.muted,
               onPressed: () => _studio.showsHandles = !_studio.showsHandles,
             ),
@@ -196,6 +196,7 @@ class _ControlLineState extends State<_ControlLine> {
           ),
           child: ControlGuard(
             label: control.label,
+            onGone: edit.done,
             builder: (context) => control.build(context, edit),
           ),
         ),
@@ -269,7 +270,7 @@ class _SlideLine extends StatelessWidget {
           if (changed)
             const DecoratedBox(
               decoration: BoxDecoration(
-                color: KnobLook.accent,
+                color: StudioColors.accent,
                 shape: BoxShape.circle,
               ),
               child: SizedBox.square(dimension: 6),
@@ -346,7 +347,7 @@ class _SettingsNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 8),
-    child: Text(text, style: 12.0.chrome(color: KnobLook.problem)),
+    child: Text(text, style: 12.0.chrome(color: StudioColors.problem)),
   );
 }
 
@@ -361,11 +362,11 @@ class _SettingsSearch extends StatelessWidget {
     child: TextField(
       key: const ValueKey("settings_search"),
       style: 13.0.chrome(),
-      cursorColor: KnobLook.accent,
+      cursorColor: StudioColors.accent,
       decoration: InputDecoration(
         isDense: true,
         filled: true,
-        fillColor: KnobLook.field,
+        fillColor: StudioColors.field,
         hintText: "Find a setting",
         hintStyle: 13.0.chrome(color: ChromeColors.muted),
         prefixIcon: const Icon(

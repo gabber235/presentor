@@ -1,6 +1,7 @@
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 /// Shows slide [index] of [slides] the way a [Presentation] shows it at

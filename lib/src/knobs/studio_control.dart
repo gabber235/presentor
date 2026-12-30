@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:math";
 
 import "package:flutter/rendering.dart";
@@ -18,8 +19,13 @@ abstract interface class StudioControl {
   /// Builds the control, which changes the knobs through [edit].
   Widget build(BuildContext context, KnobEdit<KnobValues> edit);
 
+  /// The controls that have the handles of this one: itself, or those it is
+  /// made of, each in the [KnobSpace] of its own.
+  List<StudioControl> get handled;
+
   /// Builds what is drawn over the slide to change the knobs there, or null
-  /// for nothing.
+  /// for nothing. It fills the slide, or the [KnobSpace] that names one of
+  /// [knobs], and is measured in its units.
   Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit);
 }
 
@@ -27,13 +33,32 @@ abstract interface class StudioControl {
 /// presenter view: [title] over what [builder] builds, for one control that
 /// changes several [knobs] together, such as a sun dial or a scoreboard.
 ///
-/// The builder gets the edit of its knobs. Give it, or the edit of one knob
-/// ([EditKnobs.of]) or of a part ([KnobEdit.part]), to the pieces Studio's
-/// own controls are made of:
+/// ```dart
+/// final height = Knob.number("sunHeight", 40, min: 0, max: 90, unit: "°");
+/// final warmth = Knob.number("sunWarmth", 0.5, min: 0, max: 1);
 ///
-/// - [KnobControl]: a knob with its name and its ready control.
-/// - [KnobSlider], [KnobNumber], [KnobEntry], [KnobMeasures]: numbers and
-///   text.
+/// final sun = StudioPanel(
+///   title: "Sun",
+///   knobs: [height, warmth],
+///   builder: (context, sun) => Column(
+///     children: [
+///       KnobControl(sun.of(height)),
+///       KnobControl(sun.of(warmth)),
+///       KnobButton(
+///         "Evening",
+///         onPressed: () =>
+///             sun.set(sun.value.having(height, 8).having(warmth, 0.9)),
+///       ),
+///     ],
+///   ),
+/// );
+/// ```
+///
+/// The builder gets the edit of its knobs. Give the edit of one of them
+/// ([EditKnobs.of]), or of a part ([KnobEdit.part]), to a [KnobControl] for
+/// its name and its ready control, or to one of the pieces those are made of:
+///
+/// - [KnobSlider], [KnobNumber], [KnobEntry]: numbers and text.
 /// - [KnobSwitch], [KnobChoice], [KnobButton]: choices.
 /// - [KnobColor]: a colour, and [KnobRows]: rows.
 /// - [KnobGrip]: something to drag, on the slide or in the panel, and
@@ -43,20 +68,6 @@ abstract interface class StudioControl {
 /// marked and can go back to the code, and it is saved, without anything
 /// else to do. A widget drawn from nothing gets the same by calling
 /// [KnobEdit.change] and [KnobEdit.done].
-///
-/// ```dart
-/// StudioPanel(
-///   title: "Sun",
-///   knobs: [_height, _warmth],
-///   builder: (context, sun) => Column(children: [
-///     KnobControl(sun, _height),
-///     KnobControl(sun, _warmth),
-///     KnobButton("Evening", onPressed: () => sun.set(
-///       sun.value.having(_height, 8).having(_warmth, 0.9),
-///     )),
-///   ]),
-/// )
-/// ```
 @immutable
 class StudioPanel implements StudioControl {
   /// Creates a panel called [title].
@@ -80,7 +91,7 @@ class StudioPanel implements StudioControl {
   /// Builds what is drawn over the slide, such as a [KnobGrip] that changes
   /// several knobs at once, or null for the handles the knobs have
   /// themselves ([KnobKind.handle]). It may give null while there is nothing
-  /// to take hold of.
+  /// to take hold of. [KnobHandle] says how large to draw it.
   final Widget? Function(BuildContext context, KnobEdit<KnobValues> edit)?
   handle;
 
@@ -88,58 +99,109 @@ class StudioPanel implements StudioControl {
   String get label => title;
 
   @override
+  List<StudioControl> get handled => handle == null ? knobs : [this];
+
+  @override
   Widget build(BuildContext context, KnobEdit<KnobValues> edit) =>
-      KnobLine(edit, child: builder(context, edit));
+      KnobControl(edit, child: builder(context, edit));
 
   @override
-  Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit) {
-    if (handle case final handle?) return handle(context, edit);
-    final own = [for (final knob in knobs) ?knob.buildHandle(context, edit)];
-    if (own.isEmpty) return null;
-    return Stack(fit: StackFit.expand, children: own);
-  }
+  Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit) =>
+      handle?.call(context, edit);
 }
 
-/// A knob with its name and its ready control, as Studio shows it, for in a
-/// [StudioPanel]: [edit] is the one the panel gets.
-class KnobControl extends StatelessWidget {
-  /// Creates the control of [knob].
-  const KnobControl(this.edit, this.knob, {super.key});
+/// The name of a value with [child], what changes it: with a mark and a way
+/// back when it is another than the code gives, and the reason when what is
+/// saved is not used.
+///
+/// ```dart
+/// KnobControl(sun.of(height))
+/// KnobControl(sun.of(height), child: SunDial(sun.of(height)))
+/// KnobControl(
+///   edit.part(
+///     (sun) => sun.height,
+///     (sun, height) => sun.at(height: height),
+///     label: "Height",
+///     kind: const NumberKind(min: 0, max: 90, unit: "°"),
+///   ),
+///   beside: true,
+/// )
+/// ```
+class KnobControl<T extends Object> extends StatelessWidget {
+  /// Creates the control of [edit]: [child], or else the ready one of
+  /// [KnobEdit.kind].
+  const KnobControl(this.edit, {this.child, this.beside = false, super.key});
 
-  /// The edit of the knobs of the panel.
-  final KnobEdit<KnobValues> edit;
+  /// The value to change, whose [KnobEdit.label] is the name.
+  final KnobEdit<T> edit;
 
-  /// The knob to change.
-  final Knob<Object> knob;
+  /// What changes the value, or null for what its kind has ready.
+  final Widget? child;
 
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    child: knob.build(context, edit),
-  );
-}
+  /// Whether the name stands before the control instead of above it, for a
+  /// few small ones under each other. That of a switch always does.
+  final bool beside;
 
-/// The name of a value over [child], its control, with a mark and a way back
-/// when it is another than the code gives, and the reason when what is saved
-/// is not taken.
-class KnobLine extends StatelessWidget {
-  /// Creates the line of [edit].
-  const KnobLine(this.edit, {required this.child, super.key});
-
-  /// The value.
-  final KnobEdit<Object> edit;
-
-  /// What changes it.
-  final Widget child;
+  Widget _ready(BuildContext context) => switch (edit.kind) {
+    final kind? => kind.control(context, edit),
+    null => throw StateError(
+      '"${edit.label}" has no ready control. Give it a kind or a child',
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
-    final problem = edit.problem;
-    final changed = edit.isChanged || problem != null;
-    final inline = child is KnobSwitch;
-    final name = Row(
+    final control = child ?? _ready(context);
+    final problem = _Told.isIn(context) ? null : edit.problem;
+    final name = SizedBox(height: 24, child: _Name(edit));
+    final line = switch (control) {
+      KnobSwitch() => Row(
+        children: [
+          Expanded(child: name),
+          control,
+        ],
+      ),
+      _ when beside => Row(
+        children: [
+          SizedBox(width: 84, child: name),
+          Expanded(child: control),
+        ],
+      ),
+      _ => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [name, control],
+      ),
+    };
+    if (problem == null) return line;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
       children: [
-        Flexible(
+        _Told(child: line),
+        Text(
+          "A saved value is not used. $problem",
+          style: 12.0.chrome(color: StudioColors.problem),
+        ),
+      ],
+    );
+  }
+}
+
+/// The name of a value, with a mark and a way back when it was changed. A
+/// screen reader hears it from the control itself.
+class _Name extends StatelessWidget {
+  const _Name(this.edit);
+
+  final KnobEdit<Object> edit;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Flexible(
+        child: ExcludeSemantics(
           child: Text(
             edit.label,
             maxLines: 1,
@@ -147,106 +209,43 @@ class KnobLine extends StatelessWidget {
             style: 13.0.chrome(weight: 550),
           ),
         ),
-        if (changed) ...[
-          const SizedBox(width: 7),
-          Container(
-            width: 6,
-            height: 6,
-            decoration: const BoxDecoration(
-              color: KnobLook.accent,
-              shape: BoxShape.circle,
-            ),
+      ),
+      if (edit.isChanged || edit.problem != null) ...[
+        const SizedBox(width: 7),
+        Container(
+          width: 6,
+          height: 6,
+          decoration: const BoxDecoration(
+            color: StudioColors.accent,
+            shape: BoxShape.circle,
           ),
-          SizedBox(
-            width: 28,
-            height: 24,
-            child: IconButton(
-              tooltip: edit.back,
-              padding: EdgeInsets.zero,
-              icon: const Icon(Icons.undo_rounded, size: 15),
-              color: KnobLook.accent,
-              onPressed: edit.reset,
-            ),
-          ),
-        ],
-      ],
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: 24,
-          child: inline
-              ? Row(
-                  children: [
-                    Expanded(child: name),
-                    child,
-                  ],
-                )
-              : name,
         ),
-        if (!inline) ...[const SizedBox(height: 4), child],
-        if (problem != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              "What was saved is not used. $problem",
-              style: 12.0.chrome(color: KnobLook.problem),
-            ),
+        SizedBox(
+          width: 28,
+          height: 24,
+          child: IconButton(
+            tooltip: edit.back,
+            padding: EdgeInsets.zero,
+            icon: const Icon(Icons.undo_rounded, size: 15),
+            color: StudioColors.accent,
+            onPressed: edit.reset,
           ),
+        ),
       ],
-    );
-  }
+    ],
+  );
 }
 
-/// A control for a part of a value with several of them, with its name
-/// before it. Put one under the other in the [KnobKind.control] of a kind of
-/// your own.
-///
-/// ```dart
-/// KnobPart(
-///   edit.part((sun) => sun.height, (sun, height) => sun.at(height: height)),
-///   label: "Height",
-///   kind: const NumberKind(min: 0, max: 90, unit: "°"),
-/// )
-/// ```
-class KnobPart<P extends Object> extends StatelessWidget {
-  /// Creates the control of [kind] for [edit].
-  const KnobPart(
-    this.edit, {
-    required this.label,
-    required this.kind,
-    super.key,
-  });
+/// Says that the control around it tells already what is wrong with what was
+/// saved.
+class _Told extends InheritedWidget {
+  const _Told({required super.child});
 
-  /// The part to change.
-  final KnobEdit<P> edit;
-
-  /// The name before the control.
-  final String label;
-
-  /// What the part is.
-  final KnobKind<P> kind;
+  static bool isIn(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Told>() != null;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 2),
-    child: Row(
-      children: [
-        SizedBox(
-          width: 72,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: 12.0.chrome(color: ChromeColors.muted),
-          ),
-        ),
-        Expanded(child: kind.control(edit)),
-      ],
-    ),
-  );
+  bool updateShouldNotify(_Told oldWidget) => false;
 }
 
 /// Shows what [builder] builds, or in its place what went wrong when it, or
@@ -257,7 +256,8 @@ class ControlGuard extends StatefulWidget {
   const ControlGuard({
     required this.label,
     required this.builder,
-    this.small = false,
+    this.onGone,
+    this.scale = 1,
     super.key,
   });
 
@@ -267,9 +267,13 @@ class ControlGuard extends StatefulWidget {
   /// Builds the control, or null for nothing.
   final Widget? Function(BuildContext context) builder;
 
-  /// Whether to show nothing in the place of a control that failed, such as
-  /// for a handle on the slide, whose control says it already.
-  final bool small;
+  /// Called once the control has gone away, such as to end a change it left
+  /// open.
+  final VoidCallback? onGone;
+
+  /// How much larger to write what went wrong, such as over a slide that is
+  /// drawn small.
+  final double scale;
 
   /// Has a widget that throws under a [ControlGuard] show there what went
   /// wrong, and gives back what puts the [ErrorWidget.builder] of before in
@@ -290,6 +294,12 @@ class ControlGuard extends StatefulWidget {
 }
 
 class _ControlGuardState extends State<ControlGuard> {
+  @override
+  void dispose() {
+    if (widget.onGone case final gone?) scheduleMicrotask(gone);
+    super.dispose();
+  }
+
   Widget _guarded(BuildContext context) {
     try {
       return widget.builder(context) ?? const SizedBox.shrink();
@@ -311,7 +321,7 @@ class _ControlGuardState extends State<ControlGuard> {
   @override
   Widget build(BuildContext context) => _GuardScope(
     label: widget.label,
-    small: widget.small,
+    scale: widget.scale,
     child: _SizedAnyway(child: Builder(builder: _guarded)),
   );
 }
@@ -319,16 +329,16 @@ class _ControlGuardState extends State<ControlGuard> {
 class _GuardScope extends InheritedWidget {
   const _GuardScope({
     required this.label,
-    required this.small,
+    required this.scale,
     required super.child,
   });
 
   final String label;
-  final bool small;
+  final double scale;
 
   @override
   bool updateShouldNotify(_GuardScope oldWidget) =>
-      small != oldWidget.small || label != oldWidget.label;
+      scale != oldWidget.scale || label != oldWidget.label;
 }
 
 /// Stands where a widget threw: says so in a guarded control, and shows what
@@ -360,18 +370,26 @@ class _Failed extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scope = context.getInheritedWidgetOfExactType<_GuardScope>();
-    if (scope == null || scope.small) return const SizedBox.shrink();
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0x1FFFBF78),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        "${scope.label} does not work: $_reason",
-        maxLines: 5,
-        overflow: TextOverflow.ellipsis,
-        style: 12.0.chrome(color: KnobLook.problem),
+    if (scope == null) return const SizedBox.shrink();
+    return Transform.scale(
+      scale: scope.scale,
+      alignment: Alignment.topLeft,
+      child: Align(
+        alignment: Alignment.topLeft,
+        heightFactor: 1,
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xF0322B28),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            "${scope.label} does not work: $_reason",
+            maxLines: 5,
+            overflow: TextOverflow.ellipsis,
+            style: 12.0.chrome(color: StudioColors.problem),
+          ),
+        ),
       ),
     );
   }

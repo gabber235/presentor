@@ -1,6 +1,7 @@
 import "package:flutter/services.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/knobs/knob_edit.dart";
 
 /// Lets the arrow keys change a value while [child] has the focus, which it
 /// gets by a press or with Tab. A key that is held down is one step to undo.
@@ -35,10 +36,13 @@ class KnobKeys<T extends Object> extends StatefulWidget {
   State<KnobKeys<T>> createState() => _KnobKeysState();
 }
 
-class _KnobKeysState<T extends Object> extends State<KnobKeys<T>> {
+class _KnobKeysState<T extends Object> extends State<KnobKeys<T>>
+    with HoldsEdit {
   final _own = FocusNode(debugLabel: "knob keys");
-  bool _held = false;
   bool _ringed = false;
+
+  @override
+  KnobEdit<T> get edit => widget.edit;
 
   FocusNode get _focus => widget.focusNode ?? _own;
 
@@ -46,12 +50,6 @@ class _KnobKeysState<T extends Object> extends State<KnobKeys<T>> {
   void dispose() {
     _own.dispose();
     super.dispose();
-  }
-
-  void _release() {
-    if (!_held) return;
-    _held = false;
-    widget.edit.done();
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -65,16 +63,16 @@ class _KnobKeysState<T extends Object> extends State<KnobKeys<T>> {
     };
     if (by == null) return KeyEventResult.ignored;
     if (event is KeyUpEvent) {
-      _release();
+      letGo();
       return KeyEventResult.handled;
     }
-    _held = true;
-    widget.edit.change(widget.move(widget.edit.value, by));
+    hold();
+    edit.change(widget.move(edit.value, by));
     return KeyEventResult.handled;
   }
 
   void _focused(bool focused) {
-    if (!focused) _release();
+    if (!focused) letGo();
     final ringed =
         focused &&
         FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
@@ -94,7 +92,7 @@ class _KnobKeysState<T extends Object> extends State<KnobKeys<T>> {
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: widget.ring && _ringed
-                ? KnobLook.accent
+                ? StudioColors.accent
                 : const Color(0x00000000),
           ),
         ),

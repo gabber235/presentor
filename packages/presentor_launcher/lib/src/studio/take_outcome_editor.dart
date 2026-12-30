@@ -44,24 +44,32 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
 
   late final _knobs = {for (final control in widget.controls) ...control.knobs};
 
+  KnobValues _valuesOf(StudioControl control, Map<String, Object?> result) =>
+      KnobValues.saved(control.knobs, (knob) => result[knob.name]);
+
   KnobEdit<KnobValues> _editOf(StudioControl control) => KnobEdit(
     label: control.label,
     back: "Back to the recording",
-    value: () => KnobValues.saved(control.knobs, (knob) => _result[knob.name]),
-    original: () =>
-        KnobValues.saved(control.knobs, (knob) => _original[knob.name]),
+    value: () => _valuesOf(control, _result),
+    original: () => _valuesOf(control, _original),
     onChange: (values) => setState(() {
       _before ??= {..._result};
+      final now = _valuesOf(control, _result);
       for (final knob in control.knobs) {
-        if (values.problemOf(knob) != null) continue;
-        _result[knob.name] = knob.kind.save(values.read(knob));
+        final saved = values.savedOf(knob);
+        const same = DeepCollectionEquality();
+        if (same.equals(saved, now.savedOf(knob))) continue;
+        _result[knob.name] = saved;
       }
     }),
     onDone: () => _before = null,
-    onCancel: () => setState(() {
-      _result.addAll(_before ?? const {});
-      _before = null;
-    }),
+    onCancel: () {
+      if (!mounted) return;
+      setState(() {
+        _result.addAll(_before ?? const {});
+        _before = null;
+      });
+    },
   );
 
   @override

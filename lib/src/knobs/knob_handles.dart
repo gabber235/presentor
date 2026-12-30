@@ -5,6 +5,8 @@ import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/knobs/knob_edit.dart";
+import "package:presentor/src/knobs/studio_control.dart";
 
 /// Measures the places and boxes of [knobs] from the top left of [child],
 /// and in its units, instead of from those of the slide.
@@ -132,26 +134,51 @@ class KnobHandles extends StatefulWidget {
   /// null once the pointer leaves it.
   final void Function(StudioControl? control, {required bool taken})? onActive;
 
-  /// Whether the handle around [context] stands out: it is pointed at or
-  /// held, or its line in Studio is pointed at.
-  static bool isActiveIn(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_HandleScope>()?.active ??
-      false;
-
-  /// How long one pixel of the screen is around [context], in the units of
-  /// the slide, for a handle that keeps its size however small the slide is
-  /// drawn.
-  static double pixelIn(BuildContext context) =>
-      1 /
-      (context.dependOnInheritedWidgetOfExactType<_HandleScope>()?.scale ?? 1);
-
-  /// The slide around [context] in the units a handle there is drawn in, so
-  /// it can stay in sight, or null outside a slide, such as in a control.
-  static Rect? slideIn(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_HandleScope>()?.slide;
-
   @override
   State<KnobHandles> createState() => _KnobHandlesState();
+}
+
+/// How the handle around a widget lies on the slide, for one the talk draws
+/// itself.
+///
+/// ```dart
+/// final handle = KnobHandle.of(context);
+/// paint.strokeWidth = (handle.isActive ? 3 : 1.5) * handle.pixel;
+/// ```
+class KnobHandle extends InheritedWidget {
+  /// Says how [child] lies on a slide.
+  const KnobHandle({
+    required super.child,
+    this.pixel = 1,
+    this.isActive = false,
+    this.slide,
+    super.key,
+  });
+
+  /// How long one pixel of the screen is in the units the handle is measured
+  /// in, for one that keeps its size however small the slide is drawn.
+  final double pixel;
+
+  /// Whether the handle stands out: it is pointed at or held, or its line in
+  /// Studio is pointed at.
+  final bool isActive;
+
+  /// The slide in the units the handle is measured in, so it can stay in
+  /// sight, or null outside a slide, such as in a control.
+  final Rect? slide;
+
+  /// How the handle around [context] lies, and outside one that a pixel is a
+  /// pixel.
+  static KnobHandle of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<KnobHandle>() ?? _none;
+
+  static const _none = KnobHandle(child: SizedBox.shrink());
+
+  @override
+  bool updateShouldNotify(KnobHandle oldWidget) =>
+      pixel != oldWidget.pixel ||
+      isActive != oldWidget.isActive ||
+      slide != oldWidget.slide;
 }
 
 /// Where the space of a knob lies on the slide, and how large one of its
@@ -159,9 +186,17 @@ class KnobHandles extends StatefulWidget {
 typedef _Lie = ({Size size, Matrix4 transform, double scale, Rect slide});
 
 class _KnobHandlesState extends State<KnobHandles> {
-  Map<StudioControl, _Lie> _lies = const {};
+  Map<(StudioControl, StudioControl), _Lie> _lies = const {};
   StudioControl? _held;
   bool _pointed = false;
+
+  /// Every control with what has its handles, each in a space of its own.
+  Iterable<(StudioControl, StudioControl, KnobEdit<KnobValues>)> get _parts =>
+      widget.controls.entries.expand(
+        (entry) => [
+          for (final part in entry.key.handled) (entry.key, part, entry.value),
+        ],
+      );
 
   void _point(StudioControl control, {required bool on}) {
     _pointed = on;
@@ -201,8 +236,8 @@ class _KnobHandlesState extends State<KnobHandles> {
         .getInheritedWidgetOfExactType<_SpacesScope>()
         ?.spaces;
     final lies = {
-      for (final control in widget.controls.keys)
-        control: _lieOf(spaces?.of(control) ?? own, own),
+      for (final (control, part, _) in _parts)
+        (control, part): _lieOf(spaces?.of(part) ?? own, own),
     };
     final same =
         lies.length == _lies.length &&
@@ -232,10 +267,10 @@ class _KnobHandlesState extends State<KnobHandles> {
   Widget build(BuildContext context) => Stack(
     fit: StackFit.expand,
     children: [
-      for (final MapEntry(key: control, value: edit) in widget.controls.entries)
-        if (_lies[control] case final lie?)
+      for (final (control, part, edit) in _parts)
+        if (_lies[(control, part)] case final lie?)
           Positioned.fill(
-            key: ObjectKey(control),
+            key: ValueKey((control, part)),
             child: Listener(
               onPointerDown: (_) => _take(control),
               onPointerUp: (_) => _letGo(),
@@ -254,15 +289,16 @@ class _KnobHandlesState extends State<KnobHandles> {
                       height: lie.size.height,
                       child: Transform(
                         transform: lie.transform,
-                        child: _HandleScope(
-                          scale: lie.scale,
+                        child: KnobHandle(
+                          pixel: 1 / lie.scale,
                           slide: lie.slide,
-                          active: control == widget.active,
+                          isActive: control == widget.active,
                           child: ControlGuard(
                             label: control.label,
-                            small: true,
+                            scale: 1 / lie.scale,
+                            onGone: edit.done,
                             builder: (context) =>
-                                control.buildHandle(context, edit),
+                                part.buildHandle(context, edit),
                           ),
                         ),
                       ),
@@ -274,25 +310,6 @@ class _KnobHandlesState extends State<KnobHandles> {
           ),
     ],
   );
-}
-
-class _HandleScope extends InheritedWidget {
-  const _HandleScope({
-    required this.scale,
-    required this.slide,
-    required this.active,
-    required super.child,
-  });
-
-  final double scale;
-  final Rect slide;
-  final bool active;
-
-  @override
-  bool updateShouldNotify(_HandleScope oldWidget) =>
-      scale != oldWidget.scale ||
-      slide != oldWidget.slide ||
-      active != oldWidget.active;
 }
 
 /// The [KnobGrip]s of a handle that has several, such as the corners of a
@@ -338,6 +355,7 @@ class KnobGrip<T extends Object> extends StatefulWidget {
     this.anchor = Alignment.topLeft,
     this.shape = BoxShape.circle,
     this.cursor = SystemMouseCursors.move,
+    this.step = 1,
     super.key,
   });
 
@@ -349,7 +367,7 @@ class KnobGrip<T extends Object> extends StatefulWidget {
   final Offset Function(T value) at;
 
   /// The value once the grip is dragged to a place, from the value it was
-  /// taken at.
+  /// taken at. The place is as exact as the pointer.
   final T Function(T value, Offset to) move;
 
   /// The area that can be taken hold of, outlined, or null for a dot.
@@ -367,16 +385,24 @@ class KnobGrip<T extends Object> extends StatefulWidget {
   /// The pointer over it.
   final MouseCursor cursor;
 
+  /// How far an arrow key moves it, such as 0.01 in a [KnobSpace] from 0
+  /// to 1.
+  final double step;
+
   @override
   State<KnobGrip<T>> createState() => _KnobGripState();
 }
 
-class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
+class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
+    with HoldsEdit {
   final _focus = FocusNode(debugLabel: "knob grip");
   bool _hovered = false;
   (T, Offset)? _taken;
 
   static const _reach = 26.0;
+
+  @override
+  KnobEdit<T> get edit => widget.edit;
 
   /// How far the middle of a dot is from its place, on the screen.
   double get _away => switch (widget.shape) {
@@ -406,39 +432,37 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
     super.dispose();
   }
 
-  void _take(DragStartDetails details) =>
-      setState(() => _taken = (widget.edit.value, Offset.zero));
+  void _take(DragStartDetails details) {
+    hold();
+    setState(() => _taken = (edit.value, Offset.zero));
+  }
 
   void _drag(DragUpdateDetails details) {
     final (from, before) = _taken!;
     final moved = before + details.delta;
     _taken = (from, moved);
-    final along = HardwareKeyboard.instance.isShiftPressed
-        ? (moved.dx.abs() > moved.dy.abs()
-              ? Offset(moved.dx, 0)
-              : Offset(0, moved.dy))
-        : moved;
-    widget.edit.change(widget.move(from, _whole(widget.at(from) + along)));
+    final along = switch (moved) {
+      _ when !HardwareKeyboard.instance.isShiftPressed => moved,
+      Offset(:final dx, :final dy) when dx.abs() > dy.abs() => Offset(dx, 0),
+      Offset(:final dy) => Offset(0, dy),
+    };
+    edit.change(widget.move(from, widget.at(from) + along));
   }
-
-  static Offset _whole(Offset at) =>
-      Offset(at.dx.roundToDouble(), at.dy.roundToDouble());
 
   void _drop() {
     if (_taken == null) return;
     setState(() => _taken = null);
-    widget.edit.done();
+    letGo();
   }
 
   @override
   Widget build(BuildContext context) {
-    final unit = KnobHandles.pixelIn(context);
-    final value = widget.edit.value;
+    final KnobHandle(pixel: unit, :isActive, :slide) = KnobHandle.of(context);
+    final value = edit.value;
     final at = widget.at(value);
     final area = widget.area?.call(value);
-    final strong =
-        _hovered || _taken != null || KnobHandles.isActiveIn(context);
-    final dot = _dotAt(at, unit, KnobHandles.slideIn(context));
+    final strong = _hovered || _taken != null || isActive;
+    final dot = _dotAt(at, unit, slide);
     final reach =
         area ?? Rect.fromCircle(center: dot, radius: _reach / 2 * unit);
     final named = widget.shape == BoxShape.circle && strong;
@@ -448,16 +472,17 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
         Positioned.fromRect(
           rect: reach,
           child: KnobKeys(
-            widget.edit,
+            edit,
             focusNode: _focus,
             ring: false,
-            move: (value, by) => widget.move(value, widget.at(value) + by),
+            move: (value, by) =>
+                widget.move(value, widget.at(value) + by * widget.step),
             child: MouseRegion(
               cursor: widget.cursor,
               onEnter: (_) => setState(() => _hovered = true),
               onExit: (_) => setState(() => _hovered = false),
               child: Semantics(
-                label: "Move ${widget.edit.label}",
+                label: "Move ${edit.spoken}",
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   dragStartBehavior: DragStartBehavior.down,
@@ -490,10 +515,7 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>> {
                 child: Transform.scale(
                   scale: unit,
                   alignment: below ? Alignment.topLeft : Alignment.bottomLeft,
-                  child: _GripName(
-                    widget.edit.label,
-                    left: area == null ? 13 : 0,
-                  ),
+                  child: _GripName(edit.label, left: area == null ? 13 : 0),
                 ),
               ),
             ),
@@ -553,7 +575,7 @@ class _GripPainter extends CustomPainter {
     if (area) {
       for (final (width, color) in [
         (strong ? 4.0 : 3.0, const Color(0x55191C23)),
-        (strong ? 2.0 : 1.2, KnobLook.accent),
+        (strong ? 2.0 : 1.2, StudioColors.accent),
       ]) {
         canvas.drawRect(
           box,

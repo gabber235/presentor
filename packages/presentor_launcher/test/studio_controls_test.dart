@@ -1,18 +1,15 @@
-import "dart:io";
-
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
-import "package:presentor_launcher/src/studio/studio_screen.dart";
 import "package:presentor_launcher/src/studio/studio_selection.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
-import "package:presentor_launcher/src/studio_live_io.dart";
-import "package:presentor_studio/presentor_studio.dart";
 
+import "knob_studio.dart";
 import "studio_fakes.dart";
 
 /// A direction and a strength, a kind this test brings itself.
@@ -22,15 +19,6 @@ class _Wind {
 
   final double direction;
   final double strength;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _Wind &&
-      other.direction == direction &&
-      other.strength == strength;
-
-  @override
-  int get hashCode => Object.hash(direction, strength);
 }
 
 class _WindKind extends KnobKind<_Wind> {
@@ -52,20 +40,21 @@ class _WindKind extends KnobKind<_Wind> {
   String show(_Wind value) => "${value.strength} from ${value.direction}";
 
   @override
-  Widget control(KnobEdit<_Wind> edit) => KnobPart(
+  Widget control(BuildContext context, KnobEdit<_Wind> edit) => KnobControl(
     edit.part(
       (wind) => wind.strength,
       (wind, strength) => _Wind(wind.direction, strength),
+      label: "Strength",
+      kind: const NumberKind(min: 0, max: 10),
     ),
-    label: "Strength",
-    kind: const NumberKind(min: 0, max: 10),
+    beside: true,
   );
 
   @override
-  Widget handle(KnobEdit<_Wind> edit) => KnobGrip(
+  Widget handle(BuildContext context, KnobEdit<_Wind> edit) => KnobGrip(
     edit,
     at: (wind) => Offset(wind.direction, 150),
-    move: (wind, to) => _Wind(to.dx, wind.strength),
+    move: (wind, to) => _Wind(to.dx.roundToDouble(), wind.strength),
   );
 }
 
@@ -83,7 +72,7 @@ final _sun = StudioPanel(
   knobs: [_height, _warmth],
   builder: (context, sun) => Column(
     children: [
-      KnobControl(sun, _height),
+      KnobControl(sun.of(_height)),
       KnobButton(
         "Evening",
         onPressed: () =>
@@ -150,112 +139,38 @@ class _Second extends Slide {
   }
 }
 
-class _Folder {
-  _Folder() {
-    StudioStore.create(db).close();
-  }
-
-  final path = Directory.systemTemp.createTempSync("studio_controls").path;
-  late final files = StudioFiles(
-    {"talk": db},
-    library: "$path/sounds/${SoundLibrary.file}",
-    background: false,
-    every: null,
-  );
-
-  String get db => "$path/studio.db";
-
-  StudioLayer read() => StudioStore.read(db, (store) => store.layer);
-
-  Object? saved(String name) =>
-      read().settings.valueOf<Object>(StudioSetting.knob, name);
-
-  void save(String name, Object value) => StudioStore.open(db)
-    ..apply(StudioChange([RowEdit.cell(StudioSetting.knob.on(name), value)]))
-    ..close();
-
-  void delete() {
-    files.dispose();
-    Directory(path).deleteSync(recursive: true);
-  }
-}
-
 extension on WidgetTester {
-  Future<StudioController> openControls(
-    _Folder folder, {
+  Future<StudioController> openStage(
+    TalkFolder folder, {
     List<StudioControl> slide = const [],
     List<StudioControl> talk = const [],
     Size size = const Size(1400, 1000),
     Size canvas = const Size(320, 180),
-  }) async {
-    view
-      ..physicalSize = size
-      ..devicePixelRatio = 1;
-    addTearDown(view.reset);
-    await pumpWidget(
-      TalkApp(
-        deck: Deck(
-          title: "Controls",
-          slides: [_Stage(slide), const _Second()],
-          designSize: canvas,
-          controls: talk,
-        ),
-        themeMemory: ThemeModeMemory.none,
-        studio: TalkStudio(
-          folder.files.followed["talk"]!.live,
-          openSession: () => StudioSession(
-            file: folder.files.writerOf("talk"),
-            audio: RecordingStudioAudio(),
-            recorder: const SilentRecorder(),
-          ),
-        ),
-      ),
-    );
-    await pump();
-    await sendKeyEvent(LogicalKeyboardKey.keyS);
-    await pumpAndSettle();
-    final studio = widget<StudioScreen>(find.byType(StudioScreen)).controller
-      ..seek(900.ms, sound: false);
-    await pumpAndSettle();
-    return studio;
-  }
-
-  double get slideScale => getSize(find.byType(KnobHandles)).width == 0
-      ? 0
-      : renderObject<RenderBox>(
-          find.byType(KnobHandles),
-        ).getTransformTo(null).getMaxScaleOnAxis();
+  }) => openControls(
+    folder,
+    [_Stage(slide), const _Second()],
+    talk: talk,
+    size: size,
+    canvas: canvas,
+  );
 }
-
-Finder _line(String label) => find.byWidgetPredicate(
-  (widget) => widget is KnobLine && widget.edit.label == label,
-  description: "the line of $label",
-);
-
-Finder _in(String label, Finder found) =>
-    find.descendant(of: _line(label), matching: found);
-
-Finder _grip(String label) => find.byWidgetPredicate(
-  (widget) => widget is KnobGrip && widget.edit.label == label,
-  description: "the grip of $label",
-);
 
 Finder get _shown => find.byKey(const ValueKey("shown"));
 
 void main() {
-  late _Folder folder;
+  late TalkFolder folder;
 
-  setUp(() => folder = _Folder());
+  setUp(() => folder = TalkFolder());
   tearDown(() => folder.delete());
 
   testWidgets("a place dragged on the slide follows and is one step to undo", (
     tester,
   ) async {
-    final studio = await tester.openControls(folder, slide: [_place]);
+    final studio = await tester.openStage(folder, slide: [_place]);
     final scale = tester.slideScale;
     final before = tester.getTopLeft(_shown);
     final dot = find.descendant(
-      of: _grip("Place"),
+      of: gripOf("Place"),
       matching: find.byType(CustomPaint),
     );
     final gesture = await tester.startGesture(tester.getCenter(dot));
@@ -297,13 +212,16 @@ void main() {
   testWidgets("a script follows a knob that is still being dragged", (
     tester,
   ) async {
-    await tester.openControls(folder, slide: [_place]);
+    await tester.openStage(folder, slide: [_place]);
     final scripted = find.byKey(const ValueKey("scripted"));
     final before = tester.getTopLeft(scripted);
     final scale = tester.slideScale;
     final gesture = await tester.startGesture(
       tester.getCenter(
-        find.descendant(of: _grip("Place"), matching: find.byType(CustomPaint)),
+        find.descendant(
+          of: gripOf("Place"),
+          matching: find.byType(CustomPaint),
+        ),
       ),
     );
     await gesture.moveBy(Offset(20 * scale, 0));
@@ -321,11 +239,14 @@ void main() {
   });
 
   testWidgets("Escape gives up on a drag that goes on", (tester) async {
-    final studio = await tester.openControls(folder, slide: [_place]);
+    final studio = await tester.openStage(folder, slide: [_place]);
     final before = tester.getTopLeft(_shown);
     final gesture = await tester.startGesture(
       tester.getCenter(
-        find.descendant(of: _grip("Place"), matching: find.byType(CustomPaint)),
+        find.descendant(
+          of: gripOf("Place"),
+          matching: find.byType(CustomPaint),
+        ),
       ),
     );
     await gesture.moveBy(const Offset(40, 0));
@@ -341,13 +262,22 @@ void main() {
       (before, false),
       reason: "the slide should be as it was, with nothing to undo",
     );
+    await tester.drag(
+      find.descendant(of: gripOf("Place"), matching: find.byType(CustomPaint)),
+      Offset(40 * tester.slideScale, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(folder.saved("place"), {
+      "x": 140.0,
+      "y": 60.0,
+    }, reason: "the drag after it is one of its own");
   });
 
   testWidgets("a typed value shows at once, and a wrong one says why", (
     tester,
   ) async {
-    await tester.openControls(folder, slide: [_words, _pause]);
-    final words = _in("Words", find.byType(TextField));
+    await tester.openStage(folder, slide: [_words, _pause]);
+    final words = inLine("Words", find.byType(TextField));
     await tester.tap(words);
     await tester.enterText(words, "Good evening");
     await tester.pump();
@@ -364,31 +294,35 @@ void main() {
       reason: "Enter should keep it",
     );
 
-    final pause = _in("Pause", find.byType(TextField));
+    final pause = inLine("Pause", find.byType(TextField));
     await tester.tap(pause);
     await tester.enterText(pause, "soon");
     await tester.pump();
     expect(
-      _in("Pause", find.textContaining("1.5s")),
+      inLine("Pause", find.textContaining("1.5s")),
       findsOneWidget,
       reason: "the field should say what it takes",
     );
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
+    String shown() => tester.widget<TextField>(pause).controller!.text;
     expect(
-      (folder.saved("pause"), tester.widget<TextField>(pause).controller!.text),
-      (null, "1 s"),
-      reason: "what does not fit should not be kept",
+      (folder.saved("pause"), shown()),
+      (null, "soon"),
+      reason: "what does not fit is not kept, and stays to be put right",
     );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(shown(), "1 s", reason: "Escape puts back what there was");
   });
 
   testWidgets("a changed value is marked and goes back to the code", (
     tester,
   ) async {
-    await tester.openControls(folder, slide: [_speed]);
-    final back = _in("Speed", find.byTooltip("Back to what the code says"));
+    await tester.openStage(folder, slide: [_speed]);
+    final back = inLine("Speed", find.byTooltip("Back to what the code says"));
     expect(back, findsNothing, reason: "nothing was changed yet");
-    final speed = _in("Speed", find.byType(TextField));
+    final speed = inLine("Speed", find.byType(TextField));
     await tester.tap(speed);
     await tester.enterText(speed, "7");
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -407,8 +341,8 @@ void main() {
   testWidgets("a slider takes the arrow keys, a held key as one step", (
     tester,
   ) async {
-    final studio = await tester.openControls(folder, slide: [_speed]);
-    await tester.tap(_in("Speed", find.byType(Slider)));
+    final studio = await tester.openStage(folder, slide: [_speed]);
+    await tester.tap(inLine("Speed", find.byType(Slider)));
     await tester.pumpAndSettle();
     await studio.undo();
     await tester.pumpAndSettle();
@@ -426,10 +360,10 @@ void main() {
   testWidgets("a kind of the talk's own has its control and its handle", (
     tester,
   ) async {
-    await tester.openControls(folder, slide: [_wind]);
+    await tester.openStage(folder, slide: [_wind]);
     final scale = tester.slideScale;
     final dot = find.descendant(
-      of: _grip("Wind"),
+      of: gripOf("Wind"),
       matching: find.byType(CustomPaint),
     );
     await tester.drag(dot, Offset(60 * scale, 0));
@@ -442,11 +376,11 @@ void main() {
     );
     expect(
       _wind.valueIn(folder.read().settings).direction,
-      closeTo(100, 22),
+      100,
       reason: "the direction should follow the drag",
     );
     expect(
-      _in("Wind", find.byType(KnobSlider)),
+      inLine("Wind", find.byType(KnobSlider)),
       findsOneWidget,
       reason: "Studio should show the control of the kind",
     );
@@ -455,7 +389,7 @@ void main() {
   testWidgets("a panel of the talk changes several knobs in one step", (
     tester,
   ) async {
-    final studio = await tester.openControls(folder, slide: [_sun]);
+    final studio = await tester.openStage(folder, slide: [_sun]);
     await tester.tap(find.text("Evening"));
     await tester.pumpAndSettle();
     expect(
@@ -489,7 +423,7 @@ void main() {
         builder: (context, edit) => build(),
         handle: (context, edit) => build(),
       );
-      await tester.openControls(folder, slide: [failing, _words]);
+      await tester.openStage(folder, slide: [failing, _words]);
       expect(
         tester.takeException(),
         isNotNull,
@@ -498,10 +432,10 @@ void main() {
       while (tester.takeException() != null) {}
       expect(
         find.text("Broken does not work: no sun"),
-        findsOneWidget,
-        reason: "its place should say what went wrong",
+        findsNWidgets(2),
+        reason: "the settings and the slide should say what went wrong",
       );
-      final words = _in("Words", find.byType(TextField));
+      final words = inLine("Words", find.byType(TextField));
       await tester.enterText(words, "Still here");
       await tester.pump();
       while (tester.takeException() != null) {}
@@ -528,9 +462,9 @@ void main() {
     folder
       ..save("side", "up")
       ..save("oldName", 4);
-    final studio = await tester.openControls(folder, talk: [_side]);
+    final studio = await tester.openStage(folder, talk: [_side]);
     expect(
-      _in("Side", find.textContaining("What was saved is not used")),
+      inLine("Side", find.textContaining("A saved value is not used")),
       findsOneWidget,
       reason: "a refused value should not be lost silently",
     );
@@ -540,7 +474,9 @@ void main() {
       reason: "a value without a knob should be shown too",
     );
     await tester.tap(find.byTooltip("Forget oldName"));
-    await tester.tap(_in("Side", find.byTooltip("Back to what the code says")));
+    await tester.tap(
+      inLine("Side", find.byTooltip("Back to what the code says")),
+    );
     await tester.pumpAndSettle();
     expect(
       (folder.saved("oldName"), folder.saved("side")),
@@ -553,17 +489,17 @@ void main() {
   testWidgets("the slide on screen comes first, and the others are near", (
     tester,
   ) async {
-    final studio = await tester.openControls(
+    final studio = await tester.openStage(
       folder,
       slide: [_words],
       talk: [_speed],
     );
     expect(
-      tester.getTopLeft(_line("Words")).dy,
-      lessThan(tester.getTopLeft(_line("Speed")).dy),
+      tester.getTopLeft(lineOf("Words")).dy,
+      lessThan(tester.getTopLeft(lineOf("Speed")).dy),
       reason: "what is on the slide matters most",
     );
-    expect(_line("Side"), findsNothing, reason: "it belongs to another slide");
+    expect(lineOf("Side"), findsNothing, reason: "it belongs to another slide");
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey("studio_settings")),
@@ -572,23 +508,23 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(studio.shownSlide, 1, reason: "a slide in the list should open");
-    expect(_line("Side"), findsOneWidget, reason: "with its own settings");
+    expect(lineOf("Side"), findsOneWidget, reason: "with its own settings");
   });
 
   testWidgets("taking a handle shows its line in place of the selection", (
     tester,
   ) async {
-    final studio = await tester.openControls(folder, slide: [_place]);
+    final studio = await tester.openStage(folder, slide: [_place]);
     studio.select(const SelectedStage("Stage/start"));
     await tester.pumpAndSettle();
-    expect(_line("Place"), findsNothing, reason: "the stage is selected");
+    expect(lineOf("Place"), findsNothing, reason: "the stage is selected");
     await tester.drag(
-      find.descendant(of: _grip("Place"), matching: find.byType(CustomPaint)),
+      find.descendant(of: gripOf("Place"), matching: find.byType(CustomPaint)),
       const Offset(50, 0),
     );
     await tester.pumpAndSettle();
     expect(
-      _line("Place"),
+      lineOf("Place"),
       findsOneWidget,
       reason: "the presenter should see what they are changing",
     );
@@ -597,23 +533,23 @@ void main() {
   testWidgets("the handles hide while the talk plays and when asked", (
     tester,
   ) async {
-    final studio = await tester.openControls(folder, slide: [_place]);
+    final studio = await tester.openStage(folder, slide: [_place]);
     studio.showsHandles = false;
     await tester.pump();
-    expect(_grip("Place"), findsNothing, reason: "they were hidden");
+    expect(gripOf("Place"), findsNothing, reason: "they were hidden");
     studio
       ..showsHandles = true
       ..seek(Duration.zero, sound: false)
       ..togglePlay();
     await tester.pump(16.ms);
     expect(
-      _grip("Place"),
+      gripOf("Place"),
       findsNothing,
       reason: "nothing covers a playing talk",
     );
     studio.togglePlay();
     await tester.pumpAndSettle();
-    expect(_grip("Place"), findsOneWidget, reason: "they come back");
+    expect(gripOf("Place"), findsOneWidget, reason: "they come back");
   });
 
   testWidgets("a talk without controls has nothing new in Studio", (
@@ -677,6 +613,22 @@ void main() {
       (1, 0),
       reason: "the room sees the slide and nothing to drag",
     );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SlideAtStage(
+          slides: [
+            _Stage([_place]),
+          ],
+          index: 0,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      (_shown.evaluate().length, find.byType(KnobHandles).evaluate().length),
+      (1, 0),
+      reason: "nor does a thumbnail, a handout or a film",
+    );
   });
 
   testWidgets("rows are added, typed in and removed", (tester) async {
@@ -689,10 +641,10 @@ void main() {
         KnobValues({player: "Blue", points: 3}),
       ],
     );
-    await tester.openControls(folder, slide: [scores]);
+    await tester.openStage(folder, slide: [scores]);
     await tester.tap(find.text("Add a row"));
     await tester.pumpAndSettle();
-    final fields = _in("Scores", find.byType(TextField));
+    final fields = inLine("Scores", find.byType(TextField));
     await tester.tap(fields.at(2));
     await tester.enterText(fields.at(2), "Red");
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -713,7 +665,7 @@ void main() {
   ) async {
     Future<double> dot(Size window) async {
       await tester.pumpWidget(const SizedBox());
-      await tester.openControls(
+      await tester.openStage(
         folder,
         slide: [_place],
         size: window,
@@ -722,7 +674,7 @@ void main() {
       return tester
           .getRect(
             find.descendant(
-              of: _grip("Place"),
+              of: gripOf("Place"),
               matching: find.byType(CustomPaint),
             ),
           )
@@ -740,10 +692,10 @@ void main() {
   testWidgets("a mouse over a line finds its handle on the slide", (
     tester,
   ) async {
-    final studio = await tester.openControls(folder, slide: [_place]);
+    final studio = await tester.openStage(folder, slide: [_place]);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
-    await mouse.moveTo(tester.getCenter(_line("Place")));
+    await mouse.moveTo(tester.getCenter(lineOf("Place")));
     await tester.pumpAndSettle();
     expect(
       studio.activeControl,

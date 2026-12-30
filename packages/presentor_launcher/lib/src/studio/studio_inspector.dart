@@ -415,7 +415,7 @@ class _Inspector extends StatelessWidget {
                     ? Icons.vertical_align_center_rounded
                     : Icons.restart_alt_rounded,
                 size: 17,
-                color: const Color(0xFFC4B8FF),
+                color: StudioColors.accent,
               ),
             ),
           ],

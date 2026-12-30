@@ -66,7 +66,7 @@ class _ExportButton extends StatelessWidget {
         ? ChromeColors.ink.withValues(alpha: 0.85)
         : primary
         ? const Color(0xFFB9AFFF)
-        : const Color(0xFF2C303A);
+        : StudioColors.field;
     final foreground = disabled
         ? ChromeColors.muted
         : primary && !destructive
@@ -193,7 +193,7 @@ class _DetailsDisclosure extends StatelessWidget {
                       ),
                       child: Text(
                         copied ? "Copied" : "Copy",
-                        style: 12.0.chrome(color: const Color(0xFFC4B8FF)),
+                        style: 12.0.chrome(color: StudioColors.accent),
                       ),
                     ),
                 ],

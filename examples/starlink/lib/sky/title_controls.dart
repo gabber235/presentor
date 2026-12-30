@@ -92,7 +92,7 @@ final _sunPanel = StudioPanel(
         .having(_sunWarmth, warmth);
     return Column(
       children: [
-        KnobControl(sun, _sunUp),
+        KnobControl(sun.of(_sunUp)),
         Row(
           spacing: 6,
           children: [
@@ -101,9 +101,9 @@ final _sunPanel = StudioPanel(
             KnobButton("Dusk", onPressed: () => sun.set(at(24, 60, 1))),
           ],
         ),
-        KnobControl(sun, _sunTurn),
-        KnobControl(sun, _sunHeight),
-        KnobControl(sun, _sunWarmth),
+        KnobControl(sun.of(_sunTurn)),
+        KnobControl(sun.of(_sunHeight)),
+        KnobControl(sun.of(_sunWarmth)),
       ],
     );
   },
@@ -223,7 +223,7 @@ class _SkyDialPainter extends CustomPainter {
   final double seconds;
 
   static const _inks = [
-    Color(0xFFC4B8FF),
+    StudioColors.accent,
     Color(0xFF75DFCA),
     Color(0xFFF5BE83),
   ];
@@ -246,7 +246,7 @@ class _SkyDialPainter extends CustomPainter {
       ..drawCircle(
         center,
         planetRadius * scale,
-        Paint()..color = const Color(0xFF2C303A),
+        Paint()..color = StudioColors.field,
       );
     for (final (index, ring) in rings.indexed) {
       canvas.drawCircle(
@@ -289,17 +289,17 @@ class _OrbitHandle extends StatelessWidget {
   final KnobEdit<double> edit;
 
   @override
-  Widget build(BuildContext context) => _PullsRound(
-    edit,
-    center: planetCenter,
-    child: CustomPaint(
-      size: skyCanvas,
-      painter: _OrbitPainter(
-        strong: KnobHandles.isActiveIn(context),
-        pixel: KnobHandles.pixelIn(context),
+  Widget build(BuildContext context) {
+    final KnobHandle(:pixel, :isActive) = KnobHandle.of(context);
+    return _PullsRound(
+      edit,
+      center: planetCenter,
+      child: CustomPaint(
+        size: skyCanvas,
+        painter: _OrbitPainter(strong: isActive, pixel: pixel),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _OrbitPainter extends CustomPainter {
@@ -339,7 +339,7 @@ class _OrbitPainter extends CustomPainter {
     }
     for (final (width, color) in [
       (strong ? 5.0 : 3.0, const Color(0x99191C23)),
-      (strong ? 3.0 : 1.5, KnobLook.accent),
+      (strong ? 3.0 : 1.5, StudioColors.accent),
     ]) {
       paint
         ..strokeWidth = width * pixel

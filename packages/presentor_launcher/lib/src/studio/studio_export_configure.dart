@@ -84,7 +84,7 @@ extension _ExportConfigure on _StudioExportDialogState {
                         max: last.inMicroseconds.toDouble(),
                         semanticFormatterCallback: (value) =>
                             studioTime(value.round().microseconds),
-                        activeColor: const Color(0xFFC4B8FF),
+                        activeColor: StudioColors.accent,
                         inactiveColor: ChromeColors.line,
                         onChanged: (value) =>
                             _movePoster(value.round().microseconds.onFrame),
@@ -178,9 +178,7 @@ extension _ExportConfigure on _StudioExportDialogState {
             icon: _privateFilm
                 ? Icons.warning_amber
                 : Icons.movie_creation_outlined,
-            color: _privateFilm
-                ? const Color(0xFFFFBF78)
-                : const Color(0xFFC4B8FF),
+            color: _privateFilm ? StudioColors.problem : StudioColors.accent,
             text: _privateFilm
                 ? "This file can reveal protected photos, answers and voices, even where this preview stays locked. Keep it private."
                 : "Protected pictures and private audio stay hidden. Check visible names and voices before sharing.",
@@ -192,7 +190,7 @@ extension _ExportConfigure on _StudioExportDialogState {
           _StatusBanner(
             key: const ValueKey("export_notice"),
             icon: Icons.info_outline_rounded,
-            color: const Color(0xFFC4B8FF),
+            color: StudioColors.accent,
             text: notice,
           ),
         ],
@@ -214,7 +212,7 @@ extension _ExportConfigure on _StudioExportDialogState {
           const _StatusBanner(
             key: ValueKey("export_importing_warning"),
             icon: Icons.hourglass_top_rounded,
-            color: Color(0xFFFFBF78),
+            color: StudioColors.problem,
             text: "Wait for audio import to finish before exporting.",
           ),
         ],
@@ -227,7 +225,7 @@ extension _ExportConfigure on _StudioExportDialogState {
                 key: const ValueKey("export_output_field"),
                 controller: _outputController,
                 style: 13.0.chrome(),
-                cursorColor: const Color(0xFFC4B8FF),
+                cursorColor: StudioColors.accent,
                 onSubmitted: (_) {
                   if (canStart) _onExportPressed();
                 },
@@ -247,7 +245,7 @@ extension _ExportConfigure on _StudioExportDialogState {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: Color(0xFFC4B8FF)),
+                    borderSide: const BorderSide(color: StudioColors.accent),
                   ),
                 ),
               ),
@@ -271,7 +269,7 @@ extension _ExportConfigure on _StudioExportDialogState {
           Text(
             "A file already exists here. You will be asked before replacing it.",
             key: const ValueKey("export_exists_hint"),
-            style: 12.0.chrome(color: const Color(0xFFFFBF78)),
+            style: 12.0.chrome(color: StudioColors.problem),
           )
         else if (!_wide)
           Text(
@@ -377,7 +375,7 @@ extension _ExportConfigure on _StudioExportDialogState {
             Text(
               "${studioTime(selectedRange.start)}  →  ${studioTime(selectedRange.end)}",
               textAlign: TextAlign.end,
-              style: 12.0.chrome(color: const Color(0xFFC4B8FF)),
+              style: 12.0.chrome(color: StudioColors.accent),
             ),
           const SizedBox(height: 12),
         ],
@@ -423,7 +421,7 @@ extension _ExportConfigure on _StudioExportDialogState {
           _StatusBanner(
             key: const ValueKey("export_tail"),
             icon: Icons.warning_amber_rounded,
-            color: const Color(0xFFFFBF78),
+            color: StudioColors.problem,
             text:
                 "Audio continues for ${studioTime(extra)} past the video. "
                 "Extend the final stage in Studio to include it.",

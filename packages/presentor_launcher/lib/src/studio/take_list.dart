@@ -88,7 +88,7 @@ class _TakeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: isOpen ? const Color(0xFF2C303A) : Colors.transparent,
+    color: isOpen ? StudioColors.field : Colors.transparent,
     child: InkWell(
       onTap: onOpen,
       child: Padding(

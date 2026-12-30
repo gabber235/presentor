@@ -179,7 +179,7 @@ class _ImportProgress extends StatelessWidget {
                 dimension: 14,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: Color(0xFFC4B8FF),
+                  color: StudioColors.accent,
                 ),
               ),
             if (box.maxWidth >= 64) ...[

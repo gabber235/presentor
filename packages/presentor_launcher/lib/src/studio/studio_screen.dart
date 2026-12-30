@@ -7,6 +7,7 @@ import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/playback_meter.dart";
@@ -640,7 +641,7 @@ class _PanelToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final timeline = name == "timeline";
-    final color = visible ? const Color(0xFFC4B8FF) : ChromeColors.muted;
+    final color = visible ? StudioColors.accent : ChromeColors.muted;
     return Tooltip(
       message: "${visible ? "Hide" : "Show"} $name",
       child: Semantics(
@@ -762,7 +763,7 @@ class _ChromeButton extends StatelessWidget {
     return Material(
       color: on && onPressed != null
           ? const Color(0xFFB9AFFF)
-          : const Color(0xFF2C303A),
+          : StudioColors.field,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),

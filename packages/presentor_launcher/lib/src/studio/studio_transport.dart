@@ -6,7 +6,7 @@ class _Magnet extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = active ? const Color(0xFFC4B8FF) : ChromeColors.text
+      ..color = active ? StudioColors.accent : ChromeColors.text
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5
       ..strokeJoin = StrokeJoin.round;
@@ -391,7 +391,7 @@ class _ClockReadoutState extends State<_ClockReadout> {
                     decoration: InputDecoration(
                       isDense: true,
                       filled: true,
-                      fillColor: const Color(0xFF2C303A),
+                      fillColor: StudioColors.field,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 7,

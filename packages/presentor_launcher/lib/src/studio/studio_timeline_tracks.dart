@@ -63,7 +63,7 @@ extension _TimelineTracks on _TimelineViewState {
             child: DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: const Color(0xFFFFBF78), width: 2),
+                border: Border.all(color: StudioColors.problem, width: 2),
               ),
             ),
           ),
@@ -76,7 +76,7 @@ extension _TimelineTracks on _TimelineViewState {
           child: Transform.rotate(
             angle: pi / 4,
             child: ColoredBox(
-              color: chosen ? const Color(0xFFFFBF78) : const Color(0xFFDDD6FF),
+              color: chosen ? StudioColors.problem : const Color(0xFFDDD6FF),
               child: const SizedBox.square(dimension: 7),
             ),
           ),
@@ -372,7 +372,7 @@ extension _TimelineTracks on _TimelineViewState {
                             },
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: 12.0.chrome(color: const Color(0xFFFFBF78)),
+                            style: 12.0.chrome(color: StudioColors.problem),
                           ),
                         ),
                       ),

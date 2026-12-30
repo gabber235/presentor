@@ -118,7 +118,7 @@ class _ClipActions extends StatelessWidget {
             clip.muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
             size: 18,
           ),
-          color: clip.muted ? const Color(0xFFFFBF78) : ChromeColors.text,
+          color: clip.muted ? StudioColors.problem : ChromeColors.text,
           onPressed: studio.recording
               ? null
               : () => studio.setClip(clip.copyWith(muted: !clip.muted)),
@@ -235,7 +235,7 @@ class _Overhang extends StatelessWidget {
         children: [
           Text(
             "Audio ends ${extra.browserLabel} after the video.",
-            style: 12.0.chrome(color: const Color(0xFFFFBF78)),
+            style: 12.0.chrome(color: StudioColors.problem),
           ),
           TextButton(
             onPressed: studio.extendToAudio,
@@ -265,7 +265,7 @@ class _Placement extends StatelessWidget {
     final button = Container(
       padding: const EdgeInsets.all(7),
       decoration: BoxDecoration(
-        color: const Color(0xFF2C303A),
+        color: StudioColors.field,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(

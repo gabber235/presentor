@@ -1,5 +1,24 @@
 part of "studio_controller.dart";
 
+/// A change of a few knobs that goes on: from the first move of a control or
+/// a handle until it is let go, given up on, or goes away. The studio has one
+/// at a time and is the only one to begin and end it.
+class _KnobChange {
+  _KnobChange(this.host, this.knobs, this.start);
+
+  /// The control or handle that makes it.
+  final Object host;
+  final List<Knob<Object>> knobs;
+  final KnobValues start;
+  late KnobValues now = start;
+
+  /// The knobs that are changed: what another process writes to the others
+  /// in the meantime stays.
+  Iterable<Knob<Object>> get changed => knobs.where(
+    (knob) => !StudioKnobs._same(now.savedOf(knob), start.savedOf(knob)),
+  );
+}
+
 /// What the talk lets the presenter change ([StudioControl]), changed from
 /// the inspector and from the handles on the slide.
 extension StudioKnobs on StudioController {
@@ -52,25 +71,38 @@ extension StudioKnobs on StudioController {
   /// value it does not take.
   bool isChanged(StudioControl control) {
     final edit = editOf(control);
-    return edit.isChanged ||
-        control.knobs.any((knob) => edit.value.problemOf(knob) != null);
+    return edit.isChanged || edit.problem != null;
   }
 
-  /// The edit of the knobs of [control]: a change shows on the slide at once,
-  /// and is written as one step to undo once it is done. A value the code
-  /// gives itself is not kept in the file.
-  KnobEdit<KnobValues> editOf(StudioControl control) => KnobEdit(
-    label: control.label,
-    value: () => _valuesIn(_overrides, control.knobs),
-    original: () => _valuesIn(deck.overrides, control.knobs),
-    onChange: (values) => _changeKnobs(control.knobs, values),
-    onDone: () {
-      cancelGesture = null;
-      _ignoresKnobs = false;
-      commitPreview();
-    },
-    onCancel: _dropKnobs,
-  );
+  /// The edit of the knobs of [control], for its line in the inspector or for
+  /// another [host], such as its handle. A change shows on the slide at once,
+  /// and is written as one step to undo once it is done: only the knobs it
+  /// changed, and without the values the code gives itself.
+  ///
+  /// The slide and the timeline stay as they are while a change goes on, so
+  /// what is held stays under the pointer also when the slide gets shorter.
+  KnobEdit<KnobValues> editOf(StudioControl control, {Object? host}) {
+    final by = host ?? control;
+    return KnobEdit(
+      label: control.label,
+      value: () => _valuesIn(_knobsNow, control.knobs),
+      original: () => _valuesIn(deck.overrides, control.knobs),
+      problem: () => _problemsOf(control),
+      onChange: (values) => _changeKnobs(by, control.knobs, values),
+      onDone: () => _endKnobs(by),
+      onCancel: () => _endKnobs(by, keep: false),
+    );
+  }
+
+  String? _problemsOf(StudioControl control) {
+    final values = _valuesIn(_knobsNow, control.knobs);
+    final problems = [
+      for (final knob in control.knobs)
+        if (values.problemOf(knob) case final problem?)
+          [if (control != knob) knob.label, problem].join(": "),
+    ];
+    return problems.isEmpty ? null : problems.join(". ");
+  }
 
   static KnobValues _valuesIn(Overrides overrides, List<Knob<Object>> knobs) =>
       KnobValues.saved(
@@ -78,35 +110,107 @@ extension StudioKnobs on StudioController {
         (knob) => overrides.valueOf(StudioSetting.knob, knob.name),
       );
 
-  void _changeKnobs(List<Knob<Object>> knobs, KnobValues values) {
-    if (_ignoresKnobs || recording) return;
-    cancelGesture = () {
-      _dropKnobs();
-      _ignoresKnobs = true;
-    };
-    final kept = _pending.fold(_file, StudioController._written).layer;
-    final code = _valuesIn(deck.overrides, knobs);
-    final edits = <RowEdit>[];
-    for (final knob in knobs) {
-      if (values.problemOf(knob) != null) continue;
-      final cell = StudioSetting.knob.on(knob.name);
-      final value = knob.kind.save(values.read(knob));
-      final saved = _same(value, knob.kind.save(code.read(knob)))
-          ? null
-          : value;
-      if (_same(saved, kept.settings.cells[cell])) continue;
-      edits.add(RowEdit.cell(cell, saved));
+  void _changeKnobs(Object host, List<Knob<Object>> knobs, KnobValues values) {
+    if (recording || _closed || _givenUp == host) return;
+    if (_knobChange?.host != host) {
+      _keepKnobs();
+      if (_playing) togglePlay();
+      _pinPlayhead();
+      _knobChange = _KnobChange(host, knobs, _valuesIn(_overrides, knobs));
+      cancelGesture = () {
+        _endKnobs(host, keep: false);
+        _givenUp = host;
+      };
     }
-    previewAll(edits);
+    _knobChange!.now = values;
+    _tryKnobs();
+    _notify();
   }
 
-  void _dropKnobs() {
-    cancelGesture = null;
-    preview(null);
+  /// Ends the change [host] makes, if it does. One that was given up on is
+  /// over as well, so the next one counts again.
+  void _endKnobs(Object host, {bool keep = true}) {
+    if (_givenUp == host) _givenUp = null;
+    if (_knobChange?.host != host) return;
+    if (keep) return _keepKnobs();
+    _knobChange = cancelGesture = null;
+    _tryKnobs();
+    if (_ahead == null) _pin = null;
+    _notify();
+  }
+
+  /// Writes the change that goes on, if any, and ends it.
+  void _keepKnobs() {
+    final change = _knobChange;
+    if (change == null) return;
+    _knobChange = cancelGesture = null;
+    final code = _valuesIn(deck.overrides, change.knobs);
+    final edits = [
+      for (final knob in change.changed)
+        RowEdit.cell(
+          StudioSetting.knob.on(knob.name),
+          _same(change.now.savedOf(knob), code.savedOf(knob))
+              ? null
+              : change.now.savedOf(knob),
+        ),
+    ];
+    _tryKnobs();
+    if (edits.isNotEmpty) return unawaited(_edit(StudioChange(edits)));
+    if (_ahead == null) _pin = null;
+    _notify();
+  }
+
+  /// Works out what the talk plays with now, with the change that goes on.
+  void _tryKnobs() {
+    final change = _knobChange;
+    _knobsNow = change == null
+        ? _overrides
+        : Overrides({
+            ..._overrides.cells,
+            for (final knob in change.changed)
+              StudioSetting.knob.on(knob.name): change.now.savedOf(knob),
+          });
   }
 
   static bool _same(Object? a, Object? b) =>
       const DeepCollectionEquality().equals(a, b);
+
+  static bool _sameKnobs(Overrides one, Overrides other) {
+    Map<StudioCell, Object> knobsOf(Overrides overrides) => {
+      for (final MapEntry(key: cell, :value) in overrides.cells.entries)
+        if (cell.setting == StudioSetting.knob) cell: value,
+    };
+    return identical(one, other) || _same(knobsOf(one), knobsOf(other));
+  }
+
+  /// Keeps the playhead at the same moment of the same stage from here on,
+  /// while a knob makes the stages longer or shorter, until the talk has been
+  /// played again or the playhead is moved.
+  void _pinPlayhead() {
+    if (_pin?.at == _playhead || _returnTime != null) return;
+    final here = _timeline.at(_playhead);
+    _pin = here == null
+        ? null
+        : (key: here.stage.key, within: here.within, at: _playhead);
+  }
+
+  /// Follows the stage the playhead is pinned to on the timeline as it is now.
+  void _followPin() {
+    final pin = _pin;
+    if (pin == null) return;
+    final stage = _timeline.stages.firstWhereOrNull(
+      (stage) => stage.key == pin.key,
+    );
+    if (pin.at != _playhead || stage == null) {
+      _pin = null;
+      return;
+    }
+    final last = stage.length - 1.frames;
+    _playhead = stage.start + (pin.within < last ? pin.within : last);
+    _pin = _ahead == null && _knobChange == null
+        ? null
+        : (key: pin.key, within: pin.within, at: _playhead);
+  }
 
   /// The control whose handle or line is pointed at or taken, or null.
   StudioControl? get activeControl => _activeControl;
@@ -116,12 +220,13 @@ extension StudioKnobs on StudioController {
   bool get takesControl => _takesControl;
 
   /// Has [control] stand out on the slide and in the inspector. One whose
-  /// handle is [taken] shows its line, in place of what is selected.
+  /// handle is [taken] shows its line in place of what is selected, except of
+  /// a clip whose waveform is open, which would move the playhead.
   void pointAt(StudioControl? control, {bool taken = false}) {
     if (control == _activeControl && taken == _takesControl) return;
     _activeControl = control;
     _takesControl = taken;
-    if (taken) _selected = null;
+    if (taken && waveform == null) _selected = null;
     _notify();
   }
 
@@ -142,7 +247,7 @@ extension StudioKnobs on StudioController {
     }
     return {
       for (final control in [...controlsOf(here), ...controlsOfTalk])
-        control: editOf(control),
+        control: editOf(control, host: (control, "handle")),
     };
   }
 
@@ -156,29 +261,21 @@ extension StudioKnobs on StudioController {
     seek(end > last.start ? end : last.start, sound: false);
   }
 
-  /// The play the slide shows: [play], and while a changed knob has the talk
-  /// played again, that slide tried with it, so it follows at once.
+  /// The play the slide shows: [play], and while a knob is changed or a
+  /// changed one has the talk played again, that slide tried with it, so it
+  /// follows at once.
   Playthrough get picture {
-    final ahead = _ahead;
     final slide = shownSlide;
-    if (ahead == null || slide == null || !_knobsDiffer(ahead)) return _play;
-    if (_trial case (
-      of: final of,
-      slide: final tried,
-      :final play,
-    ) when identical(of, ahead) && tried == slide) {
-      return play;
+    if (slide == null || _sameKnobs(_knobsNow, _play.overrides)) return _play;
+    final trial = _trial;
+    if (trial != null &&
+        identical(trial.of, _play) &&
+        identical(trial.knobs, _knobsNow) &&
+        trial.slide == slide) {
+      return trial.play;
     }
-    final play = _play.trying(ahead.overrides, chapter: slide);
-    _trial = (of: ahead, slide: slide, play: play);
+    final play = _play.trying(_knobsNow, chapter: slide);
+    _trial = (of: _play, knobs: _knobsNow, slide: slide, play: play);
     return play;
-  }
-
-  bool _knobsDiffer(Playthrough ahead) {
-    Map<StudioCell, Object> knobsOf(Playthrough play) => {
-      for (final MapEntry(key: cell, :value) in play.overrides.cells.entries)
-        if (cell.setting == StudioSetting.knob) cell: value,
-    };
-    return !_same(knobsOf(ahead), knobsOf(_play));
   }
 }

@@ -12,7 +12,7 @@ const _well = Color(0xFF101318);
 const _raised = Color(0xFF2A2E38);
 const _panel = Color(0xFF191C23);
 const _soft = Color(0xFFA3ABBC);
-const _iris = Color(0xFFC4B8FF);
+const _iris = StudioColors.accent;
 const _problem = Color(0xFFFFBDAE);
 
 /// Plays a result of a search from a time in it.

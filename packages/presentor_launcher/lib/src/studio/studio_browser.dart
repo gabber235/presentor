@@ -28,9 +28,9 @@ part "studio_source_editor.dart";
 const _panel = Color(0xFF191C23);
 const _line = Color(0xFF32353F);
 const _soft = Color(0xFFAAB1C1);
-const _iris = Color(0xFFC4B8FF);
+const _iris = StudioColors.accent;
 const _field = Color(0xFF262A33);
-const _button = Color(0xFF2C303A);
+const _button = StudioColors.field;
 
 const _chosen = Color(0xFF323047);
 

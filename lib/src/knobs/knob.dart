@@ -1,6 +1,7 @@
 import "package:collection/collection.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/core/signal.dart";
 
 /// A named value of a talk that can be changed from outside its code, such
 /// as how far a ship turns, where a label stands or who got points.
@@ -37,7 +38,7 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   Knob(this.name, this.fallback, {required this.kind, String? label})
     : label = label ?? _inWords(name),
       super.internal(
-        () => ConstantSignalData<T>(fallback, debugLabel: name),
+        () => GivenSignalData<T>(fallback, debugLabel: name),
         debugLabel: name,
       ) {
     StudioSetting.knob.check(name);
@@ -135,24 +136,35 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
 
   /// A knob of a place on the slide, from the top left of the slide or of
   /// the [KnobSpace] that names it. Studio offers it to drag, with a dot
-  /// beside what lies there: say with [anchor] which point of it does.
+  /// beside what lies there: say with [anchor] which point of it does. It
+  /// goes in steps of [step], which is small in a space from 0 to 1.
   static Knob<Offset> position(
     String name,
     Offset fallback, {
     Alignment anchor = Alignment.topLeft,
+    double step = 1,
     String? label,
   }) => Knob(
     name,
     fallback,
     label: label,
-    kind: PositionKind(anchor: anchor),
+    kind: PositionKind(anchor: anchor, step: step),
   );
 
   /// A knob of a place and a size on the slide, from the top left of the
   /// slide or of the [KnobSpace] that names it. Studio offers it to drag and
-  /// to resize.
-  static Knob<Rect> box(String name, Rect fallback, {String? label}) =>
-      Knob(name, fallback, label: label, kind: const BoxKind());
+  /// to resize, in steps of [step].
+  static Knob<Rect> box(
+    String name,
+    Rect fallback, {
+    double step = 1,
+    String? label,
+  }) => Knob(
+    name,
+    fallback,
+    label: label,
+    kind: BoxKind(step: step),
+  );
 
   /// A knob of rows made of [fields], such as a name and points. Studio can
   /// add, change, move and remove rows. Read a field of a row with
@@ -173,7 +185,7 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   }) => Knob(
     name,
     List.unmodifiable([
-      for (final row in fallback) KnobValues.saved(fields, row._savedOf),
+      for (final row in fallback) KnobValues.saved(fields, row.savedOf),
     ]),
     label: label,
     kind: RowsKind(fields),
@@ -195,7 +207,7 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   /// the knob takes it.
   @override
   SignalData<T> startIn(Signals signals) =>
-      ConstantSignalData<T>(valueIn(signals.overrides), debugLabel: name);
+      GivenSignalData<T>(valueIn(signals.overrides), debugLabel: name);
 
   /// The value the knob has with [overrides]: what they give for [name], or
   /// [fallback] where they give none or one the knob does not take, such as
@@ -224,27 +236,48 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
     final value => kind.show(value),
   };
 
-  /// The edit of this knob within [edit], which changes it among others.
-  KnobEdit<T> within(KnobEdit<KnobValues> edit) => edit.part(
-    (values) => values.read(this),
-    (values, value) => values.having(this, value),
-    label: label,
-    problem: (values) => values.problemOf(this),
-  );
-
   @override
   List<Knob<Object>> get knobs => [this];
 
   @override
+  List<StudioControl> get handled => [this];
+
+  @override
   Widget build(BuildContext context, KnobEdit<KnobValues> edit) =>
-      KnobLine(within(edit), child: kind.control(within(edit)));
+      KnobControl(edit.of(this));
 
   @override
   Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit) =>
-      kind.handle(within(edit));
+      kind.handle(context, _in(edit));
+
+  KnobEdit<T> _in(KnobEdit<KnobValues> edit) => KnobEdit(
+    label: label,
+    spoken: label == edit.label ? edit.spoken : "${edit.spoken}, $label",
+    kind: kind,
+    back: edit.back,
+    value: () => edit.value.read(this),
+    original: () => edit.original.read(this),
+    problem: () => edit.value.problemOf(this),
+    onChange: (value) => edit.change(edit.value.having(this, value)),
+    onDone: edit.done,
+    onCancel: edit.cancel,
+  );
 
   Object? _savedIn(Overrides overrides) =>
       overrides.valueOf(StudioSetting.knob, name);
+
+  /// What [saved] gives, or else the fallback.
+  _Entry _entryOf(Object? saved) {
+    if (saved == null) {
+      return (value: fallback, saved: kind.save(fallback), problem: null);
+    }
+    final (:value, :problem) = _load(saved);
+    return (
+      value: value ?? fallback,
+      saved: value == null ? saved : kind.save(value),
+      problem: problem,
+    );
+  }
 
   T _fitting(Object value) => switch (value) {
     final T value => value,
@@ -252,12 +285,14 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
     _ => throw ArgumentError.value(value, name, "is no $T"),
   };
 
-  /// Loads [saved] and never throws: a kind of the talk may trip over a value
-  /// it did not save itself, and the show has to go on.
+  /// Loads [saved], or as much of it as fits, and never throws: a kind of the
+  /// talk may trip over a value it did not save itself, and the show has to go
+  /// on.
   ({T? value, String? problem}) _load(Object? saved) {
     if (saved == null) return (value: null, problem: "There is no value");
     try {
-      return (value: kind.load(saved), problem: null);
+      final value = kind.load(saved);
+      return (value: value, problem: kind.problemIn(value));
     } on FormatException catch (error) {
       return (value: null, problem: error.message);
     } on Object {
@@ -277,6 +312,12 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   }
 }
 
+/// The edits of the knobs in an edit of several.
+extension EditKnobs on KnobEdit<KnobValues> {
+  /// The edit of [knob] alone, one of those of the panel or the row.
+  KnobEdit<T> of<T extends Object>(Knob<T> knob) => knob._in(this);
+}
+
 /// A value for each of a few knobs: those a [StudioPanel] changes together,
 /// or the fields of one row of a [Knob.rows].
 @immutable
@@ -286,64 +327,90 @@ class KnobValues {
   ///
   /// Throws an [ArgumentError] for a value of another type than its knob.
   KnobValues([Map<Knob<Object>, Object> values = const {}])
-    : _values = {
+    : _entries = {
         for (final MapEntry(key: knob, :value) in values.entries)
-          knob.name: knob._fitting(value),
+          knob.name: (
+            value: knob._fitting(value),
+            saved: knob.kind.save(knob._fitting(value)),
+            problem: null,
+          ),
       },
-      _problems = const {};
+      _isWhole = false;
 
   /// The values of [knobs] that [saved] gives, as they are saved. A knob
   /// that is given none, or does not take its value, has its fallback, and
   /// says why it does not take one ([problemOf]).
-  factory KnobValues.saved(
+  KnobValues.saved(
     List<Knob<Object>> knobs,
     Object? Function(Knob<Object> knob) saved,
-  ) {
-    final values = <String, Object>{};
-    final problems = <String, String>{};
-    for (final knob in knobs) {
-      final given = saved(knob);
-      final loaded = given == null ? null : knob._load(given);
-      values[knob.name] = loaded?.value ?? knob.fallback;
-      if (loaded?.problem case final problem?) problems[knob.name] = problem;
-    }
-    return KnobValues._(values, problems);
+  ) : _entries = {
+        for (final knob in knobs) knob.name: knob._entryOf(saved(knob)),
+      },
+      _isWhole = true;
+
+  const KnobValues._(this._entries, {required bool isWhole})
+    : _isWhole = isWhole;
+
+  final Map<String, _Entry> _entries;
+
+  /// Whether these are all the knobs there are, so another one is a mistake.
+  final bool _isWhole;
+
+  _Entry? _entryOf(Knob<Object> knob) {
+    final entry = _entries[knob.name];
+    if (entry != null || !_isWhole) return entry;
+    throw StateError(
+      'The knob "${knob.name}" is not one of the knobs here. Add it to the '
+      "knobs of the panel, or to the fields of the rows",
+    );
   }
 
-  const KnobValues._(this._values, this._problems);
-
-  final Map<String, Object> _values;
-  final Map<String, String> _problems;
-
   /// The value of [knob].
+  ///
+  /// Throws a [StateError] when a panel or a row does not have it.
   T read<T extends Object>(Knob<T> knob) =>
-      _values[knob.name] as T? ?? knob.fallback;
+      _entryOf(knob)?.value as T? ?? knob.fallback;
 
-  /// Why [knob] did not take the value that is saved for it, or null.
-  String? problemOf(Knob<Object> knob) => _problems[knob.name];
+  /// Why [knob] did not take the value that is saved for it, or not all of
+  /// it, or null.
+  String? problemOf(Knob<Object> knob) => _entryOf(knob)?.problem;
 
-  Object? _savedOf(Knob<Object> knob) => knob.kind.save(read(knob));
+  /// The value of [knob] as it is saved, also one the knob does not take.
+  Object savedOf(Knob<Object> knob) =>
+      _entryOf(knob)?.saved ?? knob.kind.save(knob.fallback);
 
   /// These values with [value] for [knob].
   ///
-  /// Throws an [ArgumentError] when it is of another type than the knob. A
-  /// whole number fits a knob of any number.
-  KnobValues having<T extends Object>(Knob<T> knob, T value) => KnobValues._({
-    ..._values,
-    knob.name: knob._fitting(value),
-  }, {..._problems}..remove(knob.name));
+  /// Throws an [ArgumentError] when it is of another type than the knob, and
+  /// a [StateError] when a panel or a row does not have the knob. A whole
+  /// number fits a knob of any number.
+  KnobValues having<T extends Object>(Knob<T> knob, T value) {
+    _entryOf(knob);
+    return KnobValues._({
+      ..._entries,
+      ...KnobValues({knob: value})._entries,
+    }, isWhole: _isWhole);
+  }
+
+  Map<String, Object> get _saved => {
+    for (final MapEntry(key: name, value: entry) in _entries.entries)
+      name: entry.saved,
+  };
 
   @override
   bool operator ==(Object other) =>
       other is KnobValues &&
-      const DeepCollectionEquality().equals(other._values, _values);
+      const DeepCollectionEquality().equals(other._saved, _saved);
 
   @override
-  int get hashCode => const DeepCollectionEquality().hash(_values);
+  int get hashCode => const DeepCollectionEquality().hash(_saved);
 
   @override
-  String toString() => "$_values";
+  String toString() => "$_saved";
 }
+
+/// The value of a knob, how it is saved, and why that is not all the value.
+typedef _Entry = ({Object value, Object saved, String? problem});
 
 /// The value of one knob that a slide read: what it is set to and what it
 /// would be otherwise.

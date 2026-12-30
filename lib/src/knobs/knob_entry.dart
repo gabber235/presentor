@@ -1,13 +1,13 @@
-import "dart:async";
-
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/knobs/knob_edit.dart";
 
 /// A field whose text is a value. The slide follows while it is typed;
 /// Enter and leaving the field keep it, Escape puts back what there was. A
-/// text [read] does not take shows why, and is not kept.
+/// text [read] does not take, or [KnobEdit.done] refuses with a
+/// [FormatException], shows why and is not kept.
 class KnobEntry<T extends Object> extends StatefulWidget {
   /// Creates the field of [edit].
   const KnobEntry(
@@ -15,6 +15,7 @@ class KnobEntry<T extends Object> extends StatefulWidget {
     required this.show,
     required this.read,
     this.lead,
+    this.hint,
     this.lines = 1,
     this.onStep,
     this.align = TextAlign.start,
@@ -35,6 +36,9 @@ class KnobEntry<T extends Object> extends StatefulWidget {
   /// can be dragged sideways to change the value.
   final String? lead;
 
+  /// What stands in the field while it is empty, or null.
+  final String? hint;
+
   /// How many lines there is room for.
   final int lines;
 
@@ -49,11 +53,20 @@ class KnobEntry<T extends Object> extends StatefulWidget {
   State<KnobEntry<T>> createState() => _KnobEntryState();
 }
 
-class _KnobEntryState<T extends Object> extends State<KnobEntry<T>> {
+class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
+    with HoldsEdit {
   late final _text = TextEditingController(text: _shown);
   final _focus = FocusNode();
   String? _problem;
-  bool _typing = false;
+
+  /// How the text reads since it is typed, and how a step goes since the
+  /// field was taken: neither may change with the value on the way.
+  T Function(String text)? _read;
+  T Function(T value, int steps)? _onStep;
+
+  /// The value a text that does not read was left at: the text stays with
+  /// its reason until there is another one.
+  String? _left;
 
   /// The value the lead was taken at and how far it was dragged since.
   (T, double)? _dragged;
@@ -61,20 +74,30 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>> {
   String get _shown => widget.show(widget.edit.value);
 
   @override
+  KnobEdit<T> get edit => widget.edit;
+
+  @override
+  bool get keeps => _problem == null;
+
+  bool get _typing => _read != null;
+
+  @override
   void initState() {
     super.initState();
-    _focus.addListener(_leftField);
+    _focus.addListener(_changedFocus);
   }
 
   @override
   void didUpdateWidget(KnobEntry<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_left != null && _left != _shown) {
+      _read = _problem = _left = null;
+    }
     if (!_typing) _showValue();
   }
 
   @override
   void dispose() {
-    if (_typing) scheduleMicrotask(widget.edit.done);
     _focus.dispose();
     _text.dispose();
     super.dispose();
@@ -85,41 +108,72 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>> {
     if (_text.text != shown) _text.text = shown;
   }
 
-  void _leftField() {
-    if (!_focus.hasFocus) _settle();
-    if (_focus.hasFocus && widget.lines == 1) {
-      _text.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: _text.text.length,
-      );
+  void _changedFocus() {
+    if (!_focus.hasFocus) {
+      _settle(leaving: true);
+      _onStep = null;
+      return;
     }
+    if (widget.lines > 1) return;
+    _text.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _text.text.length,
+    );
   }
 
   void _typed(String text) {
-    _typing = true;
+    hold();
+    _left = null;
+    final read = _read ??= widget.read;
     String? problem;
     try {
-      widget.edit.change(widget.read(text));
+      edit.change(read(text));
     } on FormatException catch (error) {
       problem = error.message;
     }
     if (problem != _problem) setState(() => _problem = problem);
   }
 
-  void _settle() {
-    if (!_typing) return;
-    _typing = false;
-    _problem == null ? widget.edit.done() : widget.edit.cancel();
+  /// Keeps what was typed. One that does not read stays in the field with
+  /// the reason, and when the field is left the value is what it was.
+  /// Gives whether the field is free again.
+  bool _settle({bool leaving = false}) {
+    if (!_typing) return true;
+    if (_problem == null) {
+      try {
+        letGo();
+      } on FormatException catch (error) {
+        _problem = error.message;
+      }
+    }
+    if (_problem == null) {
+      _free();
+      return true;
+    }
+    if (leaving) {
+      edit.cancel();
+      dropHold();
+      _left = _shown;
+    }
+    if (mounted) setState(() {});
+    return false;
+  }
+
+  void _free() {
+    _read = _left = null;
     if (!mounted) return;
     setState(() => _problem = null);
     _showValue();
   }
 
+  void _restoreValue() {
+    if (_typing) edit.cancel();
+    dropHold();
+    _free();
+  }
+
   void _restore() {
-    if (_typing) widget.edit.cancel();
-    _typing = false;
-    setState(() => _problem = null);
-    _showValue();
+    _restoreValue();
     _leave();
   }
 
@@ -127,24 +181,31 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>> {
       Focus.maybeOf(context, createDependency: false)?.requestFocus();
 
   void _step(int steps) {
-    final onStep = widget.onStep;
-    if (onStep == null) return;
-    _settle();
-    widget.edit.set(onStep(widget.edit.value, steps));
+    if (!_settle()) _restoreValue();
+    final onStep = _onStep ??= widget.onStep;
+    edit.set(onStep!(edit.value, steps));
     _showValue();
+  }
+
+  void _take() {
+    if (!_settle()) _restoreValue();
+    _onStep = widget.onStep;
+    _dragged = (edit.value, 0);
+    hold();
   }
 
   void _drag(DragUpdateDetails details) {
     final (from, before) = _dragged!;
     final along = before + details.delta.dx;
     _dragged = (from, along);
-    widget.edit.change(widget.onStep!(from, (along / 2).round()));
+    edit.change(_onStep!(from, (along / 2).round()));
   }
 
-  void _dropped() {
+  void _drop() {
     if (_dragged == null) return;
     _dragged = null;
-    widget.edit.done();
+    _onStep = null;
+    letGo();
   }
 
   Widget? get _lead {
@@ -155,7 +216,9 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>> {
       child: Center(
         widthFactor: 1,
         heightFactor: 1,
-        child: Text(lead, style: 12.0.chrome(color: ChromeColors.muted)),
+        child: ExcludeSemantics(
+          child: Text(lead, style: 12.0.chrome(color: ChromeColors.muted)),
+        ),
       ),
     );
     if (widget.onStep == null) return text;
@@ -164,44 +227,41 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
-        onHorizontalDragStart: (_) {
-          _settle();
-          _dragged = (widget.edit.value, 0);
-        },
+        onHorizontalDragStart: (_) => _take(),
         onHorizontalDragUpdate: _drag,
-        onHorizontalDragEnd: (_) => _dropped(),
-        onHorizontalDragCancel: _dropped,
+        onHorizontalDragEnd: (_) => _drop(),
+        onHorizontalDragCancel: _drop,
         child: text,
       ),
     );
   }
 
+  static OutlineInputBorder _outline(Color color) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(6),
+    borderSide: BorderSide(color: color),
+  );
+
   @override
   Widget build(BuildContext context) {
     final stepped = widget.onStep != null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.escape): _restore,
-            if (stepped) ...{
-              const SingleActivator(LogicalKeyboardKey.arrowUp): () => _step(1),
-              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-                  _step(-1),
-              const SingleActivator(
-                LogicalKeyboardKey.arrowUp,
-                shift: true,
-              ): () =>
-                  _step(10),
-              const SingleActivator(
-                LogicalKeyboardKey.arrowDown,
-                shift: true,
-              ): () =>
-                  _step(-10),
-            },
-          },
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): _restore,
+        if (stepped) ...{
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () => _step(1),
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () => _step(-1),
+          const SingleActivator(LogicalKeyboardKey.arrowUp, shift: true): () =>
+              _step(10),
+          const SingleActivator(
+            LogicalKeyboardKey.arrowDown,
+            shift: true,
+          ): () =>
+              _step(-10),
+        },
+      },
+      child: MergeSemantics(
+        child: Semantics(
+          label: edit.spoken,
           child: TextField(
             focusNode: _focus,
             controller: _text,
@@ -209,47 +269,41 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>> {
             maxLines: widget.lines,
             textAlign: widget.align,
             style: 13.0.chrome(),
-            cursorColor: KnobLook.accent,
+            cursorColor: StudioColors.accent,
             onChanged: _typed,
             onEditingComplete: () {},
             onSubmitted: (_) {
-              _settle();
-              _leave();
+              if (_settle()) _leave();
             },
             onTapOutside: (_) {
-              if (!_focus.hasFocus) return;
-              _settle();
-              _leave();
+              if (_focus.hasFocus) _leave();
             },
             decoration: InputDecoration(
               isDense: true,
               filled: true,
-              fillColor: KnobLook.field,
+              fillColor: StudioColors.field,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 9,
                 vertical: 8,
               ),
+              errorText: _problem,
+              errorStyle: 12.0.chrome(color: StudioColors.problem),
+              errorMaxLines: 4,
+              hintText: widget.hint,
+              hintStyle: 13.0.chrome(color: ChromeColors.muted),
               prefixIcon: _lead,
               prefixIconConstraints: const BoxConstraints(minHeight: 30),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(6),
                 borderSide: BorderSide.none,
               ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide(
-                  color: _problem == null ? KnobLook.accent : KnobLook.problem,
-                ),
-              ),
+              focusedBorder: _outline(StudioColors.accent),
+              focusedErrorBorder: _outline(StudioColors.problem),
+              errorBorder: _outline(StudioColors.problem),
             ),
           ),
         ),
-        if (_problem case final problem?)
-          Padding(
-            padding: const EdgeInsets.only(top: 4, left: 2),
-            child: Text(problem, style: 12.0.chrome(color: KnobLook.problem)),
-          ),
-      ],
+      ),
     );
   }
 }

@@ -193,7 +193,7 @@ class _LinkLine extends CustomPainter {
           ..lineTo(from.dx + 4, from.dy)
           ..lineTo(from.dx, from.dy + 4)
           ..close(),
-        line..color = const Color(0xFFFFBF78),
+        line..color = StudioColors.problem,
       );
   }
 

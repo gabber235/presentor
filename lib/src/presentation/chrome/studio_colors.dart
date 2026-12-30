@@ -1,7 +1,8 @@
 import "package:flutter/widgets.dart";
 
-/// The look of the controls that change a knob.
-abstract final class KnobLook {
+/// The colours of the controls in Presentor Studio, for a control or a
+/// handle a talk draws itself.
+abstract final class StudioColors {
   /// What is in hand, chosen or changed.
   static const accent = Color(0xFFC4B8FF);
 

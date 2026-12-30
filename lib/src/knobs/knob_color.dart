@@ -2,8 +2,10 @@ import "dart:math";
 
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/knobs/knob_edit.dart";
 
-/// A colour to pick, to write as `#3A5BFF`, or to take from [swatches].
+/// A colour to pick, to write as `#3A5BFF`, or to take from [swatches], with
+/// the pointer or the keys.
 class KnobColor extends StatefulWidget {
   /// Creates the control of [edit].
   const KnobColor(this.edit, {this.swatches = const [], super.key});
@@ -18,7 +20,7 @@ class KnobColor extends StatefulWidget {
   State<KnobColor> createState() => _KnobColorState();
 }
 
-class _KnobColorState extends State<KnobColor> {
+class _KnobColorState extends State<KnobColor> with HoldsEdit {
   static const _kind = ColorKind();
 
   bool _open = false;
@@ -27,65 +29,86 @@ class _KnobColorState extends State<KnobColor> {
   /// on the way through white.
   HSVColor? _hand;
 
-  HSVColor get _color => _hand ?? HSVColor.fromColor(widget.edit.value);
+  HSVColor get _color => _hand ?? HSVColor.fromColor(edit.value);
+
+  @override
+  KnobEdit<Color> get edit => widget.edit;
 
   void _pick(HSVColor color) {
+    hold();
     setState(() => _hand = color);
-    widget.edit.change(color.toColor());
+    edit.change(color.toColor());
   }
-
-  void _picked() => widget.edit.done();
 
   @override
   void didUpdateWidget(KnobColor oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final shown = widget.edit.value.toARGB32();
+    final shown = edit.value.toARGB32();
     if (_hand?.toColor().toARGB32() != shown) _hand = null;
   }
 
-  Widget _swatch(Color color, VoidCallback onTap, {bool open = false}) =>
-      Semantics(
-        button: true,
-        label: "${_kind.save(color)}",
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: onTap,
-            child: Container(
-              width: open ? 44 : 22,
-              height: open ? 32 : 22,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: open && _open ? KnobLook.accent : KnobLook.raised,
-                  width: open && _open ? 2 : 1,
-                ),
-              ),
-            ),
-          ),
+  Widget _swatch(
+    Color color, {
+    required String label,
+    required VoidCallback onTap,
+    Size size = const Size(22, 22),
+    bool chosen = false,
+  }) => Semantics(
+    button: true,
+    label: label,
+    child: Material(
+      color: color,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(6),
+        side: BorderSide(
+          color: chosen ? StudioColors.accent : StudioColors.raised,
+          width: chosen ? 2 : 1,
         ),
-      );
+      ),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(6),
+        ),
+        focusColor: const Color(0x66FFFFFF),
+        child: SizedBox.fromSize(size: size),
+      ),
+    ),
+  );
 
-  Widget _slide({
+  Widget _slide(
+    String label, {
     required double height,
-    required void Function(double x, double y) onPick,
+    required HSVColor Function(double x, double y) at,
+    required HSVColor Function(Offset by) move,
     required CustomPainter painter,
-  }) => LayoutBuilder(
-    builder: (context, box) {
-      void pick(Offset at) => onPick(
-        (at.dx / box.maxWidth).clamp(0, 1),
-        (at.dy / height).clamp(0, 1),
-      );
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onPanDown: (details) => pick(details.localPosition),
-        onPanUpdate: (details) => pick(details.localPosition),
-        onPanEnd: (_) => _picked(),
-        onPanCancel: _picked,
-        child: CustomPaint(size: Size(box.maxWidth, height), painter: painter),
-      );
-    },
+  }) => Semantics(
+    label: label,
+    child: KnobKeys(
+      edit,
+      move: (_, by) => (_hand = move(by)).toColor(),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          void pick(Offset place) => _pick(
+            at(
+              (place.dx / box.maxWidth).clamp(0, 1),
+              (place.dy / height).clamp(0, 1),
+            ),
+          );
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onPanDown: (details) => pick(details.localPosition),
+            onPanUpdate: (details) => pick(details.localPosition),
+            onPanEnd: (_) => letGo(),
+            onPanCancel: letGo,
+            child: CustomPaint(
+              size: Size(box.maxWidth, height),
+              painter: painter,
+            ),
+          );
+        },
+      ),
+    ),
   );
 
   @override
@@ -100,13 +123,15 @@ class _KnobColorState extends State<KnobColor> {
           spacing: 6,
           children: [
             _swatch(
-              widget.edit.value,
-              () => setState(() => _open = !_open),
-              open: true,
+              edit.value,
+              label: "Pick a colour",
+              onTap: () => setState(() => _open = !_open),
+              size: const Size(44, 32),
+              chosen: _open,
             ),
             Expanded(
               child: KnobEntry<Color>(
-                widget.edit,
+                edit,
                 show: (color) => "${_kind.save(color)}",
                 read: _kind.load,
               ),
@@ -119,18 +144,28 @@ class _KnobColorState extends State<KnobColor> {
             runSpacing: 6,
             children: [
               for (final swatch in widget.swatches)
-                _swatch(swatch, () => widget.edit.set(swatch)),
+                _swatch(
+                  swatch,
+                  label: "${_kind.save(swatch)}",
+                  onTap: () => edit.set(swatch),
+                ),
             ],
           ),
         if (_open) ...[
           _slide(
+            "Shade",
             height: 110,
-            onPick: (x, y) => _pick(color.withSaturation(x).withValue(1 - y)),
+            at: (x, y) => _color.withSaturation(x).withValue(1 - y),
+            move: (by) => _color
+                .withSaturation((_color.saturation + by.dx / 100).clamp(0, 1))
+                .withValue((_color.value - by.dy / 100).clamp(0, 1)),
             painter: _ShadePainter(color),
           ),
           _slide(
+            "Hue",
             height: 14,
-            onPick: (x, _) => _pick(color.withHue(min(x * 360, 359.9))),
+            at: (x, _) => _color.withHue(min(x * 360, 359.9)),
+            move: (by) => _color.withHue((_color.hue + by.dx - by.dy) % 360),
             painter: _HuePainter(color.hue),
           ),
         ],

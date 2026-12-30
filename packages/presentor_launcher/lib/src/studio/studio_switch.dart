@@ -23,42 +23,38 @@ class StudioSwitch extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    canRequestFocus: false,
-    borderRadius: BorderRadius.circular(6),
-    onTap: onChanged == null ? null : () => onChanged!(!on),
-    child: SizedBox(
-      height: 30,
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: 13.0.chrome(
-                weight: 500,
-                color: onChanged == null
-                    ? const Color(0xFF6D7486)
-                    : ChromeColors.text,
+  Widget build(BuildContext context) {
+    final onChanged = this.onChanged;
+    return InkWell(
+      canRequestFocus: false,
+      borderRadius: BorderRadius.circular(6),
+      onTap: onChanged == null ? null : () => onChanged(!on),
+      child: Opacity(
+        opacity: onChanged == null ? 0.5 : 1,
+        child: Row(
+          children: [
+            Expanded(
+              child: ExcludeSemantics(
+                child: Text(label, style: 13.0.chrome(weight: 500)),
               ),
             ),
-          ),
-          ExcludeFocus(
-            child: IgnorePointer(
-              child: SizedBox(
-                height: 22,
-                child: FittedBox(
-                  child: Switch(
-                    value: on,
-                    activeThumbColor: const Color(0xFF191C23),
-                    activeTrackColor: const Color(0xFFC4B8FF),
-                    onChanged: onChanged,
+            ExcludeFocus(
+              child: IgnorePointer(
+                child: KnobSwitch(
+                  KnobEdit(
+                    label: label,
+                    value: () => on,
+                    original: () => on,
+                    onChange: onChanged ?? (_) {},
+                    onDone: () {},
+                    onCancel: () {},
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

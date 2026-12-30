@@ -1,5 +1,7 @@
+import "dart:async";
+
 import "package:collection/collection.dart";
-import "package:flutter/foundation.dart";
+import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 
 /// A value as a control or a handle in Studio changes it: what it is now,
@@ -9,10 +11,12 @@ import "package:presentor/presentor.dart";
 /// dragged or typed, and [done] keeps the last of it as one step to undo.
 /// [set] does both, for a change made in one go. Every piece Studio's own
 /// controls are made of takes an edit, such as [KnobSlider], [KnobEntry] and
-/// [KnobGrip], and does this by itself.
+/// [KnobGrip], and does this by itself. A change of a control that goes away
+/// before it is done is kept as it was last shown.
 ///
 /// A [StudioPanel] gets the edit of all its knobs together
-/// ([KnobEdit<KnobValues>]); [EditKnobs.of] gives the edit of one of them.
+/// ([KnobEdit<KnobValues>]); [EditKnobs.of] gives the edit of one of them,
+/// and [part] that of a part of any value.
 class KnobEdit<T extends Object> {
   /// Creates the edit of the value that [value] gives, which is [original]
   /// in the code.
@@ -24,16 +28,26 @@ class KnobEdit<T extends Object> {
     required VoidCallback onDone,
     required VoidCallback onCancel,
     String? Function()? problem,
+    this.kind,
     this.back = "Back to what the code says",
+    String? spoken,
   }) : _value = value,
        _original = original,
        _onChange = onChange,
        _onDone = onDone,
        _onCancel = onCancel,
-       _problem = problem;
+       _problem = problem,
+       spoken = spoken ?? label;
 
   /// What the value is called.
   final String label;
+
+  /// What a screen reader calls it: [label], after what it is a part of.
+  final String spoken;
+
+  /// What the value is, which gives [KnobControl] its ready control, or null
+  /// for a value of several knobs or of no kind.
+  final KnobKind<T>? kind;
 
   /// What [reset] does, in words.
   final String back;
@@ -52,10 +66,12 @@ class KnobEdit<T extends Object> {
   T get original => _original();
 
   /// Whether the value is another than the code gives.
-  bool get isChanged => !const DeepCollectionEquality().equals(value, original);
+  bool get isChanged => !const DeepCollectionEquality().equals(
+    kind?.save(value) ?? value,
+    kind?.save(original) ?? original,
+  );
 
-  /// Why the value that is saved is not taken, so that of the code shows, or
-  /// null.
+  /// Why a value that is saved is not used, or null.
   String? get problem => _problem?.call();
 
   /// Shows [value] without keeping it yet.
@@ -78,25 +94,54 @@ class KnobEdit<T extends Object> {
 
   /// The edit of a part of the value, such as the height of a sun, called
   /// [label]: [read] takes it out of the value and [write] puts it back in.
+  /// With a [kind] it can go in a [KnobControl] as it is.
   KnobEdit<P> part<P extends Object>(
     P Function(T value) read,
     T Function(T value, P part) write, {
     String? label,
-    String? Function(T value)? problem,
+    KnobKind<P>? kind,
   }) => KnobEdit(
     label: label ?? this.label,
+    spoken: label == null || label == this.label ? spoken : "$spoken, $label",
+    kind: kind,
     back: back,
     value: () => read(value),
     original: () => read(original),
-    problem: problem == null ? null : () => problem(value),
     onChange: (part) => change(write(value, part)),
     onDone: done,
     onCancel: cancel,
   );
 }
 
-/// The edits of the knobs in an edit of several.
-extension EditKnobs on KnobEdit<KnobValues> {
-  /// The edit of [knob] alone.
-  KnobEdit<T> of<T extends Object>(Knob<T> knob) => knob.within(this);
+/// Ends the change a control has going on when the control itself goes away,
+/// such as with the slide it is of: nobody is left to do so.
+mixin HoldsEdit<W extends StatefulWidget> on State<W> {
+  /// What the control changes.
+  KnobEdit<Object> get edit;
+
+  /// Whether what is shown is worth keeping.
+  bool get keeps => true;
+
+  /// Whether a change goes on.
+  bool get holds => _holds;
+  bool _holds = false;
+
+  /// Says that a change begins.
+  void hold() => _holds = true;
+
+  /// Says that the change was ended already.
+  void dropHold() => _holds = false;
+
+  /// Ends the change, if one goes on.
+  void letGo() {
+    if (!_holds) return;
+    _holds = false;
+    keeps ? edit.done() : edit.cancel();
+  }
+
+  @override
+  void dispose() {
+    if (_holds) scheduleMicrotask(keeps ? edit.done : edit.cancel);
+    super.dispose();
+  }
 }

@@ -17,7 +17,7 @@ const _panel = Color(0xFF191C23);
 const _well = Color(0xFF14161D);
 const _field = Color(0xFF262A33);
 const _soft = Color(0xFFAAB1C1);
-const _iris = Color(0xFFC4B8FF);
+const _iris = StudioColors.accent;
 
 /// Lets the presenter choose what plays at [key], where a beat of the code
 /// asks for a sound of a kind: listen first, then take the automatic one,

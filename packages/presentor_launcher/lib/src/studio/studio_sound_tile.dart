@@ -6,7 +6,7 @@ import "package:presentor_launcher/src/studio/studio_time.dart";
 
 const _raised = Color(0xFF2A2E38);
 const _soft = Color(0xFFA3ABBC);
-const _iris = Color(0xFFC4B8FF);
+const _iris = StudioColors.accent;
 const _ink = Color(0xFF191C23);
 const _hover = Color(0xFF22252E);
 

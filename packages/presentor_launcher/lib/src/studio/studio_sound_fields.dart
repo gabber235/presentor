@@ -298,7 +298,7 @@ class _DialState extends State<_Dial> {
               min: least,
               max: most,
               semanticFormatterCallback: widget.show,
-              activeColor: const Color(0xFFC4B8FF),
+              activeColor: StudioColors.accent,
               inactiveColor: ChromeColors.line,
               onChanged: widget.onDrag,
               onChangeEnd: widget.onDragEnd,
@@ -321,7 +321,7 @@ class _DialState extends State<_Dial> {
                   isDense: true,
                   errorText: _problem,
                   errorMaxLines: 4,
-                  errorStyle: 11.0.chrome(color: const Color(0xFFFFBF78)),
+                  errorStyle: 11.0.chrome(color: StudioColors.problem),
                   suffixText: widget.unit,
                   suffixStyle: 12.0.chrome(color: ChromeColors.muted),
                 ),
@@ -341,7 +341,7 @@ class _DialState extends State<_Dial> {
                 width: 70,
                 height: 30,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF2C303A),
+                  color: StudioColors.field,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -357,7 +357,7 @@ class _DialState extends State<_Dial> {
           visualDensity: VisualDensity.compact,
           tooltip: widget.back,
           icon: const Icon(Icons.restart_alt_rounded, size: 17),
-          color: const Color(0xFFC4B8FF),
+          color: StudioColors.accent,
           disabledColor: ChromeColors.line,
           onPressed: widget.onReset,
         ),
@@ -615,7 +615,7 @@ class _Music extends StatelessWidget {
               ),
               Expanded(
                 child: Material(
-                  color: const Color(0xFF2C303A),
+                  color: StudioColors.field,
                   borderRadius: BorderRadius.circular(6),
                   child: InkWell(
                     key: const ValueKey("inspector_until"),

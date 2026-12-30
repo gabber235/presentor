@@ -116,7 +116,7 @@ class _SourceViewState extends State<_SourceView> {
     final color = switch (p.clip.track) {
       ClipTrack.narration || ClipTrack.voice => const Color(0xFF75DFCA),
       ClipTrack.music => const Color(0xFF98B8FF),
-      _ => const Color(0xFFFFBF78),
+      _ => StudioColors.problem,
     };
     final length = max(1, p.sound.length.inMicroseconds);
     return ColoredBox(
@@ -130,7 +130,7 @@ class _SourceViewState extends State<_SourceView> {
               children: [
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFC4B8FF),
+                    foregroundColor: StudioColors.accent,
                   ),
                   onPressed: studio.closeWaveform,
                   icon: const Icon(Icons.chevron_left_rounded),

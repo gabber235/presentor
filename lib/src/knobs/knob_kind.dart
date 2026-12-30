@@ -2,6 +2,7 @@ import "dart:math";
 
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/knobs/knob_steps.dart";
 
 /// What a [Knob] holds: how its value is saved, what Studio offers to change
 /// it with, and what there is to drag on the slide, if anything.
@@ -29,14 +30,17 @@ import "package:presentor/presentor.dart";
 ///       {"x": value.at.dx, "y": value.at.dy, "strength": value.strength};
 ///
 ///   @override
-///   Widget control(KnobEdit<Sun> edit) => KnobPart(
-///     edit.part((sun) => sun.strength, (sun, to) => Sun(sun.at, to)),
-///     label: "Strength",
-///     kind: const NumberKind(min: 0, max: 1),
+///   Widget control(BuildContext context, KnobEdit<Sun> edit) => KnobControl(
+///     edit.part(
+///       (sun) => sun.strength,
+///       (sun, to) => Sun(sun.at, to),
+///       label: "Strength",
+///       kind: const NumberKind(min: 0, max: 1),
+///     ),
 ///   );
 ///
 ///   @override
-///   Widget handle(KnobEdit<Sun> edit) => KnobGrip(
+///   Widget handle(BuildContext context, KnobEdit<Sun> edit) => KnobGrip(
 ///     edit,
 ///     at: (sun) => sun.at,
 ///     move: (sun, to) => Sun(to, sun.strength),
@@ -62,14 +66,18 @@ abstract class KnobKind<T extends Object> {
   /// [value] in a few words.
   String show(T value) => "${save(value)}";
 
+  /// What [load] left out of [value] and why, for a value of several of which
+  /// one can be wrong and the rest right, or null.
+  String? problemIn(T value) => null;
+
   /// What changes the value in Studio, under or beside its name.
-  Widget control(KnobEdit<T> edit);
+  Widget control(BuildContext context, KnobEdit<T> edit);
 
   /// What is drawn over the slide in Studio to change the value there, such
   /// as a [KnobGrip], or null for nothing. It fills the slide, or the
   /// [KnobSpace] that names the knob, and is measured in its units. It can
   /// watch the signals of the slide, as a widget on the slide does.
-  Widget? handle(KnobEdit<T> edit) => null;
+  Widget? handle(BuildContext context, KnobEdit<T> edit) => null;
 }
 
 /// A number from [min] to [max], with a slider where it has both.
@@ -92,10 +100,17 @@ class NumberKind extends KnobKind<double> {
 
   @override
   double load(Object saved) {
-    final number = _numberOf(saved, "Write a number");
+    final number = _numberOf(_bare(saved), "Write a number");
     if (number >= (min ?? number) && number <= (max ?? number)) return number;
     throw FormatException(_limits("a number", min, max, _numberText));
   }
+
+  /// [saved] without the unit a person may have typed behind it.
+  Object _bare(Object saved) => switch ((saved, unit?.trim())) {
+    (final String text, final unit?) when text.trimRight().endsWith(unit) =>
+      text.trimRight().substring(0, text.trimRight().length - unit.length),
+    _ => saved,
+  };
 
   @override
   Object save(double value) => value;
@@ -114,20 +129,8 @@ class NumberKind extends KnobKind<double> {
   };
 
   @override
-  Widget control(KnobEdit<double> edit) => KnobNumber(
-    edit,
-    min: min,
-    max: max,
-    step: step,
-    show: show,
-    read: (text) => load(switch (unit) {
-      final unit? when text.trim().endsWith(unit) => text.trim().substring(
-        0,
-        text.trim().length - unit.length,
-      ),
-      _ => text,
-    }),
-  );
+  Widget control(BuildContext context, KnobEdit<double> edit) =>
+      KnobNumber(edit, min: min, max: max, step: step, unit: unit);
 }
 
 /// A whole number from [min] to [max].
@@ -156,7 +159,7 @@ class IntegerKind extends KnobKind<int> {
   Object save(int value) => value;
 
   @override
-  Widget control(KnobEdit<int> edit) => KnobNumber(
+  Widget control(BuildContext context, KnobEdit<int> edit) => KnobNumber(
     edit.part((n) => n.toDouble(), (_, n) => n.round()),
     min: min?.toDouble(),
     max: max?.toDouble(),
@@ -202,19 +205,23 @@ class DurationKind extends KnobKind<Duration> {
       ? "${_numberText(value.inMicroseconds / 1000)} ms"
       : "${_numberText(value.inMicroseconds / 1000000)} s";
 
+  /// The control, in which a number without a unit is one of the unit the
+  /// time shows.
   @override
-  Widget control(KnobEdit<Duration> edit) => KnobNumber(
-    edit.part((time) => time.inMicroseconds / 1000, (_, ms) => ms.ms),
-    min: 0,
-    max: max == null ? null : max!.inMicroseconds / 1000,
-    step: 50,
-    show: (ms) => show(ms.ms),
-    read: (text) =>
-        load(
-          double.tryParse(text.trim()) == null ? text : "${text.trim()}s",
-        ).inMicroseconds /
-        1000,
-  );
+  Widget control(BuildContext context, KnobEdit<Duration> edit) {
+    final unit = show(edit.value).split(" ").last;
+    return KnobNumber(
+      edit.part((time) => time.inMicroseconds / 1000, (_, ms) => ms.ms),
+      min: 0,
+      max: max == null ? null : max!.inMicroseconds / 1000,
+      step: 50,
+      show: (ms) => show(ms.ms),
+      read: (text) {
+        final bare = double.tryParse(text.trim()) != null;
+        return load(bare ? "$text$unit" : text).inMicroseconds / 1000;
+      },
+    );
+  }
 }
 
 String _limits<N extends num>(
@@ -245,7 +252,7 @@ class ToggleKind extends KnobKind<bool> {
   String show(bool value) => value ? "On" : "Off";
 
   @override
-  Widget control(KnobEdit<bool> edit) => KnobSwitch(edit);
+  Widget control(BuildContext context, KnobEdit<bool> edit) => KnobSwitch(edit);
 }
 
 /// One of a few [choices], by its id. The words of a choice and its place in
@@ -269,7 +276,8 @@ class ChoiceKind extends KnobKind<String> {
   String show(String value) => choices[value] ?? value;
 
   @override
-  Widget control(KnobEdit<String> edit) => KnobChoice(edit, choices);
+  Widget control(BuildContext context, KnobEdit<String> edit) =>
+      KnobChoice(edit, choices);
 }
 
 /// A text, which may have several [lines].
@@ -291,12 +299,13 @@ class TextKind extends KnobKind<String> {
   String show(String value) => value.isEmpty ? "Empty" : value;
 
   @override
-  Widget control(KnobEdit<String> edit) => KnobEntry<String>(
-    edit,
-    show: (text) => text,
-    read: (text) => text,
-    lines: lines,
-  );
+  Widget control(BuildContext context, KnobEdit<String> edit) =>
+      KnobEntry<String>(
+        edit,
+        show: (text) => text,
+        read: (text) => text,
+        lines: lines,
+      );
 }
 
 /// A colour, for which Studio suggests [swatches].
@@ -327,16 +336,20 @@ class ColorKind extends KnobKind<Color> {
   }
 
   @override
-  Widget control(KnobEdit<Color> edit) => KnobColor(edit, swatches: swatches);
+  Widget control(BuildContext context, KnobEdit<Color> edit) =>
+      KnobColor(edit, swatches: swatches);
 }
 
 /// A place on the slide, in its units, dragged with a dot.
 class PositionKind extends KnobKind<Offset> {
   /// Creates a kind of place.
-  const PositionKind({this.anchor = Alignment.topLeft});
+  const PositionKind({this.anchor = Alignment.topLeft, this.step = 1});
 
   /// Which point of what is moved lies at the place ([KnobGrip.anchor]).
   final Alignment anchor;
+
+  /// How far one step goes, such as 0.01 in a [KnobSpace] from 0 to 1.
+  final double step;
 
   @override
   Offset load(Object saved) => switch (saved) {
@@ -352,24 +365,53 @@ class PositionKind extends KnobKind<Offset> {
       "${_numberText(value.dx)}, ${_numberText(value.dy)}";
 
   @override
-  Widget control(KnobEdit<Offset> edit) => KnobMeasures([
-    ("X", edit.part((at) => at.dx, (at, x) => Offset(x, at.dy))),
-    ("Y", edit.part((at) => at.dy, (at, y) => Offset(at.dx, y))),
-  ]);
+  Widget control(BuildContext context, KnobEdit<Offset> edit) => _pair(
+    KnobNumber(
+      edit.part((at) => at.dx, (at, x) => Offset(x, at.dy), label: "X"),
+      lead: "X",
+      step: step,
+    ),
+    KnobNumber(
+      edit.part((at) => at.dy, (at, y) => Offset(at.dx, y), label: "Y"),
+      lead: "Y",
+      step: step,
+    ),
+  );
 
   @override
-  Widget handle(KnobEdit<Offset> edit) =>
-      KnobGrip(edit, at: (at) => at, move: (_, to) => to, anchor: anchor);
+  Widget handle(BuildContext context, KnobEdit<Offset> edit) => KnobGrip(
+    edit,
+    at: (at) => at,
+    move: (_, to) => to._inSteps(step),
+    anchor: anchor,
+    step: step,
+  );
+}
+
+/// Two controls beside each other.
+Widget _pair(Widget one, Widget other) => Row(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  spacing: 6,
+  children: [
+    Expanded(child: one),
+    Expanded(child: other),
+  ],
+);
+
+extension on Offset {
+  Offset _inSteps(double step) =>
+      Offset(dx.inKnobSteps(step), dy.inKnobSteps(step));
 }
 
 /// A place and a size on the slide, in its units, dragged by its middle and
 /// resized by its corners.
 class BoxKind extends KnobKind<Rect> {
   /// Creates a kind of box.
-  const BoxKind();
+  const BoxKind({this.step = 1});
 
-  /// The smallest a side can be dragged.
-  static const _least = 8.0;
+  /// How far one step goes, such as 0.01 in a [KnobSpace] from 0 to 1. A side
+  /// is never shorter than one.
+  final double step;
 
   @override
   Rect load(Object saved) => switch (saved) {
@@ -405,66 +447,91 @@ class BoxKind extends KnobKind<Rect> {
       "${_numberText(value.width)} × ${_numberText(value.height)}";
 
   @override
-  Widget control(KnobEdit<Rect> edit) => KnobMeasures(
-    [
-      (
-        "X",
-        edit.part(
-          (box) => box.left,
-          (box, x) => Rect.fromLTWH(x, box.top, box.width, box.height),
+  Widget control(BuildContext context, KnobEdit<Rect> edit) {
+    KnobNumber side(
+      String lead,
+      String label,
+      double Function(Rect box) read,
+      Rect Function(Rect box, double to) write, {
+      double? min,
+    }) => KnobNumber(
+      edit.part(read, write, label: label),
+      lead: lead,
+      min: min,
+      step: step,
+    );
+    return Column(
+      spacing: 6,
+      children: [
+        _pair(
+          side(
+            "X",
+            "X",
+            (box) => box.left,
+            (box, x) => box.shift(Offset(x - box.left, 0)),
+          ),
+          side(
+            "Y",
+            "Y",
+            (box) => box.top,
+            (box, y) => box.shift(Offset(0, y - box.top)),
+          ),
         ),
-      ),
-      (
-        "Y",
-        edit.part(
-          (box) => box.top,
-          (box, y) => Rect.fromLTWH(box.left, y, box.width, box.height),
+        _pair(
+          side(
+            "W",
+            "Width",
+            (box) => box.width,
+            (box, width) => box.topLeft & Size(width, box.height),
+            min: step,
+          ),
+          side(
+            "H",
+            "Height",
+            (box) => box.height,
+            (box, height) => box.topLeft & Size(box.width, height),
+            min: step,
+          ),
         ),
-      ),
-      (
-        "W",
-        edit.part(
-          (box) => box.width,
-          (box, w) => Rect.fromLTWH(box.left, box.top, w, box.height),
-        ),
-      ),
-      (
-        "H",
-        edit.part(
-          (box) => box.height,
-          (box, h) => Rect.fromLTWH(box.left, box.top, box.width, h),
-        ),
-      ),
-    ],
-    least: const {"W": 1, "H": 1},
-  );
+      ],
+    );
+  }
 
   @override
-  Widget handle(KnobEdit<Rect> edit) => KnobGrips(
+  Widget handle(BuildContext context, KnobEdit<Rect> edit) => KnobGrips(
     children: [
       KnobGrip(
         edit,
         at: (box) => box.topLeft,
         area: (box) => box,
-        move: (box, to) => to & box.size,
+        move: (box, to) => to._inSteps(step) & box.size,
+        step: step,
       ),
-      for (final (x, y) in const [(-1, -1), (1, -1), (-1, 1), (1, 1)])
+      for (final corner in const [
+        Alignment.topLeft,
+        Alignment.topRight,
+        Alignment.bottomLeft,
+        Alignment.bottomRight,
+      ])
         KnobGrip(
           edit,
-          at: Alignment(x.toDouble(), y.toDouble()).withinRect,
-          cursor: x == y
+          at: corner.withinRect,
+          cursor: corner.x == corner.y
               ? SystemMouseCursors.resizeUpLeftDownRight
               : SystemMouseCursors.resizeUpRightDownLeft,
-          anchor: Alignment(x.toDouble(), y.toDouble()),
+          anchor: corner,
           shape: BoxShape.rectangle,
-          move: (box, to) => Rect.fromLTRB(
-            x < 0 ? min(to.dx, box.right - _least) : box.left,
-            y < 0 ? min(to.dy, box.bottom - _least) : box.top,
-            x > 0 ? max(to.dx, box.left + _least) : box.right,
-            y > 0 ? max(to.dy, box.top + _least) : box.bottom,
-          ),
+          move: (box, to) => _resized(box, corner, to._inSteps(step)),
+          step: step,
         ),
     ],
+  );
+
+  Rect _resized(Rect box, Alignment corner, Offset to) => Rect.fromLTRB(
+    corner.x < 0 ? min(to.dx, box.right - step) : box.left,
+    corner.y < 0 ? min(to.dy, box.bottom - step) : box.top,
+    corner.x > 0 ? max(to.dx, box.left + step) : box.right,
+    corner.y > 0 ? max(to.dy, box.top + step) : box.bottom,
   );
 }
 
@@ -485,40 +552,36 @@ class RowsKind extends KnobKind<List<KnobValues>> {
   /// The fields of every row, in the order they are shown.
   final List<Knob<Object>> fields;
 
+  /// The rows of [saved]. A field that is wrong has its fallback, and the
+  /// row keeps what was saved of it ([problemIn]).
   @override
   List<KnobValues> load(Object saved) {
     if (saved is! List) throw const FormatException("There are no rows");
     return List.unmodifiable([
       for (final (index, row) in saved.indexed)
         if (row is Map)
-          KnobValues({
-            for (final field in fields)
-              if (row[field.name] case final Object part)
-                field: _loadField(field, part, index),
-          })
+          KnobValues.saved(fields, (field) => row[field.name])
         else
           throw FormatException("Row ${index + 1} has no fields"),
     ]);
   }
 
-  static Object _loadField(Knob<Object> field, Object part, int index) {
-    try {
-      return field.kind.load(part);
-    } on FormatException catch (error) {
-      throw FormatException(
-        "${field.label} in row ${index + 1}: ${error.message}",
-      );
-    }
-  }
-
   @override
   Object save(List<KnobValues> value) => [
     for (final row in value)
-      {
-        for (final field in fields)
-          field.name: field.kind.save(row.read(field)),
-      },
+      {for (final field in fields) field.name: row.savedOf(field)},
   ];
+
+  @override
+  String? problemIn(List<KnobValues> value) {
+    final problems = [
+      for (final (index, row) in value.indexed)
+        for (final field in fields)
+          if (row.problemOf(field) case final problem?)
+            "${field.label} in row ${index + 1}: $problem",
+    ];
+    return problems.isEmpty ? null : problems.join(". ");
+  }
 
   @override
   String show(List<KnobValues> value) => value.isEmpty
@@ -529,7 +592,8 @@ class RowsKind extends KnobKind<List<KnobValues>> {
         ].join(", ");
 
   @override
-  Widget control(KnobEdit<List<KnobValues>> edit) => KnobRows(edit, fields);
+  Widget control(BuildContext context, KnobEdit<List<KnobValues>> edit) =>
+      KnobRows(edit, fields);
 }
 
 double _numberOf(Object? saved, String problem) {

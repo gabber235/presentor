@@ -5,6 +5,7 @@ import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/animation/forecast.dart";
+import "package:presentor/src/core/signal.dart";
 
 /// A deck played through once from its first slide, the same way on every
 /// run: the one script of the deck, with each slide as a chapter of it.
@@ -65,6 +66,17 @@ class Playthrough {
     _keep(before, min(changed, before._steps.length));
   }
 
+  Playthrough._trying(Playthrough before, Overrides overrides, int chapter)
+    : slides = before.slides,
+      pacing = before.pacing,
+      _signals = Signals(overrides: overrides),
+      _start = before._start,
+      _forecast = null {
+    final changed = min(before._firstChanged(overrides), chapter);
+    _keep(before, min(changed, before._steps.length));
+    if (changed < chapter) _rejoins = (before: before, chapter: chapter);
+  }
+
   Playthrough._opening(Playthrough before, int chapters)
     : slides = before.slides.sublist(0, chapters),
       pacing = before.pacing,
@@ -110,23 +122,6 @@ class Playthrough {
   Playthrough withOverrides(Overrides overrides) {
     if (overrides == this.overrides) return this;
     return Playthrough._after(this, overrides, _firstChanged(overrides));
-  }
-
-  /// The play of [overrides] as chapter [chapter] shows them, at once: it
-  /// starts the chapter from the world this play left it, with the knobs of
-  /// [overrides], and plays nothing before it again. So something a chapter
-  /// before it moved by a changed value is still where it was; [withOverrides]
-  /// plays the whole deck as it is. Use it to show a slide while a value is
-  /// dragged.
-  Playthrough trying(Overrides overrides, {required int chapter}) {
-    _playTo(chapter);
-    final play = Playthrough._after(this, overrides, chapter);
-    if (chapter == 0) return play;
-    final start = Signals(overrides: this.overrides)
-      ..patchAll(_worlds[chapter])
-      ..giveKnobs(overrides);
-    play._worlds[chapter] = start.clone();
-    return play;
   }
 
   /// The first chapter whose script reads the knob called [name], also
@@ -431,6 +426,41 @@ class Playthrough {
     if (ended) _underway = null;
   }
 
+  /// The play whose chapters up to one this play takes over after the first
+  /// chapter of its own ([PlaythroughEngine.trying]).
+  ({Playthrough before, int chapter})? _rejoins;
+
+  /// Takes the chapters between the one just played and the one that is tried
+  /// from the play before, with what the played one left another way, wherever
+  /// the chapters between left it alone.
+  void _rejoin() {
+    final rejoins = _rejoins;
+    if (rejoins == null) return;
+    _rejoins = null;
+    final (:before, :chapter) = rejoins;
+    final from = _steps.length;
+    final was = before._worlds[from];
+    final left = {
+      for (final MapEntry(key: signal, value: data) in _worlds[from].entries)
+        if (was[signal]?.value != data.value) signal: data,
+    };
+    for (var next = from; next < chapter; next++) {
+      final world = before._worlds[next + 1];
+      _steps.add(before._steps[next]);
+      _rests.add(before._rests[next]);
+      _lanes.add(before._lanes[next]);
+      _worlds.add({
+        ...world,
+        for (final MapEntry(key: signal, value: data) in left.entries)
+          if (world[signal]?.value == was[signal]?.value) signal: data,
+      });
+    }
+    final start = Signals(overrides: before.overrides)
+      ..patchAll(_worlds[chapter])
+      ..giveKnobs(overrides);
+    _worlds[chapter] = start.clone();
+  }
+
   ({Iterator<void> frames, Random random}) _beginNext() {
     final index = _worlds.length - 1;
     _signals.patchAll(_worlds[index]);
@@ -445,6 +475,7 @@ class Playthrough {
         _rests.add(rests);
         _lanes.add(_laneRecorder.end());
         _worlds.add(_signals.clone());
+        _rejoin();
       },
     );
     return (frames: frames.iterator, random: randomFor(index));
@@ -453,6 +484,17 @@ class Playthrough {
 
 /// The engine behind a play, for tools and tests that play a chapter by hand.
 extension PlaythroughEngine on Playthrough {
+  /// The play of [overrides] as chapter [chapter] shows them, for a slide that
+  /// follows while a value is dragged: it plays the first chapter they change
+  /// again and then goes on at [chapter], with what that left another way.
+  /// What a chapter between the two makes of it shows only in the whole play
+  /// ([withOverrides]). A play they do not change at all until [chapter] is
+  /// at once there.
+  Playthrough trying(Overrides overrides, {required int chapter}) {
+    _playTo(chapter);
+    return Playthrough._trying(this, overrides, chapter);
+  }
+
   /// The animation of chapter [chapter]: its slide's script, which turns
   /// its page in first, on the frames of the talk from [startFrameOf].
   Animator animatorFor(

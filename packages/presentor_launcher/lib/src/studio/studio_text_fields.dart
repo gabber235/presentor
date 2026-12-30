@@ -1,7 +1,7 @@
 part of "studio_screen.dart";
 
 class _Heading extends StatelessWidget {
-  const _Heading(this.kind, this.name, {this.color = const Color(0xFFFFBF78)});
+  const _Heading(this.kind, this.name, {this.color = StudioColors.problem});
   final Color color;
 
   final String kind;
@@ -206,78 +206,14 @@ class _TextEntry extends StatefulWidget {
 }
 
 class _TextEntryState extends State<_TextEntry> {
-  late final _text = TextEditingController(text: widget.text);
-  final _focus = FocusNode();
-  String? _problem;
+  /// What was typed and is not in effect yet.
+  String? _typed;
 
-  /// Whether what stands in the field was typed and is not in effect yet.
-  bool _typing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_settle);
-  }
-
-  void _settle() {
-    if (!_focus.hasFocus && _typing && _problem == null) _keep();
-  }
-
-  void _restore() {
-    _show();
-    if (_problem != null) setState(() => _problem = null);
-    _leave();
-  }
-
-  void _show() {
-    _typing = false;
-    _text.text = widget.text;
-  }
-
-  void _leave() {
-    Focus.maybeOf(context, createDependency: false)?.requestFocus();
-  }
-
-  @override
-  void didUpdateWidget(_TextEntry oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.text == widget.text || _typing) return;
-    _show();
-  }
-
-  @override
-  void dispose() {
-    _focus.dispose();
-    _text.dispose();
-    super.dispose();
-  }
-
-  /// Whether what is typed is now the value in effect.
-  bool _keep() {
-    try {
-      widget.onSubmit(_text.text.trim());
-    } on FormatException catch (error) {
-      setState(() => _problem = error.message);
-      return false;
-    }
-    setState(() {
-      _problem = null;
-      _typing = false;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !_typing) _show();
-    });
-    return true;
-  }
-
-  void _submit() {
-    if (_keep()) _leave();
-  }
-
-  void _leaveKeeping() {
-    if (!_focus.hasFocus) return;
-    if (_typing) _keep();
-    _leave();
+  void _keep() {
+    final typed = _typed;
+    if (typed == null || !mounted) return;
+    widget.onSubmit(typed.trim());
+    _typed = null;
   }
 
   @override
@@ -300,45 +236,25 @@ class _TextEntryState extends State<_TextEntry> {
             onTap: reset,
             child: Text(
               widget.note == null ? "Reset" : "use code",
-              style: 12.0.chrome(color: const Color(0xFFC4B8FF)),
+              style: 12.0.chrome(color: StudioColors.accent),
             ),
           ),
         ],
       ],
     );
-    final input = CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): _restore},
-      child: TextField(
-        focusNode: _focus,
-        controller: _text,
-        onEditingComplete: () {},
-        textAlign: inline ? TextAlign.end : TextAlign.start,
-        style: 13.0.chrome().copyWith(
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-        cursorColor: const Color(0xFFC4B8FF),
-        onChanged: (_) => _typing = true,
-        onSubmitted: (_) => _submit(),
-        onTapOutside: (_) => _leaveKeeping(),
-        decoration: InputDecoration(
-          isDense: true,
-          filled: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 8,
-          ),
-          fillColor: const Color(0xFF2C303A),
-          hintText: widget.hint,
-          hintStyle: 13.0.chrome(color: ChromeColors.muted),
-          errorText: _problem,
-          errorStyle: 11.0.chrome(color: const Color(0xFFFFBF78)),
-          errorMaxLines: 4,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(5),
-            borderSide: BorderSide.none,
-          ),
-        ),
+    final input = KnobEntry<String>(
+      KnobEdit(
+        label: widget.label,
+        value: () => _typed ?? widget.text,
+        original: () => widget.text,
+        onChange: (text) => _typed = text,
+        onDone: _keep,
+        onCancel: () => _typed = null,
       ),
+      show: (text) => text,
+      read: (text) => text,
+      hint: widget.hint,
+      align: inline ? TextAlign.end : TextAlign.start,
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),

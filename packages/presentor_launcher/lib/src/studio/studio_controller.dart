@@ -6,6 +6,7 @@ import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
@@ -201,24 +202,40 @@ class StudioController extends ChangeNotifier {
 
   /// The controls as the talk lists them, read once: a panel is the same one
   /// for as long as the studio is open.
-  late final List<StudioControl> _talkControls = deck.controls;
+  late final List<StudioControl> _talkControls = [
+    ...{...deck.controls},
+  ];
   late final List<List<StudioControl>> _slideControls = [
-    for (final slide in deck.slides) slide.controls,
+    for (final slide in deck.slides)
+      [
+        ...{...slide.controls},
+      ],
   ];
   late final _knobs = {
     for (final control in [..._talkControls, ..._slideControls.flattened])
       ...control.knobs,
   };
 
-  /// What the talk plays with as it is changed now.
-  late Overrides _overrides;
+  /// What the talk plays with, and that with the change of a knob that goes
+  /// on ([_tryKnobs]).
+  late Overrides _overrides = deck.withStudio(_layer).playedOverrides;
+  late Overrides _knobsNow = _overrides;
+  _KnobChange? _knobChange;
+
+  /// Whose change was given up on and is still held, so what it does until it
+  /// is let go is not a change.
+  Object? _givenUp;
   StudioControl? _activeControl;
   bool _takesControl = false;
   bool _showsHandles = true;
 
-  /// Whether a change of a knob was given up on and still goes on.
-  bool _ignoresKnobs = false;
-  ({Playthrough of, int slide, Playthrough play})? _trial;
+  /// The slide shown with the knobs as they are now, before the whole talk
+  /// was played with them.
+  ({Playthrough of, Overrides knobs, int slide, Playthrough play})? _trial;
+
+  /// The moment the playhead stays at while a knob changes how long the
+  /// stages take, and where that put it last.
+  ({String key, Duration within, Duration at})? _pin;
 
   final _mutedLanes = <StudioAudioLane>{};
   StudioAudioLane? _soloLane;
@@ -263,7 +280,7 @@ class StudioController extends ChangeNotifier {
       : time;
 
   /// Whether a drag is being previewed before its write.
-  bool get previewing => _preview != null;
+  bool get previewing => _preview != null || _knobChange != null;
 
   /// Restores an in progress gesture without committing on pointer release.
   VoidCallback? cancelGesture;
@@ -286,6 +303,7 @@ class StudioController extends ChangeNotifier {
 
   /// Saves only the last position as one undoable edit.
   void commitPreview() {
+    _keepKnobs();
     final change = _preview;
     if (change == null) return;
     _preview = null;
@@ -545,7 +563,10 @@ class StudioController extends ChangeNotifier {
   /// they are expected to come out ([Playthrough.expectedSteps]), while the
   /// talk is played again in slices of the frames that follow.
   void _build() {
-    final overrides = _overrides = deck.withStudio(_layer).playedOverrides;
+    final overrides = deck.withStudio(_layer).playedOverrides;
+    if (!StudioKnobs._sameKnobs(overrides, _overrides)) _pinPlayhead();
+    _overrides = overrides;
+    _tryKnobs();
     if ((_ahead ?? _play).overrides != overrides) {
       final dragged = _preview != null;
       _cancelAhead();
@@ -567,6 +588,7 @@ class StudioController extends ChangeNotifier {
       studio: _layer,
       includeMuted: true,
     );
+    _followPin();
   }
 
   static bool _playSlice(Playthrough play) {
@@ -594,7 +616,6 @@ class StudioController extends ChangeNotifier {
     }
     _aheadFrame = null;
     _ahead = null;
-    _trial = null;
   }
 
   /// Shows the play that has been played to its end.
@@ -1024,6 +1045,7 @@ class StudioController extends ChangeNotifier {
   Future<void>? _closing;
 
   Future<void> _close() async {
+    _keepKnobs();
     _closed = true;
     _try = null;
     _clearAudition();

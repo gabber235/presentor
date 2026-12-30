@@ -16,13 +16,15 @@ class KnobSwitch extends StatelessWidget {
     child: SizedBox(
       height: 24,
       child: FittedBox(
-        child: Semantics(
-          label: edit.label,
-          child: Switch(
-            value: edit.value,
-            activeThumbColor: const Color(0xFF191C23),
-            activeTrackColor: KnobLook.accent,
-            onChanged: edit.set,
+        child: MergeSemantics(
+          child: Semantics(
+            label: edit.spoken,
+            child: Switch(
+              value: edit.value,
+              activeThumbColor: const Color(0xFF191C23),
+              activeTrackColor: StudioColors.accent,
+              onChanged: edit.set,
+            ),
           ),
         ),
       ),
@@ -43,18 +45,20 @@ class KnobChoice extends StatelessWidget {
   final Map<String, String> choices;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final letters = choices.values.fold(
-        0,
-        (sum, words) => sum + words.length,
-      );
-      final fits = letters * 7.5 + choices.length * 20 <= box.maxWidth;
-      return fits && choices.length <= 4
-          ? _ChoiceButtons(edit, choices)
-          : _ChoiceMenu(edit, choices);
-    },
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    explicitChildNodes: true,
+    label: edit.spoken,
+    child: LayoutBuilder(builder: _fitting),
   );
+
+  Widget _fitting(BuildContext context, BoxConstraints box) {
+    final letters = choices.values.fold(0, (sum, words) => sum + words.length);
+    final fits = letters * 7.5 + choices.length * 20 <= box.maxWidth;
+    return fits && choices.length <= 4
+        ? _ChoiceButtons(edit, choices)
+        : _ChoiceMenu(edit, choices);
+  }
 }
 
 /// A small button in a control, such as for a set of values that go well
@@ -76,7 +80,7 @@ class KnobButton extends StatelessWidget {
   Widget build(BuildContext context) => TextButton.icon(
     style: TextButton.styleFrom(
       foregroundColor: ChromeColors.text,
-      backgroundColor: KnobLook.field,
+      backgroundColor: StudioColors.field,
       textStyle: 13.0.chrome(weight: 600),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       minimumSize: const Size(0, 30),
@@ -100,7 +104,7 @@ class _ChoiceButtons extends StatelessWidget {
     height: 32,
     padding: const EdgeInsets.all(2),
     decoration: BoxDecoration(
-      color: KnobLook.field,
+      color: StudioColors.field,
       borderRadius: BorderRadius.circular(7),
     ),
     child: Row(
@@ -112,7 +116,9 @@ class _ChoiceButtons extends StatelessWidget {
               button: true,
               selected: id == edit.value,
               child: Material(
-                color: id == edit.value ? KnobLook.raised : Colors.transparent,
+                color: id == edit.value
+                    ? StudioColors.raised
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(5),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(5),
@@ -149,7 +155,7 @@ class _ChoiceMenu extends StatelessWidget {
     height: 32,
     padding: const EdgeInsets.only(left: 9, right: 4),
     decoration: BoxDecoration(
-      color: KnobLook.field,
+      color: StudioColors.field,
       borderRadius: BorderRadius.circular(6),
     ),
     child: DropdownButtonHideUnderline(
@@ -157,7 +163,7 @@ class _ChoiceMenu extends StatelessWidget {
         value: choices.containsKey(edit.value) ? edit.value : null,
         isExpanded: true,
         isDense: true,
-        dropdownColor: KnobLook.field,
+        dropdownColor: StudioColors.field,
         borderRadius: BorderRadius.circular(8),
         style: 13.0.chrome(),
         iconEnabledColor: ChromeColors.muted,
