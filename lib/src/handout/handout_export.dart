@@ -355,8 +355,10 @@ class _PageCaptureState extends State<_PageCapture> {
     try {
       await _loadImages();
       if (!mounted) return;
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
+      do {
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+      } while (!boundary.isAllReady);
       image = await boundary.toImage(pixelRatio: widget.pixelRatio);
     } on Object catch (error, stack) {
       if (mounted) widget.onFailed(error, stack);

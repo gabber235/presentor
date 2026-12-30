@@ -329,7 +329,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
       });
       return;
     }
-    if (!boundary.isClean) return;
+    if (!boundary.isClean || !boundary.isAllReady) return;
     _onImage = null;
     final pixelRatio =
         min(shown.width, _imageWidth) *

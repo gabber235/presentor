@@ -118,6 +118,7 @@ class Take {
 
   /// The moment shown now as a PNG of the canvas drawn at [scale].
   Future<Uint8List> png({double scale = 0.5}) async {
+    await _tester.waitUntilReady(canvas);
     final bytes = await _tester.runAsync(() async {
       final image = await _draw(scale);
       try {
@@ -132,8 +133,10 @@ class Take {
 
   /// The moment shown now as a picture of the canvas drawn at [scale], which
   /// the caller disposes.
-  Future<ui.Image> image({double scale = 0.5}) async =>
-      (await _tester.runAsync(() => _draw(scale)))!;
+  Future<ui.Image> image({double scale = 0.5}) async {
+    await _tester.waitUntilReady(canvas);
+    return (await _tester.runAsync(() => _draw(scale)))!;
+  }
 
   Future<ui.Image> _draw(double scale) => canvas.toImage(pixelRatio: scale);
 
@@ -283,6 +286,27 @@ extension StillTester on WidgetTester {
     }
     await pump();
     takeOverflow();
+  }
+}
+
+/// Waits for what takes a while to show.
+extension ReadyTester on WidgetTester {
+  /// Shows frames until everything in [slide] is ready ([GettingReady]), at
+  /// most for [limit].
+  Future<void> waitUntilReady(
+    RenderObject slide, {
+    Duration limit = const Duration(seconds: 90),
+  }) async {
+    final since = Stopwatch()..start();
+    while (!slide.isAllReady) {
+      if (since.elapsed > limit) {
+        throw StateError(
+          "The slide is not ready after ${since.elapsed.inSeconds} seconds",
+        );
+      }
+      await runAsync(() => Future<void>.delayed(1.ms));
+      await pump();
+    }
   }
 }
 

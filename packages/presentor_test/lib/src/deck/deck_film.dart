@@ -163,6 +163,7 @@ extension DeckFilm on DeckSession {
         final boundary = tester.renderObject<RenderRepaintBoundary>(
           find.byKey(_filmKey),
         );
+        await tester.waitUntilReady(boundary);
         await really(() async {
           final encoding = encoder ??= await FilmEncoder.start(
             stretchFile(stretch),
