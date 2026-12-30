@@ -460,6 +460,20 @@ extension _ExportConfigure on _StudioExportDialogState {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
+            if (!widget.take)
+              if (_studio.conflicts.filmNote case final note?) ...[
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _QuietLine(
+                      key: const ValueKey("export_choices"),
+                      text: note,
+                      onTap: _openChoices,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 16),
+              ],
             _ExportButton(
               key: const ValueKey("export_cancel"),
               label: "Cancel",

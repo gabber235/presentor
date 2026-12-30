@@ -1495,6 +1495,8 @@ If a recording continues beyond the talk, use Extend final stage in the
 inspector to include it. While it runs, Export says which of its three steps
 it is at, how much of the video is drawn and about how long that still takes.
 A failed or cancelled Studio render leaves an existing movie in place.
+When a merge left choices open, the export window and `presentor deck film` say
+how many, and the film uses the versions in use now.
 
 ```sh
 presentor deck film launch --output launch.mp4

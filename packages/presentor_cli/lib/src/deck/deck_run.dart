@@ -51,7 +51,9 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
       "again.",
     );
   }
-  if (asked.take == null) talk?.readStudio((store) => null);
+  final open = asked.take == null
+      ? talk?.readStudio((store) => store.conflicts)
+      : null;
   final launcher = snapshot == null
       ? await generate(folder)
       : folder.launcher ??
@@ -78,11 +80,15 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
     today: DateTime.now(),
     output: film,
   );
+  final studioJob = _studioJob(asked, root);
   final work =
-      _studioJob(asked, root) ??
+      studioJob ??
       (asked.resume
           ? _resumed(output, requestIn(output.results))
           : output.start());
+  if (asked.command == DeckCommand.film && studioJob == null) {
+    if (open?.filmNote case final note?) stderr.writeln(note);
+  }
   try {
     final request = requestIn(
       work.folder,

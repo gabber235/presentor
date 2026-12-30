@@ -55,7 +55,8 @@ class CommandLine {
   /// The stand-in call that starts with [failing] fails, saying [says].
   /// [resolves] is the version of Presentor a `pub get` finds. A headless run
   /// makes a picture called [picture], after waiting for [seconds]. Without
-  /// [flutter] there is no Flutter on the path.
+  /// [flutter] there is no Flutter on the path. With [studioJob], Studio
+  /// started it to make the film of that name.
   Future<ProcessResult> run(
     List<String> arguments, {
     required String folder,
@@ -65,6 +66,7 @@ class CommandLine {
     String picture = "slide_01",
     int seconds = 0,
     bool flutter = true,
+    String? studioJob,
   }) => Process.run(
     p.join(_folder.path, "built", "bundle", "bin", "presentor"),
     arguments,
@@ -87,6 +89,7 @@ class CommandLine {
       "RESOLVES": resolves,
       "PICTURE": picture,
       "SECONDS_TO_RUN": "$seconds",
+      "PRESENTOR_STUDIO_JOB": ?studioJob,
     },
     stdoutEncoding: utf8,
     stderrEncoding: utf8,

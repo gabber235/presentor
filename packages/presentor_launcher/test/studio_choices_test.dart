@@ -134,7 +134,7 @@ void main() {
     List<StudioControl>? controls,
   ]) => tester.openControls(folder, [
     _Page(controls ?? [_height, _ship, _label]),
-  ]);
+  ], exports: true);
 
   ConflictVersion versionOf(
     StudioController studio,
@@ -607,6 +607,113 @@ void main() {
         ],
         reason: "drag $round should save no volume that was only looked at",
       );
+    }
+  });
+
+  group("the export window", () {
+    final line = find.byKey(const ValueKey("export_choices"));
+    final start = find.byKey(const ValueKey("export_start"));
+    final window = find.byKey(const ValueKey("studio_export_dialog"));
+    final three = [
+      _onKnob("height", const ["60.0", "80.0"]),
+      _onKnob("ship", const ['"Aurora"', '"Borealis"']),
+      _onKnob("label", const ['{"x":20,"y":100}', '{"x":60,"y":40}']),
+    ];
+
+    void settle(List<StudioConflict> conflicts) => write(
+      StudioChange([
+        for (final conflict in conflicts)
+          RowEdit(StudioTable.conflicts, conflict.spot, null),
+      ]),
+    );
+
+    Future<void> openExport(WidgetTester tester) =>
+        press(tester, find.byKey(const ValueKey("studio_export")));
+
+    testWidgets("says how many choices are open, and follows them", (
+      tester,
+    ) async {
+      await openStudio(tester);
+      await openExport(tester);
+      Rect at(Finder found) => tester.getRect(found);
+      final without = (at(window), at(start));
+      expect(line, findsNothing, reason: "there is nothing to choose");
+
+      Future<void> follow(String? said) async {
+        folder.follow();
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: window, matching: find.textContaining("open.")),
+          said == null ? findsNothing : findsOne,
+          reason: "it should be one line, or none",
+        );
+        if (said != null) {
+          expect(
+            find.descendant(of: line, matching: find.text(said)),
+            findsOne,
+            reason: "it should count what is open now",
+          );
+        }
+      }
+
+      leave(three);
+      await follow(
+        "3 choices are still open. The film uses the versions in use now.",
+      );
+      settle(three.sublist(1));
+      await follow(
+        "1 choice is still open. The film uses the version in use now.",
+      );
+      settle([three.first]);
+      await follow(null);
+      expect(
+        (at(window), at(start)),
+        without,
+        reason: "it should leave no empty space behind",
+      );
+    });
+
+    for (final (how, go) in [
+      ("a press", (WidgetTester tester) => tester.tap(line)),
+      (
+        "the keyboard",
+        (WidgetTester tester) async {
+          for (var tab = 0; tab < 40; tab++) {
+            final text = find.descendant(of: line, matching: find.byType(Text));
+            if (Focus.of(tester.element(text)).hasPrimaryFocus) break;
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        },
+      ),
+    ]) {
+      testWidgets("opens the first choice on $how", (tester) async {
+        leave(three);
+        final studio = await openStudio(tester);
+        studio.openToChoose(studio.conflicts.last);
+        await openExport(tester);
+        expect(
+          tester.getSemantics(line),
+          isSemantics(isButton: true, hasTapAction: true),
+          reason: "it should be told that it can be pressed",
+        );
+
+        await go(tester);
+        await tester.pumpAndSettle();
+
+        expect(window, findsNothing, reason: "the window should make place");
+        expect(
+          (studio.openConflict, studio.conflictCount),
+          (studio.conflicts.first, 3),
+          reason: "it should open the first, and choose nothing",
+        );
+        expect(
+          find.byKey(const ValueKey("studio_conflict")).hitTestable(),
+          findsOne,
+          reason: "the versions should be there to choose from",
+        );
+      });
     }
   });
 }

@@ -96,6 +96,45 @@ class _ExportButton extends StatelessWidget {
   }
 }
 
+/// A line that says something without asking for it to be read, and leads to
+/// more on a press.
+class _QuietLine extends StatelessWidget {
+  const _QuietLine({required this.text, required this.onTap, super.key});
+
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                text,
+                textWidthBasis: TextWidthBasis.longestLine,
+                style: 12.0.chrome(color: ChromeColors.muted),
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: ChromeColors.muted,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _StatusBanner extends StatelessWidget {
   const _StatusBanner({
     required this.icon,

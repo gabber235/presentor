@@ -456,6 +456,18 @@ class Versions {
 
 bool _same(Object? a, Object? b) => StudioConflict._equality.equals(a, b);
 
+/// What is still open to choose, as whoever makes a film hears it.
+extension OpenChoices on Iterable<StudioConflict> {
+  /// How many choices are open and what a film does about them, or null when
+  /// none is.
+  String? get filmNote => switch (length) {
+    0 => null,
+    1 => "1 choice is still open. The film uses the version in use now.",
+    final count =>
+      "$count choices are still open. The film uses the versions in use now.",
+  };
+}
+
 /// The versions of a value or a row in a list.
 extension DistinctVersions on List<Object?> {
   /// Whether [version] is one of these.

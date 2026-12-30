@@ -166,7 +166,16 @@ class _TopBar extends StatelessWidget {
                   : () {
                       if (studio.playing) studio.togglePlay();
                       studio.stopPreview();
-                      unawaited(showStudioExport(context, studio));
+                      unawaited(
+                        showStudioExport(
+                          context,
+                          studio,
+                          onChoose: () {
+                            studio.openToChoose(studio.conflicts.first);
+                            onConflicts();
+                          },
+                        ),
+                      );
                     },
             ),
           ],

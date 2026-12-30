@@ -7,6 +7,8 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/upgrade_command.dart";
 import "package:presentor_cli/src/version.dart";
+import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
 import "command_line_files.dart";
@@ -487,6 +489,98 @@ void main() {
         }
       });
     }
+
+    group("a film of a talk with choices that are still open", () {
+      const one =
+          "1 choice is still open. The film uses the version in use now.";
+      const three =
+          "3 choices are still open. The film uses the versions in use now.";
+
+      Future<String> open(int count) async {
+        final folder = await made();
+        StudioStore.create(p.join(folder, "talks", "my_talk", "studio.db"))
+          ..apply(
+            StudioChange([
+              for (var at = 0; at < count; at++)
+                if (StudioConflict(
+                      table: StudioTable.settings.name,
+                      key: ["knob$at", StudioSetting.knob.name],
+                      column: SettingField.value.columnName,
+                      base: "1.0",
+                      ours: "2.0",
+                      theirs: "3.0",
+                    )
+                    case final conflict)
+                  RowEdit(
+                    StudioTable.conflicts,
+                    conflict.spot,
+                    conflict.toRow(),
+                  ),
+            ]),
+          )
+          ..close();
+        return folder;
+      }
+
+      Future<ProcessResult> film(
+        String folder, {
+        String failing = "nothing",
+        List<String> options = const [],
+        String? studioJob,
+      }) => presentor.run(
+        ["deck", "film", "my_talk", "--jobs", "1", ...options],
+        folder: folder,
+        failing: failing,
+        studioJob: studioJob,
+      );
+
+      for (final (count, said) in [(0, ""), (1, "$one\n"), (3, "$three\n")]) {
+        test("says so once, with $count", () async {
+          final result = await film(await open(count), options: ["--json"]);
+          expect(result.stderr, said, reason: "it should be all it says");
+          expect(
+            jsonDecode(result.stdout as String),
+            isA<Map<String, Object?>>(),
+            reason: "a script should still read the report",
+          );
+          expect(result.exitCode, 0, reason: "an open choice is no failure");
+        });
+      }
+
+      test("keeps the exit code of a film that failed", () async {
+        final result = await film(await open(3), failing: "flutter test");
+        expectSaid(result, 1, startsWith("$three\n"));
+        expect(
+          three.allMatches(result.stderr as String),
+          hasLength(1),
+          reason: "it should be said once",
+        );
+      });
+
+      test("leaves it to Studio when that makes the film", () async {
+        const job = ".presentor-export-1-2-3";
+        final folder = await open(3);
+        final result = await film(
+          folder,
+          options: ["--output", p.join(folder, "$job.mp4")],
+          studioJob: job,
+        );
+        expect(
+          (result.exitCode, result.stderr),
+          (0, ""),
+          reason: "the export window says it before the film starts",
+        );
+      });
+
+      test("says nothing where no film is made", () async {
+        final result = await shoot(await open(3));
+        expect(
+          (result.exitCode, result.stderr),
+          (0, ""),
+          reason: "the sentence is about a film",
+        );
+      });
+    });
 
     test("a failed run keeps the pictures and names the reason", () async {
       final folder = await made();

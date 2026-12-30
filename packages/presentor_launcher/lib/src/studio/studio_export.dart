@@ -29,13 +29,19 @@ part "studio_export_progress.dart";
 /// With [take], pauses the open recording and requires its saved revision.
 /// Otherwise flushes Studio edits before running `presentor deck film`.
 /// Asks before replacing a file and reports progress and the result.
+///
+/// Says how many choices a merge left open, except for a recording, which
+/// plays with the settings it was made with. A press on that closes the dialog
+/// and calls [onChoose].
 Future<void> showStudioExport(
   BuildContext context,
   StudioController studio, {
   bool take = false,
+  VoidCallback? onChoose,
   @visibleForTesting StudioExportRunner? runner,
 }) {
   if (take && (studio.takes?.playing ?? false)) studio.takes!.togglePlay();
+  studio.look(null);
   final initialTheme = Theme.of(context).brightness == Brightness.dark
       ? StudioExportTheme.dark
       : StudioExportTheme.light;
@@ -47,6 +53,7 @@ Future<void> showStudioExport(
       runner: runner ?? platform.createStudioExportRunner(),
       initialTheme: initialTheme,
       take: take,
+      onChoose: onChoose,
     ),
   );
 }
@@ -59,6 +66,7 @@ class StudioExportDialog extends StatefulWidget {
     required this.runner,
     this.take = false,
     this.initialTheme = StudioExportTheme.light,
+    this.onChoose,
     super.key,
   });
 
@@ -73,6 +81,9 @@ class StudioExportDialog extends StatefulWidget {
 
   /// Initial theme choice matching the active Studio view brightness.
   final StudioExportTheme initialTheme;
+
+  /// Shows the first choice a merge left open, after the dialog closed.
+  final VoidCallback? onChoose;
 
   @override
   State<StudioExportDialog> createState() => _StudioExportDialogState();
@@ -492,6 +503,11 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
   void _closeDialog() {
     if (_isRunning) return;
     Navigator.of(context).pop();
+  }
+
+  void _openChoices() {
+    _closeDialog();
+    widget.onChoose?.call();
   }
 
   @override

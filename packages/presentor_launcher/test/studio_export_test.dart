@@ -223,6 +223,32 @@ class _StudioFixture {
 
   String get workspacePath => root.path;
 
+  /// Has the file hold the first of [holds] for the only stage of the talk,
+  /// with all of them open to choose.
+  void leaveHolds(List<Duration> holds) {
+    final store = StudioStore.open("${root.path}/talks/sample_talk/studio.db");
+    final hold = StudioSetting.hold.on("Sample/intro");
+    StudioConflict among(List<Object?> versions) => StudioConflict.between(
+      versions,
+      table: StudioTable.settings.name,
+      key: ["Sample/intro", StudioSetting.hold.name],
+      base: null,
+      column: SettingField.value.columnName,
+    );
+    final versions = <Object?>[];
+    for (final length in holds.reversed) {
+      store.apply(StudioChange([RowEdit.cell(hold, length)]));
+      versions.insert(0, among(const [null, null]).heldIn(store.rows));
+    }
+    final open = among(versions);
+    store
+      ..apply(
+        StudioChange([RowEdit(StudioTable.conflicts, open.spot, open.toRow())]),
+      )
+      ..close();
+    files.look();
+  }
+
   Future<void> dispose() async {
     heldFile.release();
     await controller.end();
@@ -1400,12 +1426,64 @@ Future<void> main(List<String> args) async {
     setUp(() => fixture = _StudioFixture());
     tearDown(() => fixture.dispose());
 
+    testWidgets("a film uses the version in use, not the one looked at", (
+      tester,
+    ) async {
+      fixture.leaveHolds([2.seconds, 5.seconds]);
+      await tester.pump();
+      final studio = fixture.controller;
+      final runner = _FakeRunner();
+      void lookAtTheOther() =>
+          studio.look(studio.versionsOf(studio.openConflict!).last);
+      lookAtTheOther();
+      expect(
+        studio.timeline.length,
+        5.seconds,
+        reason: "the slide should play the version that is looked at",
+      );
+
+      await _openExportDialog(tester, studio: studio, runner: runner);
+      expect(
+        find.textContaining("00:02.000 · 120 frames"),
+        findsOne,
+        reason: "the window should show the film that is made",
+      );
+
+      lookAtTheOther();
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey("export_start")));
+      await tester.pump(100.ms);
+      expect(
+        [runner.started.length, studio.lookedAt, studio.timeline.length],
+        [1, null, 2.seconds],
+        reason: "an open choice should not hold up a film",
+      );
+      final db = "${fixture.workspacePath}/talks/sample_talk/studio.db";
+      expect(
+        StudioStore.read(
+          db,
+          (store) => (
+            store.layer.settings.valueOf<Duration>(
+              StudioSetting.hold,
+              "Sample/intro",
+            ),
+            store.conflicts.length,
+          ),
+        ),
+        (2.seconds, 1),
+        reason: "the film reads the file, which nothing was chosen in",
+      );
+      await tester.runAsync(runner.jobs.single.cancel);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets(
       "a film opens the saved revision and ignores the autoplay selection",
       (tester) async {
         final studio = fixture.controller..selectRange(Duration.zero, 1.frames);
         final takes = studio.takes!;
         final runner = _FakeRunner();
+        fixture.leaveHolds([2.seconds, 5.seconds]);
         await tester.runAsync(() async {
           final store = takes.store;
           final sink =
@@ -1456,6 +1534,11 @@ Future<void> main(List<String> args) async {
           takes.playing,
           isFalse,
           reason: "A film dialog pauses the performance",
+        );
+        expect(
+          find.byKey(const ValueKey("export_choices")),
+          findsNothing,
+          reason: "A recording plays with the settings it was made with",
         );
         expect(
           find.byType(TakeSlide),

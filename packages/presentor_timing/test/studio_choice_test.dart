@@ -124,4 +124,29 @@ void main() {
       reason: "the -9 was never chosen about",
     );
   });
+
+  test("a film says how many choices are still open", () {
+    final open = [
+      for (final clip in ["bell", "horn", "drum"])
+        StudioConflict(
+          table: StudioTable.clips.name,
+          key: [clip],
+          column: ClipField.gain.columnName,
+          base: 0.0,
+          ours: -6.0,
+          theirs: -9.0,
+        ),
+    ];
+
+    expect(
+      [for (var count = 0; count <= 3; count++) open.take(count).filmNote],
+      [
+        null,
+        "1 choice is still open. The film uses the version in use now.",
+        "2 choices are still open. The film uses the versions in use now.",
+        "3 choices are still open. The film uses the versions in use now.",
+      ],
+      reason: "it should read as a sentence, and say nothing without any",
+    );
+  });
 }
