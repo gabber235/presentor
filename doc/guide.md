@@ -834,7 +834,12 @@ read together, such as a cut past the end of the sound the other branch
 chose, is a conflict on that whole clip. The merged file then holds ours,
 every clean change from theirs, and each conflict as a row of its `conflicts` table:
 the table, the key of the row, the column (none for a whole row), and the
-base, our and their values (`StudioConflict`). The merge prints each with
+base, our and their values, and any more versions earlier merges left
+(`StudioConflict`). A version leaves the file only when someone chooses about
+it: what is open on a branch stays open where that branch is merged, rebased or
+cherry picked, a later merge adds its version to those already there, and two
+branches that chose differently leave both to choose from. A branch that chose
+settles what the other branch only left open. The merge prints each with
 the one command that takes either side, every word quoted for the shell,
 and each table owns its commands: `presentor studio set` or `unset` for a
 setting (`key setting=value` or `key:setting`), `clip set`, `clip put` or
@@ -846,8 +851,11 @@ Studio window offers the same choice, see
 [Choosing after a merge](#choosing-after-a-merge). A
 value changed in Studio while its conflict is open leaves the conflict there:
 the report then also says what the file holds `now`, with the command that
-keeps that. A later merge adds its conflicts to the ones still open. The
-report says what ours and theirs are in the operation under way (in a
+keeps that. A command that writes a value settles every conflict it answers,
+and says so with all the versions there were. The merge stops while it leaves
+something to choose that ours did not have; when your branch did not change the
+file since the other one left it, git takes their whole file without the driver,
+so what is open there comes along without a stop. The report says what ours and theirs are in the operation under way (in a
 rebase ours is the branch rebased onto and theirs your own commit being
 replayed) and ends with the step that finishes it: `git commit --no-edit`
 after a merge, `GIT_EDITOR=true git rebase --continue` in a rebase and
@@ -864,11 +872,21 @@ copy the file under a lock.
 When a merge left two versions of something, the top bar of Studio shows how
 many there are to choose. The button opens them beside the slide, one at a
 time, in the order of the talk. Point at a version to see it on the slide, or
-listen to it when it is a sound. Nothing is saved until you choose.
+listen to it when it is a sound. Nothing is saved until you choose: a press on
+the slide or the timeline while you look only goes back to the version in use.
+When several merges each brought a version, all of them are there.
 
 Choosing saves at once, and undo brings the choice back. When you change the
-value yourself while a choice is open, both versions stay until you choose.
+value yourself while a choice is open, every version stays until you choose.
+When something else changed the value in the meantime, nothing is chosen and
+Studio shows what there is now. Choosing that a clip is removed also ends the
+choices of its volume and the like, which the version says before you press it.
+"Use the other version everywhere" leaves open what has more than one other
+version, or one that does not fit any more, and says how many.
 The film and a performance play the version in use now.
+
+A sound of a version you can still choose is never cleaned up. When a merge took
+its audio away, Studio brings it back from git.
 
 The folder's sound library never asks for a choice: a merge keeps every sound
 and every group change of both sides.
