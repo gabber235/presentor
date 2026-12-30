@@ -344,12 +344,40 @@ class _Owner {
       }
       if (store.error != null) continue;
       final rows = store.rows;
+      if (rows.conflicts.isNotEmpty) _keepAudio(id, rows);
       if (identical(_sent[id], rows) || _sent[id] == rows) continue;
       _sent[id] = rows;
       send(_Happened(id, StudioFileRead(rows)));
     }
     _lookAtLibrary();
   }
+
+  /// Brings back from git the audio of every version in [rows], those of the
+  /// file of [id], that is still open to choose. A merge takes away what one
+  /// branch removed, also where the other branch still plays it.
+  void _keepAudio(String id, StudioRows rows) {
+    if (_heard[id] case (
+      rows: final heard,
+      :final since,
+    ) when identical(heard, rows) && since.elapsed < 1.seconds) {
+      return;
+    }
+    _heard[id] = (rows: rows, since: Stopwatch()..start());
+    final folder = p.dirname(_paths[id]!);
+    for (final hash in {for (final one in rows.conflicts) ...one.sounds}) {
+      final file = rows.sounds[hash]?.file;
+      if (file == null || File(p.join(folder, file)).existsSync()) continue;
+      final tries = _tries[(id, file)] = (_tries[(id, file)] ?? 0) + 1;
+      if (tries <= _mostTries) Directory(folder).bringBack(file);
+    }
+  }
+
+  /// The rows whose audio was looked for last, by talk, and since when.
+  final _heard = <String, ({StudioRows rows, Stopwatch since})>{};
+  final _tries = <(String, String), int>{};
+
+  /// How often a file is asked of git, which is busy while a merge runs.
+  static const _mostTries = 5;
 
   void _lookAtLibrary() {
     final store = _library;

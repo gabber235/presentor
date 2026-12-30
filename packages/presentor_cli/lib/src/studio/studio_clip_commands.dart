@@ -138,7 +138,14 @@ extension StudioClipCommands on StudioFolder {
     update(
       talk,
       folder: talk.package.path,
-      (held) => held.layer.withLibrary(library).pinning(key, sound),
+      (held) {
+        final change = held.layer.withLibrary(library).pinning(key, sound);
+        final row = held.layer.clips.pickRowOf(key);
+        if (!change.isEmpty || row?.id != key) return change;
+        return StudioChange([
+          RowEdit.clipFields(row!, {ClipField.sound}),
+        ]);
+      },
       said: (applied) => [
         if (applied.count == 0)
           "$key plays ${sound == null ? "the library's pick" : sound.name} "

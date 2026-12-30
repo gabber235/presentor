@@ -547,7 +547,7 @@ extension StudioLayerPins on StudioLayer {
       }, sound: const AutoSound());
       final removes = unpinned.isPlain && clips.coveringPickRowOf(key) == null;
       return StudioChange([
-        removes ? RowEdit.clip(key, null) : _pinned(row, unpinned),
+        if (removes) RowEdit.clip(key, null) else _pinned(row, unpinned),
       ]);
     }
     if (!library.sounds.containsKey(sound.hash)) {
@@ -563,7 +563,7 @@ extension StudioLayerPins on StudioLayer {
       }, sound: pin),
     };
     return StudioChange([
-      row == null ? RowEdit.clip(key, pinned) : _pinned(row, pinned),
+      if (row == null) RowEdit.clip(key, pinned) else _pinned(row, pinned),
     ]);
   }
 

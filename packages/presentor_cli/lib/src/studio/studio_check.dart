@@ -8,6 +8,7 @@ import "package:presentor_cli/src/studio/named_sounds.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_folder.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 /// `presentor studio check`.
@@ -21,7 +22,11 @@ extension StudioCheck on StudioFolder {
         store.settings.cells.length,
         store.clips.length,
         store.broken,
-        store.layer.sounds.values.toList(),
+        {
+          ...store.layer.sounds,
+          for (final conflict in store.conflicts)
+            for (final hash in conflict.sounds) hash: ?store.sounds[hash],
+        }.values.toList(),
         store.unplayed,
       ),
     );
@@ -88,7 +93,7 @@ extension StudioCheck on StudioFolder {
           [
             for (final sound in gone)
               "  ${sound.name}: ${sound.file}"
-                  "${switch (restoreCommand(talk.package.path, sound.file)) {
+                  "${switch (_restoreCommand(talk.package.path, sound)) {
                     final command? => "\n    bring it back: $command",
                     null => "",
                   }}",
@@ -185,27 +190,14 @@ extension StudioCheck on StudioFolder {
   }
 }
 
-/// The command that brings back the audio [file] of the talk at [folder],
-/// relative to it, from the last commit of the checked out branch that
-/// held it, such as one removed by a prune on another branch, or null when
-/// no commit of it holds the file. It names the file from the root of the
-/// repository, so it runs from any folder of it.
-String? restoreCommand(String folder, String file) {
-  final name = p.posix.joinAll(p.split(file));
-  String? git(List<String> arguments) {
-    final result = Process.runSync("git", arguments, workingDirectory: folder);
-    final out = "${result.stdout}".trim();
-    return result.exitCode == 0 && out.isNotEmpty ? out : null;
-  }
-
-  final commit = git(["rev-list", "-1", "HEAD", "--", name]);
-  if (commit == null) return null;
-  for (final source in [commit, "$commit^"]) {
-    final held = git([
-      ...["ls-tree", "--full-name", "--name-only", source, "--", name],
-    ]);
-    if (held == null) continue;
-    return shellCommand(["git", "checkout", source, "--", ":/$held"]);
-  }
-  return null;
-}
+/// The command that brings back the audio of [sound] of the talk at [folder]
+/// from the last commit that held it, such as one removed by a prune on another
+/// branch, or null when none did ([FilesOfGit.lastVersionOf]). It names the file
+/// from the root of the repository, so it runs from any folder of it.
+String? _restoreCommand(String folder, StudioSound sound) =>
+    switch (Directory(folder).lastVersionOf(sound.file)) {
+      (:final commit, :final path) => shellCommand([
+        ...["git", "checkout", commit, "--", ":/$path"],
+      ]),
+      null => null,
+    };

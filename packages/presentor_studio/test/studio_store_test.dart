@@ -63,12 +63,17 @@ void main() {
 
   test("no other process writes between what a change reads and writes", () {
     final studio = store();
-    final script = File("${folder.path}/writer.dart")
-      ..writeAsStringSync(_otherWriter);
+    final program = "${folder.path}/program";
+    final built = Process.runSync("dart", [
+      ...["build", "cli", "-t", "test/other_writer.dart", "-o", program],
+    ]);
+    expect(
+      built.exitCode,
+      0,
+      reason: "the other process should build: ${built.stderr}",
+    );
     bool anotherWrites() {
-      final result = Process.runSync(Platform.resolvedExecutable, [
-        "--packages=${Isolate.packageConfigSync!.toFilePath()}",
-        script.path,
+      final result = Process.runSync("$program/bundle/bin/other_writer", [
         path,
       ]);
       expect(
@@ -547,6 +552,55 @@ void main() {
     );
   }, skip: replacedWhileOpen);
 
+  test("a save is never reported that git took the file away from", () {
+    void git(List<String> arguments) {
+      final done = Process.runSync(
+        "git",
+        arguments,
+        workingDirectory: folder.path,
+      );
+      if (done.exitCode != 0) throw StateError("${done.stderr}");
+    }
+
+    git(["init", "-q", "-b", "one"]);
+    git(["config", "user.email", "studio@example.com"]);
+    git(["config", "user.name", "studio"]);
+    final studio = store()..put(StudioSetting.hold, "Intro/title", 1.seconds);
+    git(["add", StudioStore.file]);
+    git(["commit", "-qm", "one"]);
+    git(["checkout", "-qb", "two"]);
+    studio.put(StudioSetting.hold, "Intro/title", 2.seconds);
+    git(["commit", "-qam", "two"]);
+
+    final lost = <int>[];
+    for (var round = 0; round < 24; round++) {
+      final written = (round + 10).seconds;
+      var replaced = 0;
+      studio.update((_) {
+        if (replaced++ <= round % 3) {
+          final branch = (round + replaced).isEven ? "one" : "two";
+          git(["checkout", "-qf", branch]);
+        }
+        return StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Intro/title"), written),
+        ]);
+      });
+      final held = StudioStore.read(path, (store) => store.overrides);
+      if (held.valueOf<Duration>(StudioSetting.hold, "Intro/title") !=
+          written) {
+        lost.add(round);
+      }
+    }
+
+    expect(
+      lost,
+      isEmpty,
+      reason:
+          "what a store says it saved should be in the file that is there, "
+          "however often git puts another one in its place meanwhile",
+    );
+  }, skip: replacedWhileOpen);
+
   group("a non atomic replace, as git checks out a file", () {
     late List<int> branch;
 
@@ -996,24 +1050,6 @@ void _lockFor((SendPort, String, Duration) job) {
 }
 
 /// Says whether it could write the studio file it is given at once.
-const _otherWriter = r'''
-import "package:sqlite3/sqlite3.dart";
-
-void main(List<String> arguments) {
-  final db = sqlite3.open(arguments.single);
-  try {
-    db
-      ..execute("BEGIN IMMEDIATE")
-      ..execute("COMMIT");
-    print("wrote");
-  } on SqliteException catch (error) {
-    print(error.resultCode == 5 ? "locked" : "$error");
-  } finally {
-    db.close();
-  }
-}
-''';
-
 /// Sets a hold through its own store on the file at the path, which waits
 /// for the reader holding its lock, then says it is done.
 void _setLater((SendPort, String) job) {

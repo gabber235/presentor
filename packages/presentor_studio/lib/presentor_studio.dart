@@ -14,6 +14,7 @@ export "src/shared_files.dart";
 export "src/sound_metering.dart";
 export "src/studio_backup.dart";
 export "src/studio_file_exception.dart";
+export "src/studio_history.dart";
 export "src/studio_schema.dart";
 export "src/studio_sound_files.dart";
 export "src/studio_store.dart";

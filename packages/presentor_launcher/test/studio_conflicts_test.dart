@@ -1,3 +1,5 @@
+import "dart:io";
+
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -650,6 +652,40 @@ void main() {
       );
     });
   }
+
+  testWidgets("the sound of a version a merge took away is brought back", (
+    tester,
+  ) async {
+    final audio = File("${folder.path}/${_sound.file}");
+    git.meet(
+      folder.path,
+      base: (store) {
+        audio
+          ..createSync(recursive: true)
+          ..writeAsStringSync("a bell");
+        _base(store);
+      },
+      ours: (store) =>
+          store.apply(StudioChange([RowEdit.clip("bell", _bell(gain: -6))])),
+      theirs: (store) {
+        store
+          ..apply(StudioChange([RowEdit.clip("bell", null)]))
+          ..prune((held) => held.pruning, folder: folder.path);
+      },
+    );
+    expect(
+      [audio.existsSync(), open().length],
+      [false, 1],
+      reason: "git takes the audio away that the other branch pruned",
+    );
+
+    folder.follow();
+    expect(
+      audio.existsSync() ? audio.readAsStringSync() : null,
+      "a bell",
+      reason: "a version that can be chosen should be there to hear",
+    );
+  });
 
   testWidgets("a double click makes one choice", (tester) async {
     meet();
