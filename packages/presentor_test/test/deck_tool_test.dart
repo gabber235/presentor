@@ -218,6 +218,21 @@ void main() {
     );
   });
 
+  testWidgets("a value a knob does not take is told and not drawn", (
+    tester,
+  ) async {
+    final failure = await failureOf(
+      tester,
+      ["shoot", "my_talk", "--knob", "time=soon"],
+      slides: const [_Timed()],
+    );
+    expect(
+      "$failure",
+      allOf(contains('"time"'), contains("1.5s")),
+      reason: "a picture of the fallback would pass for one of the value",
+    );
+  });
+
   testWidgets("shoot keeps the rest of a stage on one row for every value", (
     tester,
   ) async {

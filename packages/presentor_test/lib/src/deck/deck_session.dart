@@ -154,7 +154,21 @@ class DeckSession {
   };
 
   /// Remembers which knobs [take] read, for [withUnreached].
-  void noteKnobs(Take take) => _knobsRead.addAll(take.knobsRead);
+  ///
+  /// Throws an [ArgumentError] when one of them does not take the value the
+  /// request gives it, since the picture would show its fallback.
+  void noteKnobs(Take take) {
+    _knobsRead.addAll(take.knobsRead);
+    final asked = {...request.knobs.keys, ?request.vary?.knob};
+    for (final setting in take.knobSettings) {
+      if (setting.problem case final problem?
+          when asked.contains(setting.name)) {
+        throw ArgumentError(
+          'The knob "${setting.name}" does not take that value: $problem',
+        );
+      }
+    }
+  }
 
   /// Adds a warning for every cell of the deck's own overrides (the
   /// studio's are the timeline's to report, once) that nothing reaches
