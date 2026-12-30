@@ -258,9 +258,10 @@ extension StudioPlaying on StudioController {
     seek(target, sound: false);
   }
 
-  /// Previews the selected clip at the playhead or, outside it, at its start.
-  void listen() {
-    final p = placement;
+  /// Previews [placed], or else the selected clip, at the playhead or, outside
+  /// it, at its start.
+  void listen([PlacedClip? placed]) {
+    final p = placed ?? placement;
     if (p == null || recording) return;
     if (listeningTo(p.clip)) {
       stopPreview();

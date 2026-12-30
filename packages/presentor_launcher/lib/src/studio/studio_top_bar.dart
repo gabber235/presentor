@@ -6,6 +6,7 @@ class _TopBar extends StatelessWidget {
     required this.onClose,
     required this.panels,
     required this.onSettings,
+    required this.onConflicts,
     required this.onTakes,
     required this.inTakes,
   });
@@ -15,6 +16,9 @@ class _TopBar extends StatelessWidget {
   /// Shows what the talk lets the presenter change, or null for a talk
   /// without that.
   final VoidCallback? onSettings;
+
+  /// Shows what a merge left to choose.
+  final VoidCallback onConflicts;
 
   /// Shows the takes or the talk, or null where no takes are kept.
   final VoidCallback? onTakes;
@@ -87,6 +91,22 @@ class _TopBar extends StatelessWidget {
             const SizedBox(width: 6),
             Text("Recording", style: 14.0.chrome(color: ChromeColors.ink)),
             const SizedBox(width: 16),
+          ],
+          if (studio.conflictCount case final left when left > 0) ...[
+            Tooltip(
+              message: "A merge left two versions here. Choose between them",
+              child: _ChromeButton(
+                key: const ValueKey("studio_conflicts"),
+                label: MediaQuery.sizeOf(context).width >= 1100
+                    ? "$left to choose"
+                    : "$left",
+                icon: Icons.call_split_rounded,
+                on: true,
+                tint: StudioColors.problem,
+                onPressed: onConflicts,
+              ),
+            ),
+            const SizedBox(width: 10),
           ],
           if (!inTakes && MediaQuery.sizeOf(context).width >= 760) ...[
             IconButton(

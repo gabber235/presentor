@@ -116,6 +116,7 @@ extension StudioKnobs on StudioController {
       _keepKnobs();
       if (_playing) togglePlay();
       _pinPlayhead();
+      look(null);
       _knobChange = _KnobChange(host, knobs, _valuesIn(_overrides, knobs));
       cancelGesture = () {
         _endKnobs(host, keep: false);
@@ -251,14 +252,29 @@ extension StudioKnobs on StudioController {
     };
   }
 
+  /// What Studio calls the slide at [slide].
+  String nameOfSlide(int slide) {
+    final found = deck.slides[slide];
+    return found.label ?? studioName(found.id);
+  }
+
+  /// What the code gives for [knob], as it is saved.
+  Object codedValueOf(Knob<Object> knob) =>
+      _valuesIn(deck.overrides, [knob]).savedOf(knob);
+
   /// Shows the slide at [slide] as it ends.
   void goToSlide(int slide) {
+    if (_endOf(slide) case final end?) seek(end, sound: false);
+  }
+
+  /// The last moment of the slide at [slide], or null where none plays.
+  Duration? _endOf(int slide) {
     final last = timeline.stages
         .where((stage) => stage.position.slide == slide)
         .lastOrNull;
-    if (last == null) return;
+    if (last == null) return null;
     final end = last.end - 1.frames;
-    seek(end > last.start ? end : last.start, sound: false);
+    return end > last.start ? end : last.start;
   }
 
   /// The play the slide shows: [play], and while a knob is changed or a

@@ -1,10 +1,17 @@
 part of "studio_screen.dart";
 
 class _Inspector extends StatelessWidget {
-  const _Inspector({required this.studio, required this.onRecord});
+  const _Inspector({
+    required this.studio,
+    required this.onRecord,
+    required this.conflicts,
+  });
 
   final StudioController studio;
   final Future<void> Function() onRecord;
+
+  /// The key of what a merge left to choose, to bring it into view.
+  final GlobalKey conflicts;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +78,8 @@ class _Inspector extends StatelessWidget {
     }
 
     return [
+      if (studio.openConflict case final conflict?)
+        _ConflictPanel(key: conflicts, studio: studio, conflict: conflict),
       if (studio.hasControls) _Settings(studio: studio),
       if (studio.range case final r?) ...[
         _Heading("Selection", studioTime(r.end - r.start)),

@@ -49,21 +49,11 @@ extension StudioNoting on StudioController {
     }
     _notesRows = _shown;
     _notesTimeline = _timeline;
-    final starts = {
-      for (final stage in timeline.stages) ...{
-        stage.key: stage.start,
-        for (final beat in stage.beats) ...{
-          beat.key: beat.start,
-          ScriptKey.end(beat.key): beat.end,
-          for (final mark in beat.marks) mark.key: beat.start + mark.at,
-        },
-      },
-    };
-    return _notes = [for (final note in _shown.notes) _placeNote(note, starts)]
+    return _notes = [for (final note in _shown.notes) _placeNote(note)]
       ..sort((a, b) => a.start.compareTo(b.start));
   }
 
-  PlacedNote _placeNote(StudioNote note, Map<String, Duration> starts) {
+  PlacedNote _placeNote(StudioNote note) {
     final about = timeline.clips.where(note.isAbout);
     final sound =
         about.where((p) => p.key == note.key).firstOrNull ?? about.firstOrNull;
@@ -71,7 +61,7 @@ extension StudioNoting on StudioController {
     if (sound != null && length == null) {
       return (note: note, start: sound.start, end: sound.end, sound: sound);
     }
-    final start = _bounded(note.startIn(starts));
+    final start = _bounded(note.startIn(_starts));
     return (
       note: note,
       start: start,

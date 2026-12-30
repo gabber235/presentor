@@ -22,6 +22,7 @@ import "package:presentor_launcher/src/studio/take_preview_io.dart"
 import "package:presentor_launcher/src/studio/talk_code.dart";
 
 part "studio_clip_edits.dart";
+part "studio_conflicts.dart";
 part "studio_editing.dart";
 part "studio_knobs.dart";
 part "studio_notes.dart";
@@ -92,6 +93,7 @@ class StudioController extends ChangeNotifier {
   /// Waits for the edits the film will read from disk, also those of a voice
   /// that is still being saved.
   Future<void> flush() async {
+    look(null);
     if (recording || importing || previewing) {
       throw StateError("Finish the current edit before exporting.");
     }
@@ -136,7 +138,13 @@ class StudioController extends ChangeNotifier {
   static final nudgeStep = 10.ms;
 
   StudioRows _file;
+
+  /// What the file holds with the edits sent and not yet written, and that
+  /// with what is only shown: a drag or a version of a conflict.
+  late StudioRows _kept = _file;
   late StudioRows _shown = _file;
+  ConflictVersion? _lookedAt;
+  StudioConflict? _openConflict;
   StudioRows? _notesRows;
   StudioTimeline? _notesTimeline;
   List<PlacedNote> _notes = const [];
@@ -293,6 +301,7 @@ class StudioController extends ChangeNotifier {
   void previewAll(List<RowEdit> edits) {
     if (_disposed || (edits.isEmpty && _preview == null)) return;
     if (_playing) togglePlay();
+    _lookedAt = null;
     _preview = edits.isEmpty
         ? null
         : StudioChange([
@@ -411,6 +420,19 @@ class StudioController extends ChangeNotifier {
 
   PlacedClip _solo(PlacedClip p) =>
       p.clip.muted ? p.withClip(p.clip.copyWith(muted: false)) : p;
+
+  /// When every stage, beat and mark of the timeline starts, by its key.
+  Map<String, Duration> get _starts => _placedStarts ??= {
+    for (final stage in _timeline.stages) ...{
+      stage.key: stage.start,
+      for (final beat in stage.beats) ...{
+        beat.key: beat.start,
+        ScriptKey.end(beat.key): beat.end,
+        for (final mark in beat.marks) mark.key: beat.start + mark.at,
+      },
+    },
+  };
+  Map<String, Duration>? _placedStarts;
 
   List<StudioTarget>? _targets;
   String? _targetsFor;
@@ -582,7 +604,7 @@ class StudioController extends ChangeNotifier {
   }
 
   void _draw() {
-    _targets = null;
+    _targets = _placedStarts = null;
     _timeline = StudioTimeline.of(
       _ahead ?? _play,
       studio: _layer,
@@ -658,6 +680,13 @@ class StudioController extends ChangeNotifier {
         final change = before.layer.changeTo(rows.layer);
         _file = rows;
         _show();
+        final merged = rows.conflicts.toSet().difference({...before.conflicts});
+        if (merged.isNotEmpty) {
+          final count = merged.length;
+          return _say(
+            "A merge left two versions of $count value${count == 1 ? "" : "s"}",
+          );
+        }
         if (_sayAnswered(before) || change.isEmpty) return;
         _say(describeChange(change));
       case StudioFileWrote(:final applied):
@@ -709,8 +738,18 @@ class StudioController extends ChangeNotifier {
   /// timeline is built again only when that layer changed, so an own edit
   /// that is written as it was sent costs one build, not two.
   void _show() {
-    var rows = _pending.fold(_file, _written);
+    final left = _kept.conflicts;
+    var rows = _kept = _pending.fold(_file, _written);
+    _openConflict =
+        rows.conflicts.firstWhereOrNull((one) => !left.contains(one)) ??
+        _openConflict;
     if (_preview case final change?) rows = _apply(rows, change);
+    if (_lookedAt case ConflictVersion(
+      :final change?,
+      :final origin,
+    ) when origin != VersionOrigin.inUse) {
+      rows = _apply(rows, change);
+    }
     _shown = rows;
     final layer = rows.layer.withLibrary(session.file.library);
     final changed = layer != _layer;
@@ -1170,6 +1209,7 @@ class StudioController extends ChangeNotifier {
   /// Sends [change] and gives what it did, for a caller that sees to what the
   /// file did not take of it.
   Future<AppliedChange?> _send(StudioChange change, _Kind kind) {
+    _lookedAt = null;
     final sent = _Pending(change, kind);
     _pending.add(sent);
     if (change.audio.isEmpty) _show();
@@ -1242,6 +1282,9 @@ String _describe(RowEdit edit) {
   final table = edit.table;
   final were = edit.were;
   final row = edit.row;
+  if (table.name == StudioTable.conflicts.name) {
+    return "the choice for ${edit.key.join(" ").trim()}";
+  }
   if (table.name == StudioTable.settings.name) {
     final key = "${edit.key.first}";
     if (!edit.isRow) return "every setting of $key";

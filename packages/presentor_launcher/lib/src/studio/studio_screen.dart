@@ -36,6 +36,7 @@ import "package:presentor_launcher/src/studio/take_store.dart";
 import "package:presentor_launcher/src/studio/talk_code.dart";
 
 part "studio_clip_fields.dart";
+part "studio_conflict_panel.dart";
 part "studio_inspector.dart";
 part "studio_key_hints.dart";
 part "studio_note_panel.dart";
@@ -181,8 +182,25 @@ class _StudioScreenState extends State<StudioScreen>
     setState(_showNote);
   }
 
-  /// Shows what the talk lets the presenter change, in the inspector.
-  void _openSettings() {
+  final _conflicts = GlobalKey();
+
+  /// Shows what a merge left to choose, in the inspector.
+  void _openConflicts() {
+    final conflict = _studio.openConflict;
+    if (conflict == null) return;
+    if (_inTakes) _toggleTakes();
+    _studio.closeWaveform();
+    _openInspector();
+    _studio.openToChoose(conflict);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final panel = _conflicts.currentContext;
+      if (panel == null) return;
+      unawaited(Scrollable.ensureVisible(panel, duration: 180.ms));
+    });
+  }
+
+  /// Shows what there is to change where nothing is selected.
+  void _openInspector() {
     _studio.select(null);
     _focus.requestFocus();
     setState(() {
@@ -468,13 +486,15 @@ class _StudioScreenState extends State<StudioScreen>
                     (_studio.importStatus, _studio.importFile),
                     (_studio.recording, _studio.savingVoice, _studio.importing),
                     (_studio.canUndo, _studio.canRedo),
+                    _studio.conflictCount,
                     (_showBrowser, _showTimeline, _inspectorVisible),
                     _inTakes,
                   ),
                   builder: () => _TopBar(
                     studio: _studio,
                     onClose: () => unawaited(_leave(widget.onClose)),
-                    onSettings: _studio.hasControls ? _openSettings : null,
+                    onSettings: _studio.hasControls ? _openInspector : null,
+                    onConflicts: _openConflicts,
                     onTakes: _studio.takes == null ? null : _toggleTakes,
                     inTakes: _inTakes,
                     panels: Row(
@@ -601,7 +621,11 @@ class _StudioScreenState extends State<StudioScreen>
                 SizedBox(
                   width: width(),
                   child: RepaintBoundary(
-                    child: _Inspector(studio: _studio, onRecord: _record),
+                    child: _Inspector(
+                      studio: _studio,
+                      onRecord: _record,
+                      conflicts: _conflicts,
+                    ),
                   ),
                 ),
               ],
@@ -743,6 +767,7 @@ class _ChromeButton extends StatelessWidget {
     required this.onPressed,
     this.icon,
     this.on = false,
+    this.tint = const Color(0xFFB9AFFF),
     this.dense = false,
     super.key,
   });
@@ -750,6 +775,9 @@ class _ChromeButton extends StatelessWidget {
   final String label;
   final IconData? icon;
   final bool on;
+
+  /// The fill while it is [on].
+  final Color tint;
   final bool dense;
   final VoidCallback? onPressed;
 
@@ -761,9 +789,7 @@ class _ChromeButton extends StatelessWidget {
         ? const Color(0xFF14171D)
         : ChromeColors.text;
     return Material(
-      color: on && onPressed != null
-          ? const Color(0xFFB9AFFF)
-          : StudioColors.field,
+      color: on && onPressed != null ? tint : StudioColors.field,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),

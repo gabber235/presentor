@@ -23,11 +23,6 @@ class _SettingsState extends State<_Settings> {
       control.label.toLowerCase().contains(_query) ||
       control.knobs.any((knob) => knob.label.toLowerCase().contains(_query));
 
-  String _nameOf(int slide) {
-    final found = _studio.deck.slides[slide];
-    return found.label ?? studioName(found.id);
-  }
-
   List<Widget> _section(
     String title,
     Iterable<StudioControl> controls, {
@@ -65,13 +60,14 @@ class _SettingsState extends State<_Settings> {
     final shared = _studio.sharedKnobNames;
     final unoffered = _studio.unofferedKnobs;
     final sections = [
-      if (here != null) ..._section("This slide", mine, of: _nameOf(here)),
+      if (here != null)
+        ..._section("This slide", mine, of: _studio.nameOfSlide(here)),
       ..._section("Whole talk", _studio.controlsOfTalk),
       if (others.isNotEmpty) ...[
         const _SettingsHeading("Other slides"),
         for (final MapEntry(key: slide, value: controls) in others.entries)
           _SlideLine(
-            name: _nameOf(slide),
+            name: _studio.nameOfSlide(slide),
             finds: _query.isEmpty
                 ? "${controls.length}"
                 : controls.map((control) => control.label).join(", "),
