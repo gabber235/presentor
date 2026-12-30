@@ -81,3 +81,5 @@ linter:
 analyzer:
   exclude:
     - build/**
+    # Changed copies of other packages, kept in their own style.
+    - third_party/**

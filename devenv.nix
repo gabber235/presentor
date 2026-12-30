@@ -111,8 +111,11 @@ in
           [[ -d $dir/test ]] || continue
           # Plain Dart packages, such as the presentor command line, test with dart.
           if grep -q "sdk: flutter" "$dir/pubspec.yaml"; then runner=flutter; else runner=dart; fi
+          # Packages that draw 3D need Flutter's own way to the graphics card.
+          flags=()
+          if grep -q "presentor_3d" "$dir/pubspec.yaml"; then flags=(--enable-impeller --enable-flutter-gpu); fi
           echo "$runner test ''${dir#"$DEVENV_ROOT"/}"
-          (cd "$dir" && $runner test "$@")
+          (cd "$dir" && $runner test "''${flags[@]}" "$@")
         done
       '';
     };
