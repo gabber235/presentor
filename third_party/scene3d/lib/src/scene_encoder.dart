@@ -2389,7 +2389,12 @@ base class SceneEncoder {
         _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
         _renderPass.setDepthWriteEnable(true);
       } else {
+        // What drew its depth first only tests it now: a second write of the same
+        // depth is of no use, and one graphics driver loses parts of it.
+        final isThere = LightTuning.depthFirst && _drewDepth(index, end);
+        if (isThere) _renderPass.setDepthWriteEnable(false);
         _encodeOpaqueRun(index, end, record.pipeline, 1.0, batchBreak);
+        if (isThere) _renderPass.setDepthWriteEnable(true);
       }
       index = end;
     }
@@ -2404,6 +2409,13 @@ base class SceneEncoder {
       _opaqueRecordPool.add(record);
     }
     _opaqueRecords.clear();
+  }
+
+  bool _drewDepth(int index, int end) {
+    for (var at = index; at < end; at++) {
+      if (_opaqueRecords[at].coveragePipeline == null) return false;
+    }
+    return true;
   }
 
   // Draws the depth of every opaque record, the nearest first, so that the

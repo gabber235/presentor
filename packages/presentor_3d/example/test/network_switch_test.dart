@@ -5,7 +5,6 @@ import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Switch;
 import "package:network_switch/network_switch.dart";
-import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
 import "package:presentor_3d/src/render/space_view.dart";
@@ -92,81 +91,78 @@ class _Show {
 void main() {
   for (final speed in [1.0, .8]) {
     for (final wait in [.4, 1.5, 3.0]) {
-      testWidgets(
-        "the camera flies on at a press after $wait s, "
-        "with the stage at $speed times its speed",
-        (tester) async {
-          final show = _Show(
-            tester,
-            speeds: {"room/low": speed, "room/past": speed},
-          );
-          await show.show();
-          show.presentor.nextStage();
-          for (var frame = 0; frame < 300; frame++) {
+      testWidgets("the camera flies on at a press after $wait s, "
+          "with the stage at $speed times its speed", (tester) async {
+        final show = _Show(
+          tester,
+          speeds: {"room/low": speed, "room/past": speed},
+        );
+        await show.show();
+        show.presentor.nextStage();
+        for (var frame = 0; frame < 300; frame++) {
+          show.step();
+        }
+        show.presentor.nextStage();
+        expect(
+          show.presentor.position.value.slide,
+          1,
+          reason: "The room comes after the diagram",
+        );
+
+        final seen = <Vector3>[];
+        final speeds = <double>[];
+        void fly(int frames) {
+          for (var frame = 0; frame < frames; frame++) {
             show.step();
+            seen.add(show.space.sight.eye);
           }
+        }
+
+        final presses = <int>[];
+        for (final frames in [(wait * 60).round(), 150, 400]) {
+          fly(frames);
+          presses.add(seen.length - 1);
           show.presentor.nextStage();
-          expect(
-            show.presentor.position.value.slide,
-            1,
-            reason: "The room comes after the diagram",
-          );
+        }
 
-          final seen = <Vector3>[];
-          final speeds = <double>[];
-          void fly(int frames) {
-            for (var frame = 0; frame < frames; frame++) {
-              show.step();
-              seen.add(show.space.sight.eye);
-            }
+        var roughest = 0.0;
+        Vector3? before;
+        for (var at = 1; at < seen.length; at++) {
+          final move = seen[at] - seen[at - 1];
+          speeds.add(move.length);
+          if (before != null) {
+            roughest = max(roughest, move.distanceTo(before));
           }
-
-          final presses = <int>[];
-          for (final frames in [(wait * 60).round(), 150, 400]) {
-            fly(frames);
-            presses.add(seen.length - 1);
-            show.presentor.nextStage();
-          }
-
-          var roughest = 0.0;
-          Vector3? before;
-          for (var at = 1; at < seen.length; at++) {
-            final move = seen[at] - seen[at - 1];
-            speeds.add(move.length);
-            if (before != null) {
-              roughest = max(roughest, move.distanceTo(before));
-            }
-            before = move;
-          }
-          final top = speeds.reduce(max);
-          final atPresses = [
-            for (final press in presses.take(2))
-              "${(speeds[press - 1] / top * 100).round()} percent of top speed, "
-                  "change ${((seen[press + 1] - seen[press]).distanceTo(seen[press] - seen[press - 1]) / top * 100).toStringAsFixed(1)}",
-          ];
-          debugPrint(
-            "EVEN wait $wait speed $speed: "
-            "${(roughest / top * 100).toStringAsFixed(1)} percent; $atPresses",
-          );
+          before = move;
+        }
+        final top = speeds.reduce(max);
+        final atPresses = [
+          for (final press in presses.take(2))
+            "${(speeds[press - 1] / top * 100).round()} percent of top speed, "
+                "change ${((seen[press + 1] - seen[press]).distanceTo(seen[press] - seen[press - 1]) / top * 100).toStringAsFixed(1)}",
+        ];
+        debugPrint(
+          "EVEN wait $wait speed $speed: "
+          "${(roughest / top * 100).toStringAsFixed(1)} percent; $atPresses",
+        );
+        expect(
+          roughest / top,
+          lessThan(.06),
+          reason: "No press should show in how the camera moves",
+        );
+        expect(
+          speeds[presses.first - 1],
+          greaterThan(0),
+          reason: "The first press comes while the camera flies",
+        );
+        for (final press in presses.take(2)) {
           expect(
-            roughest / top,
-            lessThan(.06),
-            reason: "No press should show in how the camera moves",
+            speeds.sublist(press, press + 12).reduce(min),
+            greaterThan(speeds[press - 1] * .6),
+            reason: "It should not stop at a press",
           );
-          expect(
-            speeds[presses.first - 1],
-            greaterThan(0),
-            reason: "The first press comes while the camera flies",
-          );
-          for (final press in presses.take(2)) {
-            expect(
-              speeds.sublist(press, press + 12).reduce(min),
-              greaterThan(speeds[press - 1] * .6),
-              reason: "It should not stop at a press",
-            );
-          }
-        },
-      );
+        }
+      });
     }
   }
 

@@ -26,9 +26,12 @@ class Stage {
   ui.Image? _image;
   ByteData? _dots;
 
-  Future<void> show() async {
+  Future<void> show() => showAll(tester, [this]);
+
+  /// Shows [stages] below each other.
+  static Future<void> showAll(WidgetTester tester, List<Stage> stages) async {
     tester.view
-      ..physicalSize = size
+      ..physicalSize = Size(size.width, size.height * stages.length)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.runAsync(() async {
@@ -36,22 +39,29 @@ class Stage {
       await tester.pumpWidget(
         MaterialApp(
           debugShowCheckedModeBanner: false,
-          home: RepaintBoundary(
-            key: _key,
-            child: ColoredBox(
-              color: const Color(0xffffffff),
-              child: PresentationData(
-                presentor: Presentor(signals: signals, slides: [_Bare()]),
-                signals: signals,
-                child: const LiveMode(enabled: false, child: World()),
-              ),
-            ),
-          ),
+          home: Column(children: [for (final stage in stages) stage._view]),
         ),
       );
     });
-    await settle();
+    for (final stage in stages) {
+      await stage.settle();
+    }
   }
+
+  Widget get _view => SizedBox.fromSize(
+    size: size,
+    child: RepaintBoundary(
+      key: _key,
+      child: ColoredBox(
+        color: const Color(0xffffffff),
+        child: PresentationData(
+          presentor: Presentor(signals: signals, slides: [_Bare()]),
+          signals: signals,
+          child: const LiveMode(enabled: false, child: World()),
+        ),
+      ),
+    ),
+  );
 
   /// Waits until the solids can come without a stop.
   Future<void> warm() => tester.runAsync(() async {
@@ -105,7 +115,8 @@ class Stage {
       ..writeAsBytesSync(bytes!.buffer.asUint8List());
   }
 
-  RenderSpace get space => RenderSpace.of(tester.renderObject(find.byType(SpaceView)))!;
+  RenderSpace get space =>
+      RenderSpace.of(_key.currentContext!.findRenderObject()!)!;
 }
 
 /// How far two colours are apart in their most different part, of 255.

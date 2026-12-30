@@ -163,9 +163,7 @@ void main() {
     final stage = Stage(tester, [room, floor, box, desk]);
     stage.signals.set(desk.presence, 0.0);
     await stage.show();
-    final before = [
-      for (var x = 340.0; x < 600; x += 2) stage.at(x, 180),
-    ];
+    final before = [for (var x = 340.0; x < 600; x += 2) stage.at(x, 180)];
     expect(
       before.map((it) => it.g).reduce(min),
       lessThan(.6),

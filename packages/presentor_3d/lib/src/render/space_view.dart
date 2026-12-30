@@ -419,6 +419,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     for (final picture in _pictures.values) {
       picture.dispose();
     }
+    _pictures.clear();
     _notice.dispose();
     _scene?.dispose();
     _scene = null;
@@ -581,9 +582,13 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// rest.
   @override
   bool get isReady =>
-      error != null ||
+      error != null && identical(error, _told) ||
       _now.isFlat ||
-      _canShow && _scene!.isReady && identical(_drawn, _now) && _unsettled <= 0;
+      error == null &&
+          _canShow &&
+          _scene!.isReady &&
+          identical(_drawn, _now) &&
+          _unsettled <= 0;
 
   /// Why the solids cannot be shown, or null.
   Object? get error => _error ?? _scene?.error;
@@ -642,13 +647,20 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _moment = null;
   }
 
+  /// Whether it has let go of everything on the graphics card.
+  bool get holdsNothing => _scene == null && _pictures.isEmpty;
+
   final _notice = TextPainter(
     textDirection: TextDirection.ltr,
     textAlign: TextAlign.center,
   );
 
+  /// The error the slide tells of.
+  Object? _told;
+
   /// Says on the slide that something is missing, until a click brings it.
   void _paintError(Canvas canvas, Offset offset) {
+    _told = error;
     _notice
       ..text = const TextSpan(
         text: "This part did not load. Click to try again.",

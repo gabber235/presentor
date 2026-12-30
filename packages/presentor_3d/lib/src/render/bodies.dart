@@ -344,6 +344,7 @@ class _Body {
   final VoidCallback _changed;
   final Node _node = Node();
   final _pieces = <_PieceBody>[];
+  final _paints = <_ModelPaint>[];
   Shape? _shape;
   bool _isGone = false;
 
@@ -389,6 +390,9 @@ class _Body {
         light.flat,
         piece.piece.top ? page?.source : null,
       );
+    }
+    for (final paint in _paints) {
+      paint.follow(stance.presence, light.flat);
     }
   }
 
@@ -454,6 +458,7 @@ class _Body {
     model.localTransform = Matrix4.diagonal3Values(scale, scale, scale);
     _clear();
     _node.add(model);
+    _paints.addAll(_ModelPaint.of(model));
     final bounds = model.combinedWorldBounds;
     if (bounds != null) {
       final place = Matrix4.inverted(_node.localTransform);
@@ -469,12 +474,53 @@ class _Body {
       _node.remove(child);
     }
     _pieces.clear();
+    _paints.clear();
   }
 
   void dispose() {
     _isGone = true;
     _clear();
     _scene.remove(_node);
+  }
+}
+
+/// A material of a finished model, with the looks it was made with.
+class _ModelPaint {
+  _ModelPaint(this._material)
+    : _color = _material.baseColorFactor.clone(),
+      _shine = _material.emissiveFactor.clone(),
+      _shineTexture = _material.emissiveTexture,
+      _alphaMode = _material.alphaMode;
+
+  final PhysicallyBasedMaterial _material;
+  final Vector4 _color;
+  final Vector4 _shine;
+  final TextureSource? _shineTexture;
+  final AlphaMode _alphaMode;
+
+  /// Those of all of [model].
+  static Iterable<_ModelPaint> of(Node model) sync* {
+    for (final part in model.mesh?.primitives ?? const <MeshPrimitive>[]) {
+      final material = part.material;
+      if (material is PhysicallyBasedMaterial) yield _ModelPaint(material);
+    }
+    yield* model.children.expand(of);
+  }
+
+  /// Shows it for [presence], and the more in its own colour the more the
+  /// light is [flat].
+  void follow(double presence, double flat) {
+    final shine = flat > 0 ? _color.scaled(flat) : _shine;
+    _material
+      ..baseColorFactor = Vector4(
+        _color.x,
+        _color.y,
+        _color.z,
+        _color.w * presence,
+      )
+      ..emissiveFactor = Vector4(shine.x, shine.y, shine.z, 1)
+      ..emissiveTexture = flat > 0 ? _material.baseColorTexture : _shineTexture
+      ..alphaMode = presence < 1 ? AlphaMode.blend : _alphaMode;
   }
 }
 

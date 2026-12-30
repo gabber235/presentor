@@ -18,6 +18,7 @@ import "package:presentor_3d/src/render/space_view.dart";
 /// * `SECONDS`: how long it plays.
 /// * `FILM`: the width of the pictures to keep, for a film in even steps of a
 ///   sixtieth of a second. Without it the talk plays at its real speed.
+/// * `OPEN`: a slide and a stage to open directly first, such as `1:1`.
 /// * `FROM`: the first second of the film to keep.
 /// * `OUT`: the folder for pictures and `report.json`.
 Future<void> main() async {
@@ -125,8 +126,16 @@ class _Play {
     },
   );
 
+  void _open() {
+    final at = _env("OPEN", "");
+    if (at.isEmpty) return;
+    final [slide, stage] = at.split(":").map(int.parse).toList();
+    _presentor.jumpTo(PresentationPosition(slide, stage));
+  }
+
   Future<Map<String, Object?>> film(int wide) async {
     Pace.shared.isLive = false;
+    _open();
     while (!_space.isWarm) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
@@ -170,6 +179,7 @@ class _Play {
   Future<Map<String, Object?>> live() async {
     final timings = <FrameTiming>[];
     SchedulerBinding.instance.addTimingsCallback(timings.addAll);
+    _open();
     final drawn = <double>[];
     final before = _card;
     final watch = Stopwatch()..start();
