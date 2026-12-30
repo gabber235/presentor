@@ -144,6 +144,7 @@ class StudioController extends ChangeNotifier {
   late StudioRows _kept = _file;
   late StudioRows _shown = _file;
   ConflictVersion? _lookedAt;
+  ConflictVersion? _heard;
   StudioConflict? _openConflict;
   StudioRows? _notesRows;
   StudioTimeline? _notesTimeline;

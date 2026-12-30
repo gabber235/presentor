@@ -80,6 +80,7 @@ extension OpenControls on WidgetTester {
     List<StudioControl> talk = const [],
     Size size = const Size(1400, 1000),
     Size canvas = const Size(320, 180),
+    RecordingStudioAudio? audio,
   }) async {
     view
       ..physicalSize = size
@@ -98,7 +99,7 @@ extension OpenControls on WidgetTester {
           folder.files.followed["talk"]!.live,
           openSession: () => StudioSession(
             file: folder.files.writerOf("talk"),
-            audio: RecordingStudioAudio(),
+            audio: audio ?? RecordingStudioAudio(),
             recorder: const SilentRecorder(),
           ),
         ),

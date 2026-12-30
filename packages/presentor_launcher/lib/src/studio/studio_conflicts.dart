@@ -171,9 +171,12 @@ extension StudioConflicts on StudioController {
     _notify();
   }
 
-  /// Plays the sound of [version], a version of a clip, on its own.
+  /// Plays the sound of [version], a version of a clip, on its own, or stops
+  /// it when it is the one that sounds.
   void listenToVersion(ConflictVersion version) {
     look(version);
+    if (_heard != version) stopPreview();
+    _heard = version;
     final id = "${version.conflict.key.first}";
     final placed = _timeline.clips.where((p) => p.clip.id == id).firstOrNull;
     if (placed != null) listen(placed);

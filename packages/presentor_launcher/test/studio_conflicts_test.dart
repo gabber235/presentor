@@ -9,6 +9,7 @@ import "package:presentor_studio/presentor_studio.dart";
 
 import "knob_studio.dart";
 import "merged_studio.dart";
+import "studio_fakes.dart";
 
 final _height = Knob.number("height", 40, min: 0, max: 90, unit: "°");
 final _sky = Knob.color("sky", const Color(0xFF204060));
@@ -408,6 +409,99 @@ void main() {
       (-6.0, bell),
       reason: "one undo should bring back the sound and its choice",
     );
+  });
+
+  group("a sound both sides changed", () {
+    void sound(StudioStore store, double gain, String text) => store
+      ..apply(StudioChange([RowEdit.clip("bell", _bell(gain: gain))]))
+      ..apply(
+        StudioChange([
+          RowEdit(StudioTable.notes, [
+            "1",
+          ], StudioNote(id: "1", key: "Two/start", text: text).toRow()),
+        ]),
+      );
+
+    setUp(
+      () => git.meet(
+        folder.path,
+        base: (store) => sound(store, 0, "Which bell?"),
+        ours: (store) => sound(store, -6, "A softer bell?"),
+        theirs: (store) => sound(store, -9, "A lower bell?"),
+      ),
+    );
+
+    testWidgets("names the part that differs, of a note as well", (
+      tester,
+    ) async {
+      final studio = await openStudio(tester);
+
+      expect(
+        [for (final one in studio.conflicts) studio.describe(one).what],
+        unorderedEquals(["Volume of bell", "Text of note 1"]),
+        reason: "only what both sides changed should be named",
+      );
+    });
+
+    testWidgets("can be heard in each version", (tester) async {
+      final audio = RecordingStudioAudio();
+      final studio = await tester.openControls(folder, _slides, audio: audio);
+      studio.openToChoose(
+        studio.conflicts.singleWhere(
+          (one) => one.column == ClipField.gain.columnName,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final (origin, gain) in [
+        (VersionOrigin.other, -9.0),
+        (VersionOrigin.inUse, -6.0),
+      ]) {
+        final listen = find.byKey(ValueKey(("listen", origin)));
+        await tester.ensureVisible(listen);
+        await tester.tap(listen);
+        await tester.pump(100.ms);
+        expect(
+          audio.played.last.single.placed.clip.gain,
+          gain,
+          reason: "the version asked for should sound: ${origin.name}",
+        );
+      }
+      expect(
+        (folder.read().clips.single.gain, open().length),
+        (-6.0, 2),
+        reason: "listening should save nothing",
+      );
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets("cannot be taken once it is removed, and says so", (
+      tester,
+    ) async {
+      final studio = await openStudio(tester);
+      StudioStore.open(folder.db)
+        ..apply(StudioChange([RowEdit.clip("bell", null)]))
+        ..close();
+      folder.follow();
+      await tester.pumpAndSettle();
+      final volume = studio.conflicts.singleWhere(
+        (one) => one.column == ClipField.gain.columnName,
+      );
+      studio.openToChoose(volume);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining("This version does not fit any more."),
+        findsWidgets,
+        reason: "a version nothing can hold should say why",
+      );
+      await choose(tester, VersionOrigin.inUse);
+      expect(
+        (studio.conflicts.length, folder.read().clips.length),
+        (1, 0),
+        reason: "keeping it removed should end this choice",
+      );
+    });
   });
 
   for (final (origin, height, clips) in [
