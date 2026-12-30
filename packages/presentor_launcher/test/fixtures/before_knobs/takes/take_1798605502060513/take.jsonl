@@ -1,0 +1,27 @@
+{"presentorTake":1,"manifest":{"id":"take_1798605502060513","talk":"studio_test","title":"Quiz night","started":"2026-12-30T04:38:21.048804Z","slides":["one","two"],"played":{},"studio":{"settings":{},"sounds":[],"clips":[]},"library":[],"initial":{"audio":1,"scores":{"version":2,"nextAward":1,"awards":[],"unresolved":[]}}}}
+{"type":"visit","order":1,"atUs":0,"visit":"v1","key":"one/ask","slide":0,"stage":0,"withinUs":0,"entry":"start"}
+{"type":"cue","order":2,"atUs":300000,"visit":"v1","key":"one/ask","kind":"stage","reached":true}
+{"type":"cue","order":3,"atUs":300000,"visit":"v1","key":"one/ask/rise","kind":"beat","reached":true}
+{"type":"cue","order":4,"atUs":700000,"visit":"v1","key":"one/ask/rise@end","kind":"mark","reached":true}
+{"type":"local","order":5,"atUs":700000,"visit":"v1","withinUs":700000,"running":false}
+{"type":"visit","order":6,"atUs":900000,"visit":"v2","key":"one/answer","slide":0,"stage":1,"withinUs":0,"entry":"next"}
+{"type":"cue","order":7,"atUs":900000,"visit":"v2","key":"one/answer","kind":"stage","reached":true}
+{"type":"cue","order":8,"atUs":900000,"visit":"v2","key":"one/answer/fall","kind":"beat","reached":true}
+{"type":"cue","order":9,"atUs":1300000,"visit":"v2","key":"one/answer/fall@end","kind":"mark","reached":true}
+{"type":"local","order":10,"atUs":1300000,"visit":"v2","withinUs":400000,"running":false}
+{"type":"outcome","order":11,"atUs":1500000,"id":"take_1798605502060513/11","visit":"v2","operation":"award@1","result":{"award":1,"question":"one","player":"p1","points":3},"origin":"presenter","motion":{"length":1500000}}
+{"type":"local","order":12,"atUs":1500000,"visit":"v2","withinUs":400000,"running":true}
+{"type":"visit","order":13,"atUs":1900000,"visit":"v3","key":"one/ask","slide":0,"stage":0,"withinUs":400000,"entry":"back"}
+{"type":"local","order":14,"atUs":1900000,"visit":"v3","withinUs":400000,"running":false}
+{"type":"local","order":15,"atUs":2700000,"visit":"v3","withinUs":800000,"running":true}
+{"type":"visit","order":16,"atUs":2700000,"visit":"v4","key":"one/answer","slide":0,"stage":1,"withinUs":800000,"entry":"resume","resumes":"v2"}
+{"type":"outcome","order":17,"atUs":3100000,"id":"take_1798605502060513/17","visit":"v4","operation":"award.correct@1","result":{"award":1},"origin":"presenter","corrects":"take_1798605502060513/11"}
+{"type":"local","order":18,"atUs":3100000,"visit":"v4","withinUs":1200000,"running":false}
+{"type":"local","order":19,"atUs":3500000,"visit":"v4","withinUs":0,"running":true}
+{"type":"visit","order":20,"atUs":3500000,"visit":"v5","key":"two/ask","slide":1,"stage":0,"withinUs":0,"entry":"next"}
+{"type":"cue","order":21,"atUs":3500000,"visit":"v5","key":"two/ask","kind":"stage","reached":true}
+{"type":"cue","order":22,"atUs":3500000,"visit":"v5","key":"two/ask/rise","kind":"beat","reached":true}
+{"type":"cue","order":23,"atUs":3900000,"visit":"v5","key":"two/ask/rise@end","kind":"mark","reached":true}
+{"type":"local","order":24,"atUs":3900000,"visit":"v5","withinUs":400000,"running":false}
+{"type":"end","order":25,"atUs":4100000}
+{"records":25,"sum":2339191809}
