@@ -301,8 +301,9 @@ extension StudioConflictSettling on StudioConflict {
 
   List<RowEdit> _edits(Object? side, StudioRows rows) {
     final table = described;
-    if (table == null)
+    if (table == null) {
       throw FormatException('The studio file has no "${this.table}" table.');
+    }
     final held = rows.held(table, key);
     if (column case final column?) {
       if (held != null) {
