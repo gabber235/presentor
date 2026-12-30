@@ -91,6 +91,7 @@ final _sunPanel = StudioPanel(
         .having(_sunHeight, height)
         .having(_sunWarmth, warmth);
     return Column(
+      spacing: 6,
       children: [
         KnobControl(sun.of(_sunUp)),
         Row(
