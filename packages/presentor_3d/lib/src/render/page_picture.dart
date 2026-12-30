@@ -1,9 +1,12 @@
 import "dart:async";
+import "dart:math";
 import "dart:ui" as ui;
 
 import "package:flutter/rendering.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_scene/scene.dart";
+import "package:scene3d/src/external_bytes.dart";
+import "package:scene3d/src/texture/texture_registry.dart";
 import "package:scene_core/src/gpu/gpu.dart" as gpu;
 
 /// The page of one solid as a picture on its surface: drawn anew when what
@@ -40,34 +43,53 @@ class PagePicture {
   static const _densities = [1.0, 1.5, 2.0, 3.0, 4.0];
   static const _widest = 4096.0;
 
+  bool _movesHouse = false;
+
   /// The page now is [layer], [size] large.
   void show(PageLayer layer, Size size) {
     if (identical(layer, _layer) && size == _size) return;
+    // A page that was drawn ahead comes on the slide with the solid. It looks
+    // the same there, so the first drawing of it changes nothing.
+    _movesHouse = isFresh && size == _size;
     _layer = layer;
     _size = size;
-    _stale = true;
+    if (!_movesHouse) _stale = true;
   }
 
   /// What the page shows has changed.
-  void markStale() => _stale = true;
+  void markStale() {
+    if (!_movesHouse) _stale = true;
+    _movesHouse = false;
+  }
+
+  /// Draws the page as finely as [refresh] last asked for.
+  void draw() {
+    if (_stale && !_busy) unawaited(_draw());
+  }
 
   /// Draws the page again when it is stale or needs more dots than it has:
   /// [scale] is how many dots of the screen one pixel of the page covers.
-  void refresh(double scale) {
-    final most = _widest / _size.longestSide;
-    final density = _densities
-        .firstWhere((it) => it >= scale * .95, orElse: () => _densities.last)
-        .clamp(0.0, most);
-    if (density > _density || density < _density / 2.5) {
+  /// While something [isMoving] it only does so when it is far too coarse.
+  void refresh(double scale, {bool isMoving = false}) {
+    final density = min(
+      _densities.firstWhere(
+        (it) => it >= scale * .95,
+        orElse: () => _densities.last,
+      ),
+      _widest / max(1, _size.longestSide),
+    );
+    final isTooCoarse = density > _density * (isMoving ? 2.1 : 1);
+    if (isTooCoarse || !isMoving && density < _density / 2.5) {
       _density = density;
       _stale = true;
     }
-    if (_stale && !_busy) unawaited(_draw());
+    draw();
   }
 
   Future<void> _draw() async {
     final layer = _layer;
     if (layer == null || _size.isEmpty || !layer.attached) return;
+    _density = min(_density, _widest / _size.longestSide);
     _stale = false;
     _busy = true;
     try {
@@ -102,6 +124,8 @@ class PagePicture {
   /// are drawn the next time.
   void _take(gpu.Texture raw) {
     _raw = raw;
+    // Tells the garbage collector how much there is to win.
+    statesExternalBytes(raw, gpuTextureBytes(raw));
     final kept = _kept;
     if (kept?.width == raw.width && kept?.height == raw.height) return;
     if (kept != null) gpu.gpuHost.releaseTexture(kept);
@@ -112,6 +136,7 @@ class PagePicture {
       mipLevelCount: gpu.Texture.fullMipCount(raw.width, raw.height),
     );
     _source = GpuTextureSource(next);
+    statesExternalBytes(next, gpuTextureBytes(next));
   }
 
   /// Copies a new picture to the surface with smaller copies of itself, so

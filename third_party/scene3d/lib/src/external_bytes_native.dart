@@ -16,7 +16,6 @@ final Expando<_StatedBytes> _stated = Expando();
 /// Tells the VM that [owner] keeps [bytes] of GPU memory alive, so the
 /// collector runs as GPU memory piles up in unreachable owners. The VM forgets
 /// the bytes when [owner] is collected.
-@internal
 void statesExternalBytes(Object owner, int bytes) {
   if (bytes <= 0 || _stated[owner] != null) return;
   final stated = _stated[owner] = _StatedBytes(bytes);

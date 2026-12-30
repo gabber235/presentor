@@ -11,9 +11,9 @@ typedef PaceStep = ({int every, double dots});
 /// has when the card needs that, while everything flat stays sharp and moves
 /// at every refresh.
 ///
-/// It slows down soon after the card falls behind, in one step to what the
-/// card can hold, and becomes finer again only once everything rests, so a
-/// move never goes to and fro between two paces.
+/// It takes a cheaper step soon after the card falls behind and never takes
+/// the step that was too much again. It tries a finer one only once everything
+/// rests, so a move does not go to and fro between two paces.
 class Pace {
   /// Creates the pace for a card nothing is known about.
   Pace();
@@ -22,10 +22,6 @@ class Pace {
   static final Pace shared = Pace();
 
   static const _finest = 1.0;
-
-  /// How much of the time between two pictures the card may work on them. The
-  /// rest is for what is flat, and for a picture that takes longer.
-  static const _share = .8;
 
   /// What an unknown card is expected to draw, in dots a second: a picture of
   /// 1920 by 1080 in a hundredth of a second, as a strong laptop does.
@@ -37,10 +33,12 @@ class Pace {
 
   var _steps = _stepsFor(60);
   var _refreshes = 60.0;
+  var _dots = 0.0;
   var _at = 0;
-  final _took = <double>[];
+
+  /// The first step that is not known to be too much.
+  var _first = 0;
   final _behind = <bool>[];
-  bool _isKnown = false;
 
   static const _looksAt = 12;
   static const _tooMany = 3;
@@ -48,68 +46,39 @@ class Pace {
   /// What is drawn now.
   PaceStep get step => isLive ? _steps[_at] : (every: 1, dots: _finest);
 
-  /// The picture will have [dots] on a screen that refreshes [refreshes] times
-  /// a second.
+  /// The finest picture has [dots], on a screen that refreshes [refreshes]
+  /// times a second. Another screen or size starts anew.
   void open({required double refreshes, required double dots}) {
     final rate = refreshes < 1 ? 60.0 : refreshes;
-    if (rate != _refreshes) {
-      _refreshes = rate;
-      _steps = _stepsFor(rate);
-      _at = min(_at, _steps.length - 1);
-      _isKnown = false;
-    }
-    if (_isKnown || dots <= 0) return;
-    _isKnown = true;
-    _at = _fitting((step) => dots * step.dots * step.dots / _expected, 1);
+    final isSame = rate == _refreshes && dots < _dots * 1.3;
+    if (dots <= 0 || isSame && dots > _dots / 1.3) return;
+    _refreshes = rate;
+    _dots = dots;
+    _steps = _stepsFor(rate);
+    _first = 0;
+    _behind.clear();
+    final fits = _steps.indexWhere(
+      (it) => dots * it.dots * it.dots / _expected <= it.every / rate,
+    );
+    _at = fits < 0 ? _steps.length - 1 : fits;
   }
 
-  /// One picture was asked for: whether the card was still [isBehind] with the
-  /// one before.
+  /// One picture was asked for: whether the card was [isBehind] by then.
   void asked({required bool isBehind}) {
     _behind.add(isBehind);
     if (_behind.length > _looksAt) _behind.removeAt(0);
     if (_behind.where((it) => it).length < _tooMany) return;
-    if (_at == _steps.length - 1) return _behind.clear();
-    final next = _took.isEmpty ? _at + 1 : _fitting(_expect, _share);
-    _go(max(next, _at + 1));
-  }
-
-  /// The card worked [seconds] on one picture.
-  void took(double seconds) {
-    _took.add(seconds);
-    if (_took.length > _looksAt) _took.removeAt(0);
-  }
-
-  /// Everything has come to rest, so the next move may be drawn finer.
-  void rest() {
-    if (_took.length < _looksAt || _behind.any((it) => it)) return;
-    final next = _fitting(_expect, _share * .8);
-    if (next < _at) _go(next);
-  }
-
-  void _go(int at) {
-    if (at == _at) return;
-    _at = min(at, _steps.length - 1);
-    _took.clear();
     _behind.clear();
+    if (_at == _steps.length - 1) return;
+    _first = ++_at;
   }
 
-  /// How long the card would work on a picture at [step], from what the
-  /// pictures now take.
-  double _expect(PaceStep step) {
-    final sorted = [..._took]..sort();
-    final usual = sorted[sorted.length * 3 ~/ 4];
-    final now = _steps[_at].dots;
-    return usual * step.dots * step.dots / (now * now);
-  }
-
-  /// The finest step for which [seconds] of work fit into [share] of the time
-  /// it has.
-  int _fitting(double Function(PaceStep step) seconds, double share) {
-    final at = _steps.indexWhere(
-      (step) => seconds(step) <= share * step.every / _refreshes,
-    );
-    return at < 0 ? _steps.length - 1 : at;
+  /// Everything has come to rest after a move, so the next one may be finer.
+  void rest() {
+    if (_behind.length < _looksAt || _behind.contains(true)) return;
+    if (_at == _first) return;
+    _behind.clear();
+    _at--;
   }
 
   /// From the finest to the cheapest: all refreshes in a softer picture, then
@@ -143,40 +112,6 @@ class Pace {
   }
 }
 
-/// Measures how long the card works on each picture and tells the [Pace].
-class CardWatch {
-  CardWatch._() {
-    _clock.start();
-    rendererSubmissions.addCompletionListener(_look);
-  }
-
-  /// The watch of the app.
-  static final CardWatch shared = CardWatch._();
-
-  final _clock = Stopwatch();
-  final _open = <({int id, double at})>[];
-  double _free = 0;
-
-  double get _now => _clock.elapsedMicroseconds / 1e6;
-
-  /// Whether the card still works on an earlier picture.
-  bool get isBehind {
-    _look();
-    return _open.isNotEmpty;
-  }
-
-  /// A picture has just been handed to the card.
-  void drew() {
-    final id = rendererSubmissions.latestSubmission;
-    if (_open.isEmpty || _open.last.id != id) _open.add((id: id, at: _now));
-  }
-
-  void _look() {
-    final done = rendererSubmissions.completedThrough;
-    while (_open.isNotEmpty && _open.first.id <= done) {
-      final from = max(_free, _open.removeAt(0).at);
-      _free = _now;
-      Pace.shared.took(_free - from);
-    }
-  }
-}
+/// Whether the card is behind with the pictures it was given: it always works
+/// on the last one, so the one before that has to be done.
+bool get isCardBehind => rendererSubmissions.framesInFlight > 1;

@@ -375,7 +375,6 @@ void clearTextureCache() => _textureCache.clear();
 }
 
 /// The resident size of [texture], summed across its mip chain.
-@internal
 int gpuTextureBytes(gpu.Texture texture) {
   var bytes = 0;
   for (var level = 0; level < texture.mipLevelCount; level++) {

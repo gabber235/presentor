@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:math";
 import "dart:typed_data";
 import "dart:ui" as ui;
 
@@ -12,6 +13,7 @@ import "package:presentor_3d/src/light.dart";
 import "package:presentor_3d/src/render/bodies.dart";
 import "package:presentor_3d/src/render/engine.dart";
 import "package:presentor_3d/src/render/pace.dart";
+import "package:presentor_3d/src/render/page_picture.dart";
 import "package:presentor_3d/src/render/solid_view.dart";
 import "package:presentor_3d/src/render/warm_up.dart";
 import "package:presentor_3d/src/shape.dart";
@@ -22,8 +24,9 @@ import "package:presentor_3d/src/spot.dart";
 import "package:scene_core/src/gpu/gpu.dart" as gpu;
 import "package:vector_math/vector_math.dart" as v;
 
-/// The view of a space: the picture of its solids.
-class SpaceView extends LeafRenderObjectWidget {
+/// The view of a space: the picture of its solids, and out of sight the pages
+/// of those that come next.
+class SpaceView extends StatefulWidget {
   /// Creates the view of [space].
   const SpaceView(this.space, {super.key});
 
@@ -31,11 +34,49 @@ class SpaceView extends LeafRenderObjectWidget {
   final Space space;
 
   @override
+  State<SpaceView> createState() => _SpaceViewState();
+}
+
+class _SpaceViewState extends State<SpaceView> {
+  final _coming = ValueNotifier(const <Solid>[]);
+
+  @override
+  void dispose() {
+    _coming.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _SpacePicture(widget.space, _coming),
+      ValueListenableBuilder(
+        valueListenable: _coming,
+        builder: (context, coming, _) => Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final solid in coming) SolidWing(solid, key: ObjectKey(solid)),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _SpacePicture extends LeafRenderObjectWidget {
+  const _SpacePicture(this.space, this.coming);
+
+  final Space space;
+  final ValueNotifier<List<Solid>> coming;
+
+  @override
   RenderSpace createRenderObject(BuildContext context) => RenderSpace(
     space,
     Presentation.signalsOf(context),
     _screenOf(context),
     Presentation.maybePresentorOf(context),
+    coming,
   );
 
   static SpaceScreen _screenOf(BuildContext context) => (
@@ -112,6 +153,16 @@ class Stance {
 
   /// Whether it lies in the page as a drawing.
   final bool isFlat;
+
+  /// How many dots of the screen a pixel of its page covers for [view], of
+  /// which a unit of the engine covers [dotsPerUnit] in the middle.
+  double dotsPerPixel(Sight view, double dotsPerUnit) {
+    final away = (toSpace.getTranslation() - view.eye).dot(-view.back);
+    return dotsPerUnit *
+        unitsPerPixel *
+        toSpace.getMaxScaleOnAxis() *
+        (view.distance / max(away, view.distance / 8));
+  }
 }
 
 /// All of a space at one moment.
@@ -152,7 +203,17 @@ class _Moment {
 class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// Creates the view of [space] with the values of [signals], in the show of
   /// a presentor when there is one.
-  RenderSpace(this.space, this._signals, this._screen, [this._presentor]);
+  /// It says in [coming] which solids it wants to have the pages of ahead.
+  RenderSpace(
+    this.space,
+    this._signals,
+    this._screen, [
+    this._presentor,
+    this.coming,
+  ]);
+
+  /// The solids with a page that come next.
+  final ValueNotifier<List<Solid>>? coming;
 
   /// The space it shows.
   final Space space;
@@ -163,6 +224,16 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     RenderSpace? found;
     view.visitChildren((child) => found ??= of(child));
     return found;
+  }
+
+  /// The view of the space that [view] is a part of, or null.
+  static RenderSpace? around(RenderObject view) {
+    for (var at = view.parent; at != null; at = at.parent) {
+      if (at is RenderWorld) return null;
+      final found = of(at);
+      if (found != null) return found;
+    }
+    return null;
   }
 
   /// The view of the space that [solid] stands in, in the world that shows
@@ -225,6 +296,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   }
 
   void _leaveClock() {
+    _looksAhead?.cancel();
+    _looksAhead = null;
     _endWait?.call();
     _endBetween?.call();
     _endWait = _endBetween = null;
@@ -244,7 +317,78 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   /// [view] no longer draws a solid of this space.
   void part(RenderSolid view) {
-    if (identical(_views[view.solid], view)) _views.remove(view.solid);
+    if (!identical(_views[view.solid], view)) return;
+    _views.remove(view.solid);
+    _dropPictures();
+  }
+
+  final _pictures = <Solid, PagePicture>{};
+
+  /// What stands on the surface of [solid].
+  PagePicture pictureOf(Solid solid) =>
+      _pictures[solid] ??= PagePicture(pageChanged);
+
+  void _dropPictures() {
+    final coming = this.coming?.value ?? const [];
+    _pictures.removeWhere((solid, picture) {
+      if (_views.containsKey(solid) || coming.contains(solid)) return false;
+      picture.dispose();
+      return true;
+    });
+  }
+
+  // What comes next.
+
+  Timer? _looksAhead;
+  final _sinceChange = Stopwatch()..start();
+  PresentationPosition? _lookedFrom;
+  static const _calm = Duration(milliseconds: 500);
+
+  /// Looks ahead as soon as the space has been at rest for a moment.
+  void _lookAheadSoon() {
+    if (!_screen.isLive || _presentor == null) return;
+    if (_presentor!.position.value == _lookedFrom) return;
+    _looksAhead ??= Timer(_calm - _sinceChange.elapsed, () {
+      _looksAhead = null;
+      if (!attached) return;
+      if (_sinceChange.elapsed < _calm) return _lookAheadSoon();
+      _lookAhead();
+    });
+  }
+
+  /// Gets the pages and models of the next stage ready while nothing moves.
+  void _lookAhead() {
+    final scene = _scene;
+    final presentor = _presentor;
+    if (scene == null || presentor == null || !_isWarm) return;
+    final at = _lookedFrom = presentor.position.value;
+    final play = presentor.playthrough;
+    final isLast = at.stage + 1 >= play.stageCount(at.slide);
+    if (isLast && at.slide + 1 >= play.slides.length) return;
+    final next = Signals(overrides: _signals.overrides)
+      ..patchAll(
+        isLast
+            ? play.worldAtEndOf(at.slide + 1, 0)
+            : play.worldAtEndOf(at.slide, at.stage + 1),
+      );
+    final then = _lookAt(DerivedSignals(signals: next));
+    final wanted = <Solid>[];
+    for (final moment in [_now, then]) {
+      for (final stance in moment.stances.values) {
+        if (stance.presence <= 0) continue;
+        scene.expect(stance);
+        if (stance.solid.page == null) continue;
+        if (!_views.containsKey(stance.solid)) wanted.add(stance.solid);
+        pictureOf(stance.solid).refresh(
+          stance.dotsPerPixel(
+            moment.view,
+            _dotsPerPixel * size.height / moment.view.height,
+          ),
+        );
+      }
+    }
+    coming?.value = wanted.toSet().toList();
+    _dropPictures();
   }
 
   void _forgetSignals() {
@@ -272,6 +416,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   @override
   void dispose() {
     _picture?.dispose();
+    for (final picture in _pictures.values) {
+      picture.dispose();
+    }
     _notice.dispose();
     _scene?.dispose();
     _scene = null;
@@ -286,7 +433,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   void _changed() {
     _moment = null;
     _rest = 0;
+    _sinceChange.reset();
     if (!attached) return;
+    _lookAheadSoon();
     markNeedsPaint();
     for (final view in _views.values) {
       view.markNeedsPaint();
@@ -298,6 +447,19 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   _Moment _look() {
     final reader = DerivedSignals(signals: _signals);
+    final moment = _lookAt(reader);
+    for (final signal in reader.dependencies) {
+      _heard[signal] ??= _signals.listen<Object?>(signal, (_, _) => _changed());
+    }
+    _heard.removeWhere((signal, subscription) {
+      if (reader.dependencies.contains(signal)) return false;
+      subscription.cancel();
+      return true;
+    });
+    return moment;
+  }
+
+  _Moment _lookAt(DerivedSignals reader) {
     final stances = <Solid, Stance>{};
     Stance? stanceOf(Solid solid) {
       final known = stances[solid];
@@ -334,14 +496,6 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     final view = reader
         .read(space.camera)
         .resolve(size, (solid) => _around(stanceOf(solid)));
-    for (final signal in reader.dependencies) {
-      _heard[signal] ??= _signals.listen<Object?>(signal, (_, _) => _changed());
-    }
-    _heard.removeWhere((signal, subscription) {
-      if (reader.dependencies.contains(signal)) return false;
-      subscription.cancel();
-      return true;
-    });
     return _Moment(
       stances,
       view,
@@ -585,7 +739,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         now.stances.values,
         now.view,
         light ?? now.light,
-        (solid) => _views[solid]?.picture,
+        (solid) => _views.containsKey(solid) ? pictureOf(solid) : null,
+        isMoving: _screen.isLive && _drawn != null,
         dotsPerUnit: ratio * size.height / now.view.height,
         page: size,
       );
@@ -599,7 +754,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
           refreshes: _screen.refreshes,
           dots: size.width * size.height * ratio * ratio,
         )
-        ..asked(isBehind: CardWatch.shared.isBehind);
+        ..asked(isBehind: isCardBehind);
       ratio *= pace.step.dots;
     }
     _bring(scene, now, ratio);
@@ -607,7 +762,6 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (now.isFarFrom(_drawn)) _unsettled = _settling;
     _asDrawn = now;
     scene.present(this, ratio);
-    if (_screen.isLive) CardWatch.shared.drew();
   }
 
   bool _isWarming = false;

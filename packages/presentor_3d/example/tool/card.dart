@@ -203,6 +203,7 @@ class _Play {
       "card after": _card,
       "memory MB": ProcessInfo.currentRss / 1e6,
       "highest memory MB": ProcessInfo.maxRss / 1e6,
+      "pace": "${Pace.shared.step}",
       "ticks": ticks,
       "drawn": drawn,
       "build": [for (final it in timings) ms(it.buildDuration)],

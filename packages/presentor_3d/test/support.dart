@@ -91,7 +91,7 @@ class Stage {
       ..writeAsBytesSync(bytes!.buffer.asUint8List());
   }
 
-  RenderSpace get space => tester.renderObject(find.byType(SpaceView));
+  RenderSpace get space => RenderSpace.of(tester.renderObject(find.byType(SpaceView)))!;
 }
 
 /// How far two colours are apart in their most different part, of 255.

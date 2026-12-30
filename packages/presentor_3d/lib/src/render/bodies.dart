@@ -28,6 +28,9 @@ class SpaceScene {
       ..directionalLight = _sun
       ..renderQuality.tier = RenderQualityTier.high
       ..renderQuality.adaptive = false
+      // The pace chooses which refreshes get a picture. The engine only steps
+      // in for a card that is stuck.
+      ..maxGpuFramesInFlight = 3
       ..ambientOcclusion.method = AmbientOcclusionMethod.groundTruth
       ..ambientOcclusion.radius = .3
       ..ambientOcclusion.power = 1
@@ -73,7 +76,18 @@ class SpaceScene {
   (Vector3, double)? boundsOf(Stance stance) =>
       _bodies[stance.solid]?.modelBounds;
 
-  /// Brings every solid, the camera and the light to where they are now.
+  final _expected = <Solid>{};
+
+  /// Loads what [stance] needs, for a solid that comes soon.
+  void expect(Stance stance) {
+    if (_bodies.containsKey(stance.solid)) return;
+    _expected.add(stance.solid);
+    _bodies[stance.solid] = _Body(_scene, _changed)..prepare(stance.shape);
+  }
+
+  /// Brings every solid, the camera and the light to where they are now. While
+  /// it [isMoving] a page is drawn anew only when it changes or is far too
+  /// coarse, as that may take longer than a frame.
   /// [dotsPerUnit] is how many dots of the screen one unit of the engine
   /// covers in the middle of the picture.
   void follow(
@@ -83,14 +97,16 @@ class SpaceScene {
     PagePicture? Function(Solid solid) pictureOf, {
     required double dotsPerUnit,
     required ui.Size page,
+    bool isMoving = false,
   }) {
     _reach(page);
     var farthest = view.distance;
-    final gone = _bodies.keys.toSet();
+    final gone = _bodies.keys.toSet()..removeAll(_expected);
     _pages.clear();
     for (final stance in stances) {
       if (stance.presence <= 0) continue;
       gone.remove(stance.solid);
+      _expected.remove(stance.solid);
       final (middle, reach) = boundsOf(stance) ?? stance.shape.around;
       final toSpace = stance.toSpace;
       farthest = max(
@@ -102,14 +118,9 @@ class SpaceScene {
       final page = pictureOf(stance.solid);
       if (page != null && stance.solid.page != null) {
         _pages.add(page);
-        final away = (stance.toSpace.getTranslation() - view.eye).dot(
-          -view.back,
-        );
         page.refresh(
-          dotsPerUnit *
-              unitsPerPixel *
-              stance.toSpace.getMaxScaleOnAxis() *
-              (view.distance / max(away, view.distance / 8)),
+          stance.dotsPerPixel(view, dotsPerUnit),
+          isMoving: isMoving,
         );
       }
       body.follow(
@@ -209,7 +220,9 @@ class SpaceScene {
   /// Whether every page has a picture and every model is there.
   bool get isThere => _pages.every((page) => page.source != null) && _hasModels;
 
-  bool get _hasModels => _bodies.values.every((body) => !body.isLoading);
+  bool get _hasModels => _bodies.entries.every(
+    (it) => _expected.contains(it.key) || !it.value.isLoading,
+  );
 
   /// Has the graphics card build all it needs to draw the solids that
   /// [follow] brought, a piece at a time with a [breath] in between, so that
@@ -221,9 +234,7 @@ class SpaceScene {
       await _scene.warmUp(
         [RenderView(camera: _camera!)],
         includeOffscreen: true,
-        sliceBudget: breath == null
-            ? null
-            : const Duration(milliseconds: 1),
+        sliceBudget: breath == null ? null : const Duration(milliseconds: 1),
         betweenSlices: breath,
       );
     } finally {
@@ -350,7 +361,14 @@ class _Body {
   Piece? pieceOf(Node node) =>
       _pieces.firstWhereOrNull((it) => identical(it.node, node))?.piece;
 
+  /// Makes its form without showing it yet.
+  void prepare(Shape shape) {
+    _node.visible = false;
+    _reshape(shape);
+  }
+
   void follow(Stance stance, Matrix4 place, Light light, PagePicture? page) {
+    _node.visible = true;
     if (stance.shape != _shape) _reshape(stance.shape);
     _node.localTransform = place;
     for (final piece in _pieces) {

@@ -14,6 +14,7 @@ The settings of `LightTuning` start at the values of the original, except where 
 
 ## Getting ready
 
+- `statesExternalBytes` and `gpuTextureBytes` may be called from outside, for textures an app makes itself.
 - `Scene.warmUp` takes `betweenSlices`: what to wait for between two slices, such as until nothing on the slide moves.
 
 ## A calmer and cheaper picture

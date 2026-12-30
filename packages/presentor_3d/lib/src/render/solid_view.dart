@@ -1,4 +1,5 @@
 import "package:flutter/rendering.dart";
+import "package:flutter/scheduler.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/render/page_picture.dart";
@@ -17,7 +18,7 @@ class SolidView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final view = _SolidBox(solid: solid, page: solid.page);
+    final view = _SolidBox(solid: solid);
     final onTap = solid.onTap;
     if (onTap == null) return view;
     return MouseRegion(
@@ -28,22 +29,61 @@ class SolidView extends ConsumerWidget {
   }
 }
 
+/// The page of a [solid] that is not there yet, out of sight, so that its
+/// picture is ready when it comes.
+class SolidWing extends SingleChildRenderObjectWidget {
+  /// Creates the page of [solid].
+  SolidWing(this.solid, {super.key}) : super(child: _pageOf(solid));
+
+  /// The solid that comes.
+  final Solid solid;
+
+  @override
+  RenderSolidWing createRenderObject(BuildContext context) =>
+      RenderSolidWing(solid);
+}
+
+/// Draws the page of a solid for a picture alone.
+class RenderSolidWing extends _RenderPage {
+  /// Creates it for [solid].
+  RenderSolidWing(super.solid);
+
+  @override
+  RenderSpace? _findSpace() => RenderSpace.around(this);
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final space = _find();
+    final child = this.child;
+    if (space == null || child == null) return;
+    final layer = (_page.layer ??= PageLayer())..isOnSlide = false;
+    context.pushLayer(
+      layer,
+      (context, offset) => context.paintChild(child, offset),
+      Offset.zero,
+    );
+    final picture = space.pictureOf(solid)..show(layer, child.size);
+    SchedulerBinding.instance.addPostFrameCallback((_) => picture.draw());
+  }
+}
+
+Widget? _pageOf(Solid solid) {
+  final page = solid.page;
+  if (page == null) return null;
+  return RepaintBoundary(
+    child: Builder(
+      builder: (context) => ChangeSensor(
+        changed: context
+            .findAncestorRenderObjectOfType<_RenderPage>()!
+            .pageChanged,
+        child: Builder(builder: page),
+      ),
+    ),
+  );
+}
+
 class _SolidBox extends SingleChildRenderObjectWidget {
-  _SolidBox({required this.solid, required WidgetBuilder? page})
-    : super(
-        child: page == null
-            ? null
-            : RepaintBoundary(
-                child: Builder(
-                  builder: (context) => ChangeSensor(
-                    changed: context
-                        .findAncestorRenderObjectOfType<RenderSolid>()!
-                        .pageChanged,
-                    child: Builder(builder: page),
-                  ),
-                ),
-              ),
-      );
+  _SolidBox({required this.solid}) : super(child: _pageOf(solid));
 
   final Solid solid;
 
@@ -51,46 +91,40 @@ class _SolidBox extends SingleChildRenderObjectWidget {
   RenderSolid createRenderObject(BuildContext context) => RenderSolid(solid);
 }
 
-/// Draws a solid while its space lies flat, and draws its page for its
-/// surface otherwise. It takes the clicks on both.
-class RenderSolid extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
-  /// Creates the view of [solid].
-  RenderSolid(this.solid);
+/// Lays out the page of a solid at the size of its upper side.
+abstract class _RenderPage extends RenderBox
+    with RenderObjectWithChildMixin<RenderBox> {
+  _RenderPage(this.solid);
 
-  /// The solid it is the view of.
+  /// The solid whose page it is.
   final Solid solid;
 
-  /// Its page as a picture on its surface.
-  late final PagePicture picture = PagePicture(() => _space?.pageChanged());
-
   final _page = LayerHandle<PageLayer>();
-  final _place = LayerHandle<TransformLayer>();
   RenderSpace? _space;
 
   /// What its page shows has changed.
   void pageChanged() {
-    picture.markStale();
-    _space?.pageChanged();
+    _space
+      ?..pictureOf(solid).markStale()
+      ..pageChanged();
   }
 
   /// The size of its page.
   Size get pageSize => child?.size ?? Size.zero;
 
-  RenderSpace? _find() =>
-      _space ??= RenderSpace.beside(this, solid)?..join(this);
+  RenderSpace? _findSpace();
+
+  RenderSpace? _find() => _space ??= _findSpace();
 
   @override
   void detach() {
-    _space?.part(this);
     _space = null;
     super.detach();
   }
 
   @override
   void dispose() {
-    picture.dispose();
     _page.layer = null;
-    _place.layer = null;
     super.dispose();
   }
 
@@ -111,6 +145,30 @@ class RenderSolid extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
 
   @override
   bool get alwaysNeedsCompositing => child != null;
+}
+
+/// Draws a solid while its space lies flat, and draws its page for its
+/// surface otherwise. It takes the clicks on both.
+class RenderSolid extends _RenderPage {
+  /// Creates the view of [solid].
+  RenderSolid(super.solid);
+
+  final _place = LayerHandle<TransformLayer>();
+
+  @override
+  RenderSpace? _findSpace() => RenderSpace.beside(this, solid)?..join(this);
+
+  @override
+  void detach() {
+    _space?.part(this);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _place.layer = null;
+    super.dispose();
+  }
 
   @override
   void paint(PaintingContext context, Offset offset) {
@@ -155,7 +213,7 @@ class RenderSolid extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
       oldLayer: _place.layer,
     );
     layer.offset = flat ? offset - corner : Offset.zero;
-    picture.show(layer, child.size);
+    space.pictureOf(solid).show(layer, child.size);
   }
 
   void _drawOutline(Canvas canvas, Offset offset, RenderSpace space) {
