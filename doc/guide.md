@@ -547,37 +547,152 @@ own.
 
 #### Controls in Studio
 
-Expose a knob in **Behavior** with `PresenterInterface.parameters`. A choice
-saves its id, so changing a label or reordering the list is safe. For a
-number, give the limits your action accepts.
+A `Knob` is a value of your talk that can be changed in Studio, without
+touching the code. Read it like any other signal, and list it where it is
+used:
 
 ```dart
-final recipient = StudioParameter.choice(
-  "owner", "Send to",
-  fallback: "blue", choices: {"blue": "Blue team", "red": "Red team"},
-);
-final amount = StudioParameter.integer(
-  "amount", "Tokens", fallback: 2, min: 1, max: 10,
-);
-final tools = PresenterInterface(
-  parameters: [recipient, amount],
-  outcomeFields: {"give@1": [recipient, amount]},
+final title = Knob.text("title", "Dive");
+final place = Knob.position("titlePlace", const Offset(120, 300));
+final depth = Knob.number("depth", 40, min: 0, max: 200, unit: " m");
+
+class Dive extends Slide {
+  @override
+  String get id => "Dive";
+
+  @override
+  List<StudioControl> get controls => [title, place, depth];
+
+  @override
+  Widget build(BuildContext context) => ConsumerBuilder(
+    builder: (context, ref) => Stack(
+      children: [
+        Positioned(
+          left: ref.watch(place).dx,
+          top: ref.watch(place).dy,
+          child: Text("${ref.watch(title)}: ${ref.watch(depth)} m"),
+        ),
+      ],
+    ),
+  );
+}
+```
+
+Studio shows them under **Settings** as soon as the slide is on screen. The
+slide follows while you drag or type, one drag is one step to undo, and what
+you changed is marked and can go back to what the code says. A place can also
+be dragged on the slide itself. `Deck.controls` lists the knobs that belong to
+the whole talk.
+
+A script reads a knob with `ref.read(depth)`. When a script reads it, the talk
+is played again with the new value, which the timeline then shows.
+
+Every knob needs a name of its own in the talk: the value is saved under it in
+`studio.db`. When the code no longer takes a saved value, such as a choice you
+removed, the slide uses the value of the code and Studio says why.
+
+These kinds are ready:
+
+| Knob | Studio offers |
+| --- | --- |
+| `Knob.number`, `Knob.integer`, `Knob.duration` | a slider when it has limits, and a field |
+| `Knob.toggle`, `Knob.choice` | a switch, or buttons or a menu |
+| `Knob.text`, `Knob.color` | a field, or a colour picker |
+| `Knob.position`, `Knob.box` | fields, and a handle on the slide |
+| `Knob.rows` | a list to add to, move and remove from |
+
+**Handles.** A place or a box is measured from the top left of the slide. If
+its part of the slide is moved, zoomed or smaller than the slide, put a
+`KnobSpace` around that part and name the knob in it. The handle then lies where
+the value shows. In a space from 0 to 1, give the knob a small `step`, such as
+0.01.
+
+**A panel of your own.** A `StudioPanel` changes several knobs together. Name
+them in `knobs`; in the builder, `edit.of(knob)` is the edit of one of them, and
+`KnobControl` shows it with its name:
+
+```dart
+final sun = StudioPanel(
+  title: "Sun",
+  knobs: [height, warmth],
+  builder: (context, edit) => Column(
+    children: [
+      KnobControl(edit.of(height)),
+      KnobControl(edit.of(warmth)),
+      KnobButton(
+        "Evening",
+        onPressed: () => edit.set(
+          edit.value.having(height, 8).having(warmth, 0.9),
+        ),
+      ),
+    ],
+  ),
 );
 ```
 
-Give the deck `presenter: tools`. Read `tx.read(recipient)` and
-`tx.read(amount)` inside an action's `act` to decide who gets the tokens
-and how many. A presenter callback can also read
-`show.signals.read(recipient)`. Apply saves the settings in `studio.db`
-as one undoable change. Restore removes a setting so the deck supplies its
-value again. Keep names unique across the deck. A retired choice or a
-number outside the current limits uses the fallback at playback.
+Give `KnobControl` a `child` to draw the control yourself. The pieces Studio
+is made of are yours to use: `KnobSlider`, `KnobNumber`, `KnobEntry`,
+`KnobSwitch`, `KnobChoice`, `KnobColor`, `KnobRows`, `KnobButton`, `KnobKeys` for
+the arrow keys, and `KnobGrip` for something to drag. A widget made from nothing
+calls `edit.change(value)` while something moves and `edit.done()` at the end.
+`StudioColors` has the colours. The `handle` of a panel draws over the slide.
 
-`outcomeFields` is separate. If the action [records](takes.md) a
-`give@1` result with fields `owner` and `amount`, the editor can change
-them for just that occurrence. The replay should read the edited result
-from `TakeReplayScope`. Extensions can implement `TakeOutcomeEditor` to
-check an edit against the rest of the performance and describe its effects.
+**A value of your own.** Write a `KnobKind` for a value that is one thing with
+several parts, and make a knob of it with `Knob("name", value, kind: ...)`:
+
+```dart
+class LampKind extends KnobKind<Lamp> {
+  const LampKind();
+
+  @override
+  Lamp load(Object saved) => switch (saved) {
+    [final num x, final num y, final num glow] =>
+      Lamp(Offset(x.toDouble(), y.toDouble()), glow.toDouble()),
+    _ => throw const FormatException("A lamp has a place and a glow"),
+  };
+
+  @override
+  Object save(Lamp lamp) => [lamp.at.dx, lamp.at.dy, lamp.glow];
+
+  @override
+  Widget control(BuildContext context, KnobEdit<Lamp> edit) => KnobControl(
+    edit.part(
+      (lamp) => lamp.glow,
+      (lamp, glow) => Lamp(lamp.at, glow),
+      label: "Glow",
+      kind: const NumberKind(min: 0, max: 1),
+    ),
+    beside: true,
+  );
+
+  @override
+  Widget handle(BuildContext context, KnobEdit<Lamp> edit) => KnobGrip(
+    edit,
+    at: (lamp) => lamp.at,
+    move: (lamp, to) => Lamp(to, lamp.glow),
+  );
+}
+```
+
+`load` throws a `FormatException` in words the presenter can read. `at` says
+where the value is on the slide, and `move` gives the value for another place,
+so a point in a 3D scene can be dragged as well: project it in `at`, and go
+back in `move`. `KnobHandle.of(context)` tells a handle you draw yourself how
+large a pixel is, and whether it stands out.
+
+**Recorded results.** `PresenterInterface.outcomeFields` is separate. If an
+action [records](takes.md) a `give@1` result, list its fields as knobs, and the
+editor can change them for just that occurrence:
+
+```dart
+final owner = Knob.choice("owner", "blue", {"blue": "Blue", "red": "Red"});
+final amount = Knob.integer("amount", 2, min: 1, max: 10);
+final tools = PresenterInterface(outcomeFields: {"give@1": [owner, amount]});
+```
+
+The replay should read the edited result from `TakeReplayScope`. Extensions can
+implement `TakeOutcomeEditor` to check an edit against the rest of the
+performance and describe its effects.
 
 #### Overrides
 
