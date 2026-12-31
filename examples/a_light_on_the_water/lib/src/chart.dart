@@ -495,20 +495,7 @@ extension ChartPrint on Canvas {
     final b = bearing * pi / 180;
     final right = V3(sin(b), cos(b), 0);
     final down = V3(cos(b), -sin(b), 0);
-    final words = _names[text] ??= TextPainter(
-      textDirection: TextDirection.ltr,
-      text: TextSpan(
-        text: text,
-        style: const TextStyle(
-          fontFamily: "ChartSerif",
-          fontStyle: FontStyle.italic,
-          fontSize: 100,
-          letterSpacing: 5,
-          color: _ink,
-          package: "a_light_on_the_water",
-        ),
-      ),
-    )..layout();
+    final words = _names[text] ??= _PrintedName(text);
     final scale = tall / 100;
     final from =
         middle -
@@ -522,19 +509,77 @@ extension ChartPrint on Canvas {
     final closest = corners.map(lens.depth).reduce(min);
     final clear = ((closest - tall * 1.5) / (tall * 3)).clamp(0.0, 1.0);
     if (clear == 0) return;
-    onChart(lens, from, right * scale, down * scale, () {
-      if (shown * clear < 1) {
-        saveLayer(
-          Rect.fromLTWH(-20, -20, words.width + 40, words.height + 40),
-          Paint()..color = Color.fromRGBO(0, 0, 0, shown * clear),
-        );
-      }
-      words.paint(this, Offset.zero);
-      if (shown * clear < 1) restore();
-    });
+    onChart(
+      lens,
+      from,
+      right * scale,
+      down * scale,
+      () => words.draw(this, shown * clear),
+    );
   }
 
-  static final _names = <String, TextPainter>{};
+  static final _names = <String, _PrintedName>{};
+}
+
+/// A name as it is printed on the sea, set in letters of 100 high. It is a
+/// picture: Flutter keeps letters at the size they have closest to the camera,
+/// and so large there is no room left for any other text on the screen.
+class _PrintedName {
+  factory _PrintedName(String text) {
+    final words = TextPainter(
+      textDirection: TextDirection.ltr,
+      text: TextSpan(
+        text: text,
+        style: const TextStyle(
+          fontFamily: "ChartSerif",
+          fontStyle: FontStyle.italic,
+          fontSize: 100,
+          letterSpacing: 5,
+          color: _ink,
+          package: "a_light_on_the_water",
+        ),
+      ),
+    )..layout();
+    final size = words.size;
+    final recorder = ui.PictureRecorder();
+    words.paint(
+      Canvas(recorder)
+        ..scale(_sharp)
+        ..translate(_margin, _margin),
+      Offset.zero,
+    );
+    words.dispose();
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(
+      ((size.width + _margin * 2) * _sharp).ceil(),
+      ((size.height + _margin * 2) * _sharp).ceil(),
+    );
+    picture.dispose();
+    return _PrintedName._(image, size);
+  }
+
+  const _PrintedName._(this._image, this._size);
+
+  /// Room for what leans out of the line.
+  static const _margin = 20.0;
+  static const _sharp = 2.5;
+
+  final ui.Image _image;
+  final Size _size;
+
+  double get width => _size.width;
+
+  double get height => _size.height;
+
+  void draw(Canvas canvas, double shown) => canvas.drawImageRect(
+    _image,
+    Offset.zero & Size(_image.width * 1, _image.height * 1),
+    const Offset(-_margin, -_margin) &
+        Size(_image.width / _sharp, _image.height / _sharp),
+    Paint()
+      ..filterQuality = FilterQuality.medium
+      ..color = Color.fromRGBO(0, 0, 0, shown),
+  );
 }
 
 /// The measured depths as they are printed on the sea. They are part of the
