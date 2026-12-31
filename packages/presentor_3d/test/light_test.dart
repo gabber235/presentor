@@ -375,6 +375,61 @@ void main() {
     );
   });
 
+  testWidgets("the last solid that throws light takes it along", (
+    tester,
+  ) async {
+    final room = Space(
+      "room",
+      camera: const Shot.at(320, 180, height: 360, tilt: 20),
+      light: const Light(sun: 0, power: .3),
+    );
+    const pane = Color(0x60606060);
+    List<Actor> cast({required bool hasBox}) => [
+      room,
+      Solid(
+        "pane",
+        const Spot(320, 180),
+        (read) => const Shape.box(640, 360, 4, surface: Surface(pane)),
+        space: room,
+      ),
+      if (hasBox)
+        Solid(
+          "box",
+          const Spot(320, 180, z: 60),
+          (read) => const Shape.box(
+            300,
+            200,
+            60,
+            surface: Surface(Color(0xffff2000), glow: 6),
+          ),
+          space: room,
+        ),
+    ];
+    final alone = Stage(tester, cast(hasBox: false));
+    await alone.show();
+    final left = Stage(tester, cast(hasBox: true));
+    await left.show();
+    final box = left.signals.read(Cast.onStage).actors.last;
+    final lit = left.at(100, 180);
+    left.signals.set(box.presence, 0.0);
+    await left.settle();
+    for (var frame = 0; frame < 48; frame++) {
+      await left.step();
+    }
+    expect(
+      lit,
+      isNot(looksLike(alone.at(100, 180), within: 6)),
+      reason: "The glowing box should light the pane beside it",
+    );
+    for (final x in [100.0, 320.0, 540.0]) {
+      expect(
+        left.at(x, 180),
+        looksLike(alone.at(x, 180), within: 2),
+        reason: "Once the box has left, the pane should be as if alone, at $x",
+      );
+    }
+  });
+
   testWidgets("light passes what can be seen through", (tester) async {
     Future<double> litUnder(Color pane) async {
       final room = Space(

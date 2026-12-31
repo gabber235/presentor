@@ -73,7 +73,7 @@ class Bounce {
             when room == null || rough.isNear(room, toSpace))
           for (final form in rough.forms) (form, toSpace),
     ];
-    if (parts.isEmpty) return;
+    if (parts.isEmpty) return _clear();
     _color([
       for (final (form, toSpace) in parts)
         (
@@ -88,6 +88,20 @@ class Bounce {
     _stand([
       for (final (form, toSpace) in parts) (form.corners, toSpace),
     ], tolerance: isExact ? 0 : _slight);
+  }
+
+  /// Lets go of every form, so that one that has left keeps no light away.
+  void _clear() {
+    _waiting = null;
+    if (_forms.isEmpty) return;
+    _surfaces = const [];
+    _forms = const [];
+    _moving.clear();
+    _stillCorners = Float32List(0);
+    _still = _nothing;
+    _light
+      ..still = _dataOf(_nothing)
+      ..move(_dataOf(_nothing));
   }
 
   void _color(List<(Surface, _Sides)> surfaces) {
