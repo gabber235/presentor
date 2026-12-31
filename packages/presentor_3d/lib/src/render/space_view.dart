@@ -308,7 +308,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   set screen(SpaceScreen value) {
     if (value == _screen) return;
     _screen = value;
-    markNeedsPaint();
+    _changed();
   }
 
   VoidCallback? _endWait;
@@ -741,6 +741,19 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   bool get _isLeftOut =>
       _screen.use == DrawnFor.glance && !(_now.isFlat && _hasLayers);
 
+  /// Shows on the slide that [error] is in the way.
+  void _fail(Object error, StackTrace stack) {
+    _error = error;
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: "presentor_3d",
+        context: ErrorDescription('while getting "${space.name}" ready'),
+      ),
+    );
+  }
+
   Future<void> _wake() async {
     if (_waking || _scene != null || _error != null || !attached) return;
     if (_screen.use == DrawnFor.glance) return;
@@ -753,15 +766,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       _scene = SpaceScene(engine, pageChanged);
       _error = null;
     } on Object catch (error, stack) {
-      _error = error;
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: "presentor_3d",
-          context: ErrorDescription('while getting "${space.name}" ready'),
-        ),
-      );
+      _fail(error, stack);
     } finally {
       _waking = false;
     }
@@ -995,9 +1000,10 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   static final _firstLight = Light.lerp(Light.page, const Light(), .001);
 
   /// Gets everything ready that the solids need, while the slide still shows
-  /// them as drawings.
+  /// them as drawings. The pages and models come first, and each that has come
+  /// calls for another look.
   void _warm(SpaceScene scene) {
-    if (_isWarming) return;
+    if (_isWarming || _error != null) return;
     final now = _now;
     _bring(
       scene,
@@ -1005,17 +1011,21 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       _dotsPerPixel,
       light: now.light.isFlat ? _firstLight : null,
     );
-    // The pages and models come first; each asks for another look.
     if (!scene.isReady && error == null) return;
+    unawaited(_warmUp(scene));
+  }
+
+  Future<void> _warmUp(SpaceScene scene) async {
     _isWarming = true;
-    unawaited(
-      scene.warmUp(_screen.isLive ? _breath.call : null).whenComplete(() {
-        _isWarming = false;
-        if (!attached || !identical(_scene, scene)) return;
-        _isWarm = true;
-        _changed();
-      }),
-    );
+    try {
+      await scene.warmUp(_screen.isLive ? _breath.call : null);
+      _isWarm = true;
+    } on Object catch (error, stack) {
+      if (identical(_scene, scene)) _fail(error, stack);
+    } finally {
+      _isWarming = false;
+    }
+    if (attached) _changed();
   }
 
   _Moment? _asDrawn;

@@ -22,7 +22,8 @@ abstract interface class GettingReady {
   Object? get error;
 }
 
-/// Looks for what still has to get ready.
+/// Looks for what still has to get ready. What does not show, such as what is
+/// offstage or has no opacity, never has to.
 extension ReadyTree on RenderObject {
   /// Whether this and everything in it shows what it should
   /// ([GettingReady.isReady]).
@@ -35,7 +36,7 @@ extension ReadyTree on RenderObject {
       return waitsFor;
     }
     String? found;
-    visitChildren((child) => found ??= child.readyWait);
+    _visitShown((child) => found ??= child.readyWait);
     return found;
   }
 
@@ -44,9 +45,16 @@ extension ReadyTree on RenderObject {
   Object? get readyError {
     if (this case GettingReady(:final error?)) return error;
     Object? found;
-    visitChildren((child) => found ??= child.readyError);
+    _visitShown((child) => found ??= child.readyError);
     return found;
   }
+
+  void _visitShown(RenderObjectVisitor visitor) => switch (this) {
+    RenderOffstage(offstage: true) || RenderOpacity(opacity: 0) => null,
+    RenderAnimatedOpacity(:final opacity) when opacity.value == 0 => null,
+    RenderIndexedStack() => visitChildrenForSemantics(visitor),
+    _ => visitChildren(visitor),
+  };
 }
 
 /// Waits with patience until everything in [slide] is ready ([GettingReady]),

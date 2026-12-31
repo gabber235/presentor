@@ -140,6 +140,47 @@ void main() {
     );
   });
 
+  testWidgets("a still does not wait for what does not show", (tester) async {
+    const slow = _Slow(frames: 9999);
+    for (final hidden in <Widget>[
+      const Offstage(child: slow),
+      const Opacity(opacity: 0, child: slow),
+      const FadeTransition(opacity: AlwaysStoppedAnimation(0), child: slow),
+      const IndexedStack(children: [SizedBox(), slow]),
+    ]) {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(child: hidden),
+        ),
+      );
+      final slide = tester.renderObject(find.byType(SizedBox).first);
+      expect(
+        slide.isAllReady,
+        isTrue,
+        reason: "${hidden.runtimeType} never paints it, so it never gets ready",
+      );
+    }
+    await tester.pumpWidget(const Opacity(opacity: .1, child: slow));
+    expect(
+      tester.renderObject(find.byType(Opacity)).isAllReady,
+      isFalse,
+      reason: "The faintest bit of it is on the slide",
+    );
+  });
+
+  testWidgets("a wait ends when what it waited for leaves", (tester) async {
+    Widget slide({required bool isSlow}) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: Stack(children: [if (isSlow) const _Slow(frames: 9999)]),
+    );
+    await tester.pumpWidget(slide(isSlow: true));
+    final wait = ReadyWait(tester.renderObject(find.byType(Stack)));
+    expect(wait.goesOn(), isTrue, reason: "It is still on the slide");
+    await tester.pumpWidget(slide(isSlow: false));
+    expect(wait.goesOn(), isFalse, reason: "Nothing is left to wait for");
+  });
+
   testWidgets("what a slide is drawn for follows what shows it", (
     tester,
   ) async {
