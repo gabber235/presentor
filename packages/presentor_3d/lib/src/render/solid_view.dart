@@ -76,10 +76,28 @@ Widget? _pageOf(Solid solid) {
         changed: context
             .findAncestorRenderObjectOfType<_RenderPage>()!
             .pageChanged,
-        child: Builder(builder: page),
+        child: _Printed(solid, child: Builder(builder: page)),
       ),
     ),
   );
+}
+
+/// The page of [solid], which has to have a side for it to lie on.
+class _Printed extends ConsumerWidget {
+  const _Printed(this.solid, {required this.child});
+
+  final Solid solid;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (solid.shape(ref.watch).hasFace) return child;
+    throw FlutterError(
+      'The solid "${solid.name}" has a page but no side for it to lie on.\n'
+      "A model or a lamp cannot carry a page. Group it with a shape that can, "
+      "such as a Shape.sheet, or give the page to a solid of its own.",
+    );
+  }
 }
 
 class _SolidBox extends SingleChildRenderObjectWidget {
@@ -201,7 +219,8 @@ class RenderSolid extends _RenderPage {
           Offset.zero,
         );
         if (!flat) return paintPage(context, offset);
-        final outline = space.shapeOf(solid).footprint.first.$1;
+        final outline = space.shapeOf(solid).footprint.firstOrNull?.$1;
+        if (outline == null) return;
         context.pushClipPath(
           true,
           offset,

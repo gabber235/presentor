@@ -1,130 +1,18 @@
-import "dart:convert";
-import "dart:io";
-import "dart:typed_data";
-
-import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Switch;
 import "package:presentor_3d/presentor_3d.dart";
 
+import "models.dart";
 import "support.dart";
 
 const blue = Surface(Color(0xff2f6fb0));
-
-/// A model of one square, two units wide and orange, that lies in the page.
-Uint8List _square() {
-  final numbers = ByteData.sublistView(
-    Float32List.fromList([
-      for (final (x, z) in [
-        (-1.0, -1.0),
-        (-1.0, 1.0),
-        (1.0, 1.0),
-        (1.0, -1.0),
-      ]) ...[x, 0, z],
-      for (var corner = 0; corner < 4; corner++) ...[0, 1, 0],
-    ]),
-  );
-  final binary = BytesBuilder()
-    ..add(numbers.buffer.asUint8List())
-    ..add(Uint16List.fromList([0, 1, 2, 0, 2, 3]).buffer.asUint8List());
-  final words = utf8.encode(
-    jsonEncode({
-      "asset": {"version": "2.0"},
-      "scene": 0,
-      "scenes": [
-        {
-          "nodes": [0],
-        },
-      ],
-      "nodes": [
-        {"name": "square", "mesh": 0},
-      ],
-      "materials": [
-        {
-          "pbrMetallicRoughness": {
-            "baseColorFactor": [1, .2, 0, 1],
-            "metallicFactor": 0,
-          },
-        },
-      ],
-      "meshes": [
-        {
-          "primitives": [
-            {
-              "attributes": {"POSITION": 0, "NORMAL": 1},
-              "indices": 2,
-              "material": 0,
-            },
-          ],
-        },
-      ],
-      "accessors": [
-        {
-          "bufferView": 0,
-          "componentType": 5126,
-          "count": 4,
-          "type": "VEC3",
-          "min": [-1, 0, -1],
-          "max": [1, 0, 1],
-        },
-        {
-          "bufferView": 0,
-          "byteOffset": 48,
-          "componentType": 5126,
-          "count": 4,
-          "type": "VEC3",
-        },
-        {"bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR"},
-      ],
-      "bufferViews": [
-        {"buffer": 0, "byteLength": 96},
-        {"buffer": 0, "byteOffset": 96, "byteLength": 12},
-      ],
-      "buffers": [
-        {"byteLength": 108},
-      ],
-    }),
-  );
-  final padded = [...words, for (var i = words.length; i % 4 != 0; i++) 0x20];
-  final body = binary.toBytes();
-  Uint8List number(int value) =>
-      (ByteData(4)..setUint32(0, value, Endian.little)).buffer.asUint8List();
-  return (BytesBuilder()
-        ..add(utf8.encode("glTF"))
-        ..add(number(2))
-        ..add(number(28 + padded.length + body.length))
-        ..add(number(padded.length))
-        ..add(utf8.encode("JSON"))
-        ..add(padded)
-        ..add(number(body.length))
-        ..add([0x42, 0x49, 0x4e, 0])
-        ..add(body))
-      .toBytes();
-}
-
-/// Has [asset] be what [bytes] gives, or missing for null.
-void _serve(WidgetTester tester, String asset, Uint8List? Function() bytes) {
-  tester.binding.defaultBinaryMessenger.setMockMessageHandler(
-    "flutter/assets",
-    (message) async {
-      final key = Uri.decodeFull(
-        utf8.decode(message!.buffer.asUint8List(message.offsetInBytes)),
-      );
-      if (key == asset) return bytes()?.buffer.asByteData();
-      final folder = Platform.environment["UNIT_TEST_ASSETS"]!;
-      final file = File("$folder/$key");
-      if (!file.existsSync()) return null;
-      return file.readAsBytesSync().buffer.asByteData();
-    },
-  );
-}
 
 void main() {
   testWidgets("a model that does not load says so, and comes at a click", (
     tester,
   ) async {
     var isThere = false;
-    _serve(tester, "models/square.glb", () => isThere ? _square() : null);
+    tester.serve("models/square.glb", () => isThere ? squareModel() : null);
     final room = Space("room", light: const Light());
     final model = Solid(
       "model",
@@ -163,7 +51,7 @@ void main() {
   testWidgets("a model fades with its presence and keeps its colour flat", (
     tester,
   ) async {
-    _serve(tester, "models/square.glb", _square);
+    tester.serve("models/square.glb", squareModel);
     final room = Space("room");
     final model = Solid(
       "model",

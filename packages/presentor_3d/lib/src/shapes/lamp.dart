@@ -68,6 +68,9 @@ class _LampShape extends Shape {
   final (double, double)? panel;
 
   @override
+  bool get hasFace => false;
+
+  @override
   List<Piece> get pieces => const [];
 
   @override

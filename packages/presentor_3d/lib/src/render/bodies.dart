@@ -90,7 +90,7 @@ class SpaceScene {
   /// The middle of what [stance] shows and how far it reaches from there, in
   /// the engine's axes about the solid, or null when its shape knows that.
   (Vector3, double)? boundsOf(Stance stance) =>
-      _bodies[stance.solid]?.modelBounds;
+      _bodies[stance.solid]?.boundsWith(stance.shape);
 
   final _expected = <Solid>{};
 
@@ -374,7 +374,7 @@ class SpaceScene {
   bool get isReady => _pages.every((page) => page.isFresh) && _hasModels;
 
   /// Whether every page has a picture and every model is there.
-  bool get isThere => _pages.every((page) => page.source != null) && _hasModels;
+  bool get isThere => _pages.every((page) => page.isThere) && _hasModels;
 
   /// What [isReady] waits for.
   String get waitsFor {
@@ -415,7 +415,7 @@ class SpaceScene {
   /// Loads the models again that did not come.
   void retry() {
     for (final body in _bodies.values) {
-      if (body.error != null) body.load(body.model!);
+      body.retry();
     }
   }
 
@@ -498,25 +498,43 @@ class _Body {
   final VoidCallback _changed;
   final Node _node = Node();
   final _pieces = <_PieceBody>[];
-  final _paints = <_ModelPaint>[];
+  final _models = <_ModelBody>[];
   final _lamps = <_LampBody>[];
   Shape? _shape;
-  bool _isGone = false;
 
-  /// Whether its model is still on its way.
-  bool isLoading = false;
+  /// Whether a model of it is still on its way.
+  bool get isLoading => _models.any((it) => it.isLoading);
 
-  /// Why its model is not there, or null.
-  Object? error;
+  /// Why a model of it is not there, or null.
+  Object? get error => _models.map((it) => it.error).nonNulls.firstOrNull;
 
-  /// The model it shows, or null for a shape of its own.
-  ModelShape? get model => switch (_shape) {
-    final ModelShape model => model,
-    _ => null,
-  };
+  /// Loads the models again that did not come.
+  void retry() {
+    for (final model in _models) {
+      if (model.error != null) model.load();
+    }
+  }
 
-  /// What a model reaches, once it has been loaded.
-  (Vector3, double)? modelBounds;
+  /// What its models and the rest of [shape] reach, or null without models
+  /// that are there.
+  (Vector3, double)? boundsWith(Shape shape) {
+    final models = _models.map((it) => it.bounds).nonNulls;
+    if (models.isEmpty) return null;
+    return [
+      ...models,
+      if (shape.footprint.isNotEmpty) shape.around,
+    ].reduce(_around);
+  }
+
+  /// The smallest ball around two others, each its middle and its radius.
+  static (Vector3, double) _around((Vector3, double) a, (Vector3, double) b) {
+    final apart = a.$1.distanceTo(b.$1);
+    if (apart + b.$2 <= a.$2) return a;
+    if (apart + a.$2 <= b.$2) return b;
+    final radius = (apart + a.$2 + b.$2) / 2;
+    final way = (b.$1 - a.$1).scaled((radius - a.$2) / apart);
+    return (a.$1 + way, radius);
+  }
 
   /// Whether [node] is a surface of this solid or a part of its model.
   bool holds(Node node) {
@@ -559,15 +577,15 @@ class _Body {
     for (final lamp in _lamps) {
       lamp.shine(stance.presence * (1 - light.flat));
     }
-    for (final paint in _paints) {
-      paint.follow(stance.presence, light.flat);
+    for (final model in _models) {
+      model.follow(stance.presence, light.flat);
     }
   }
 
   void _reshape(Shape shape) {
     final first = _shape == null;
     _shape = shape;
-    if (shape is ModelShape) return load(shape);
+    _stand(shape.models);
     _hang(shape.lamps);
     final pieces = shape.pieces;
     final fits =
@@ -601,69 +619,38 @@ class _Body {
     }
   }
 
-  /// Loads its model, also again after an [error].
-  void load(ModelShape shape) {
-    error = null;
-    isLoading = true;
-    unawaited(
-      _show(shape)
-          .onError<Object>((error, stack) {
-            if (_isGone || _shape != shape) return;
-            this.error = error;
-            FlutterError.reportError(
-              FlutterErrorDetails(
-                exception: error,
-                stack: stack,
-                library: "presentor_3d",
-                context: ErrorDescription("while loading $shape"),
-              ),
-            );
-          })
-          .whenComplete(() {
-            if (_isGone || _shape != shape) return;
-            isLoading = false;
-            _changed();
-          }),
-    );
-  }
-
-  Future<void> _show(ModelShape shape) async {
-    final whole = await Node.fromGlbAsset(shape.asset);
-    if (_isGone || _shape != shape) return;
-    final part = shape.part;
-    final model = part == null ? whole : whole.getChildByName(part);
-    if (model == null) {
-      throw FlutterError('The model "${shape.asset}" has no part "$part".');
+  /// Brings the models of its shape to [forms]. One that was there already
+  /// is not loaded again, wherever it stands now.
+  void _stand(List<ModelForm> forms) {
+    final left = _models.toList();
+    _models.clear();
+    for (final form in forms) {
+      final known = left.firstWhereOrNull((it) => it.fits(form));
+      left.remove(known);
+      if (known != null) {
+        _models.add(known..become(form));
+        continue;
+      }
+      final model = _ModelBody(form, _changed);
+      _models.add(model);
+      _node.add(model.node);
     }
-    model.detach();
-    final scale = shape.scale * unitsPerPixel;
-    model.localTransform = Matrix4.diagonal3Values(scale, scale, scale);
-    _clearForm();
-    _node.add(model);
-    _paints.addAll(_ModelPaint.of(model));
-    final bounds = model.combinedWorldBounds;
-    if (bounds != null) {
-      final place = Matrix4.inverted(_node.localTransform);
-      modelBounds = (
-        place.transformed3(bounds.center),
-        (bounds.max - bounds.min).length / 2,
-      );
+    for (final model in left) {
+      model.dispose();
+      _node.remove(model.node);
     }
   }
 
   void _clearForm() {
-    for (final child in _node.children.toList()) {
-      if (!_lamps.any((lamp) => identical(lamp.node, child))) {
-        _node.remove(child);
-      }
+    for (final piece in _pieces) {
+      _node.remove(piece.node);
     }
     _pieces.clear();
-    _paints.clear();
   }
 
   void dispose() {
-    _isGone = true;
     _clearForm();
+    _stand(const []);
     _hang(const []);
     _scene.remove(_node);
   }
@@ -714,6 +701,101 @@ class _LampBody {
   void shine(double much) => _setIntensity(form.strength * much);
 }
 
+/// A finished model of a shape in the engine, which loads itself.
+class _ModelBody {
+  _ModelBody(this._form, this._changed) {
+    become(_form);
+    load();
+  }
+
+  final VoidCallback _changed;
+  ModelForm _form;
+
+  /// Holds it where it stands, also before it is there.
+  final node = Node();
+  final _paints = <_ModelPaint>[];
+  (Vector3, double)? _bounds;
+  bool _isGone = false;
+
+  /// Whether it is still on its way.
+  bool isLoading = false;
+
+  /// Why it is not there, or null.
+  Object? error;
+
+  /// Whether [form] is this model, there or in another place or colour.
+  bool fits(ModelForm form) =>
+      form.asset == _form.asset && form.part == _form.part;
+
+  /// Brings it to the place and the colour of [form], which it [fits].
+  void become(ModelForm form) {
+    _form = form;
+    node.localTransform = form.place;
+  }
+
+  /// Its middle and how far it reaches from there, once it is there.
+  (Vector3, double)? get bounds {
+    final bounds = _bounds;
+    if (bounds == null) return null;
+    final (middle, reach) = bounds;
+    final place = _form.place;
+    return (place.transformed3(middle), reach * place.getMaxScaleOnAxis());
+  }
+
+  void follow(double presence, double flat) {
+    for (final paint in _paints) {
+      paint.follow(presence, flat, _form.tint);
+    }
+  }
+
+  /// Loads it, also again after an [error].
+  void load() {
+    error = null;
+    isLoading = true;
+    unawaited(
+      _show()
+          .onError<Object>((error, stack) {
+            if (_isGone) return;
+            this.error = error;
+            FlutterError.reportError(
+              FlutterErrorDetails(
+                exception: error,
+                stack: stack,
+                library: "presentor_3d",
+                context: ErrorDescription("while loading $_form"),
+              ),
+            );
+          })
+          .whenComplete(() {
+            if (_isGone) return;
+            isLoading = false;
+            _changed();
+          }),
+    );
+  }
+
+  Future<void> _show() async {
+    final whole = await Node.fromGlbAsset(_form.asset);
+    if (_isGone) return;
+    final part = _form.part;
+    final model = part == null ? whole : whole.getChildByName(part);
+    if (model == null) {
+      throw FlutterError('The model "${_form.asset}" has no part "$part".');
+    }
+    model
+      ..detach()
+      ..localTransform = Matrix4.identity();
+    if (model.combinedWorldBounds case final box?) {
+      _bounds = (box.center, (box.max - box.min).length / 2);
+    }
+    node.add(model);
+    _paints.addAll(_ModelPaint.of(model));
+  }
+
+  /// Lets it go, also when it is still on its way.
+  void dispose() => _isGone = true;
+}
+
 /// A material of a finished model, with the looks it was made with.
 class _ModelPaint {
   _ModelPaint(this._material)
@@ -737,20 +819,18 @@ class _ModelPaint {
     yield* model.children.expand(of);
   }
 
-  /// Shows it for [presence], and the more in its own colour the more the
-  /// light is [flat].
-  void follow(double presence, double flat) {
-    final shine = flat > 0 ? _color.scaled(flat) : _shine;
+  /// Shows it for [presence] behind a glass of the colour [tint], and the more
+  /// in its own colour the more the light is [flat].
+  void follow(double presence, double flat, ui.Color tint) {
+    final glass = tint.linear;
+    final own = _color.rgb..multiply(glass);
+    final shine = flat > 0 ? own.scaled(flat) : (_shine.rgb..multiply(glass));
+    final alpha = presence * tint.a;
     _material
-      ..baseColorFactor = Vector4(
-        _color.x,
-        _color.y,
-        _color.z,
-        _color.w * presence,
-      )
+      ..baseColorFactor = Vector4(own.x, own.y, own.z, _color.w * alpha)
       ..emissiveFactor = Vector4(shine.x, shine.y, shine.z, 1)
       ..emissiveTexture = flat > 0 ? _material.baseColorTexture : _shineTexture
-      ..alphaMode = presence < 1 ? AlphaMode.blend : _alphaMode;
+      ..alphaMode = alpha < 1 ? AlphaMode.blend : _alphaMode;
   }
 }
 

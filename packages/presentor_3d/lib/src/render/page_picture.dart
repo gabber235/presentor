@@ -26,8 +26,13 @@ class PagePicture {
   TextureSource? get source => _source;
   TextureSource? _source;
 
+  /// Whether there is something on the surface, or nothing to put there.
+  bool get isThere => _isNothing || _source != null;
+
   /// Whether what is on the surface is what the page shows now.
-  bool get isFresh => !_stale && !_busy && _source != null;
+  bool get isFresh => _isNothing || !_stale && !_busy && _source != null;
+
+  bool get _isNothing => _layer != null && _size.isEmpty;
 
   PageLayer? _layer;
   Size _size = Size.zero;

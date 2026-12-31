@@ -11,7 +11,7 @@ library;
 export "src/light.dart";
 export "src/point_place.dart" show SolidPointPlaces;
 export "src/shape.dart"
-    hide LampForm, LinearColor, ModelShape, Piece, RoughForm, TintedColor;
+    hide LampForm, LinearColor, ModelForm, Piece, RoughForm, TintedColor;
 export "src/shot.dart" hide LegEdit, PathMoment, Sight, SightEdits;
 export "src/solid.dart";
 export "src/space.dart";

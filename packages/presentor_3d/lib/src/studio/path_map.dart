@@ -368,7 +368,7 @@ class _GroundPicture {
 class _Ground {
   factory _Ground.of(Stance stance, RenderSpace view) {
     final shape = stance.shape;
-    if (shape is! ModelShape) {
+    if (shape.models.isEmpty) {
       return _known[shape] ??= _Ground._(
         [for (final form in shape.rough) _bodies[form.corners] ??= _body(form)],
         [

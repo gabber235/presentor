@@ -20,6 +20,7 @@ import "package:vector_math/vector_math.dart" show Matrix4, Vector3;
 
 part "shapes/grown.dart";
 part "shapes/lamp.dart";
+part "shapes/model.dart";
 part "shapes/skin.dart";
 
 /// The small unevenness of a real material, such as the grain of leather or
@@ -284,9 +285,10 @@ sealed class Shape {
   const factory Shape.group(List<Shape> shapes) = _GroupShape;
 
   /// The finished model in the asset [asset], a `glb` file, or the part of
-  /// it called [part]. One unit of the model is [scale] pixels.
+  /// it called [part]. One unit of the model is [scale] pixels. It has no side
+  /// that a page can lie on; a shape next to it in a [Shape.group] may.
   const factory Shape.model(String asset, {String? part, double scale}) =
-      ModelShape;
+      _ModelShape;
 
   /// Two sides of a shape that meet at less than this many degrees are one
   /// smooth side.
@@ -329,13 +331,21 @@ sealed class Shape {
   @internal
   List<LampForm> get lamps => const [];
 
+  /// The finished models in it, which are loaded before it shows.
+  @internal
+  List<ModelForm> get models => const [];
+
   /// How far it rises from the page, in pixels.
   @internal
   double get rise;
 
   /// Whether it lies in the page as it is, give or take what no one sees.
   @internal
-  bool get isFlat => rise < .5;
+  bool get isFlat => rise < .5 && models.isEmpty;
+
+  /// Whether it has a side that a page can lie on.
+  @internal
+  bool get hasFace => true;
 
   /// The size of its upper side, which its page covers.
   @internal
@@ -353,45 +363,6 @@ sealed class Shape {
       Vector3(box.width, box.height, rise).length / 2 * unitsPerPixel,
     );
   }
-}
-
-/// A finished model from an asset.
-@internal
-class ModelShape extends Shape {
-  /// Creates the shape of [part] in [asset].
-  const ModelShape(this.asset, {this.part, this.scale = 100});
-
-  /// The key of the asset.
-  final String asset;
-
-  /// The name of the part, or null for all of it.
-  final String? part;
-
-  /// Pixels per unit of the model.
-  final double scale;
-
-  @override
-  List<Piece> get pieces => const [];
-
-  @override
-  List<(Path, Surface)> get footprint => const [];
-
-  @override
-  double get rise => 1;
-
-  @override
-  bool operator ==(Object other) =>
-      other is ModelShape &&
-      other.asset == asset &&
-      other.part == part &&
-      other.scale == scale;
-
-  @override
-  int get hashCode => Object.hash(asset, part, scale);
-
-  @override
-  String toString() =>
-      part == null ? 'the model "$asset"' : '"$part" of the model "$asset"';
 }
 
 /// The triangles of one surface of a shape, in the engine's axes.
@@ -1156,6 +1127,9 @@ class _GroupShape extends Shape {
   List<LampForm> get lamps => [for (final shape in shapes) ...shape.lamps];
 
   @override
+  List<ModelForm> get models => [for (final shape in shapes) ...shape.models];
+
+  @override
   List<(Path, Surface)> get footprint => [
     for (final shape in shapes) ...shape.footprint,
   ];
@@ -1167,7 +1141,11 @@ class _GroupShape extends Shape {
   double get rise => shapes.map((it) => it.rise).fold(0, max);
 
   @override
-  Size get face => shapes.firstOrNull?.face ?? Size.zero;
+  bool get hasFace => shapes.any((it) => it.hasFace);
+
+  @override
+  Size get face =>
+      shapes.firstWhereOrNull((it) => it.hasFace)?.face ?? Size.zero;
 
   @override
   bool operator ==(Object other) =>
@@ -1214,7 +1192,15 @@ class _TintedShape extends Shape {
   List<LampForm> get lamps => shape.lamps;
 
   @override
+  List<ModelForm> get models => [
+    for (final model in shape.models) model.tinted(tint),
+  ];
+
+  @override
   double get rise => shape.rise;
+
+  @override
+  bool get hasFace => shape.hasFace;
 
   @override
   Size get face => shape.face;
@@ -1263,7 +1249,15 @@ class _PlacedShape extends Shape {
   ];
 
   @override
+  List<ModelForm> get models => [
+    for (final model in shape.models) model.moved(spot.toParent),
+  ];
+
+  @override
   double get rise => spot.z + shape.rise * spot.scale * spot.depth;
+
+  @override
+  bool get hasFace => shape.hasFace;
 
   @override
   Size get face => shape.face;
