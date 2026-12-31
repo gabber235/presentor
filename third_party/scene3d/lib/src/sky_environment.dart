@@ -3,6 +3,8 @@ library;
 
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/render/sky_bake.dart';
+import 'package:scene3d/src/render/sky_mix.dart';
+import 'package:scene3d/src/sky_sources.dart';
 import 'package:scene3d/src/skybox.dart';
 
 /// When a [SkyEnvironment] re-bakes the sky into the scene's lighting.
@@ -72,6 +74,8 @@ class SkyEnvironment {
   bool _everBaked = false;
   DateTime? _lastBake;
   final SkyBakeJob _job = SkyBakeJob();
+  SkyMix? _mix;
+  bool _isMixCold = false;
 
   // The empty environment handed to the sky fragment's bind during a bake (a
   // sky baked into the environment cannot sample the environment it is
@@ -83,6 +87,7 @@ class SkyEnvironment {
   // A restored graphics context holds no finished bake and no partial one.
   void _restart() {
     _everBaked = false;
+    _mix = null;
     _job.cancel();
   }
 
@@ -99,7 +104,12 @@ class SkyEnvironment {
   /// [SkyBakeJob]: one GPU pass per frame, published only when the cycle
   /// completes, so a re-bake never spikes a frame and a partial result is
   /// never visible.
+  ///
+  /// A gradient sky without a sun disk follows its colors in the same frame,
+  /// see [SkyMix].
   EnvironmentMap? bakeIfDue(DateTime now) {
+    if (SkyMix.fits(source)) return _mixIfDue(now);
+    _mix = null;
     if (!_everBaked) {
       _everBaked = true;
       _dirty = false;
@@ -123,6 +133,31 @@ class SkyEnvironment {
       prefilteredRadiance: done.atlas,
       diffuseShTexture: done.sh,
     );
+  }
+
+  EnvironmentMap? _mixIfDue(DateTime now) {
+    final isWarm = EnvironmentMap.isContextWarm;
+    final held = _mix;
+    final fits =
+        held != null &&
+        held.faceResolution == faceResolution &&
+        held.equirectWidth == equirectWidth &&
+        !(_isMixCold && isWarm);
+    if (fits && !_isDue(now)) return null;
+    _job.cancel();
+    _everBaked = false;
+    _dirty = false;
+    _lastBake = now;
+    if (!fits) _isMixCold = !isWarm;
+    final mix = fits
+        ? held
+        : _mix = SkyMix(
+            faceResolution: faceResolution,
+            equirectWidth: equirectWidth,
+            onLost: _restart,
+          );
+    mix.show(source as GradientSkySource);
+    return mix.environment;
   }
 
   bool _isDue(DateTime now) {

@@ -23,6 +23,7 @@ The settings of `LightTuning` start at the values of the original, except where 
 - `FragmentLight.still` and `FragmentLight.waits`: the app can hand over other shapes that stand still, and can have the rays skip a frame that has other heavy work.
 - `material_lighting.glsl`: an opaque surface that faces away from a lamp skips it before it looks for its shadow.
 - `quickShadows`, `fewerShadowSamples`, `smoothShadows` (`material_shadow_sampling.glsl`, `light.dart`, `punctual_lights.dart`): stop early inside a shadow, and hide the steps of a thin edge.
+- `sky_mix.dart`, `flutter_scene_sky_mix.frag`, `flutter_scene_sky_mix_cube.frag` (new), `sky_environment.dart`: what surfaces mirror of a gradient sky without a sun disk is mixed anew in every frame its colors change. The original bakes it anew over sixteen frames and shows it at once, so a sky that kept changing lit the scene in steps. A frame costs less, too.
 - `dimsMirror`: rough surfaces mirror less where little light arrives.
 - `lens`, `edgeFinish`, `Scene.toneMappingStrength` (`resolve_pass.dart`, `resolve_info.dart`, `flutter_scene_resolve.frag`): soften the finest edges, choose the last edge filter, and fade the tone mapping out for a picture that has to match flat colors.
 

@@ -2,6 +2,7 @@ import "dart:math" hide Rectangle;
 
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Switch;
+import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
 import "package:scene3d/src/render/irradiance_field.dart";
 
@@ -320,6 +321,58 @@ void main() {
         reason: "The desk lies under it all, out of the light at $index",
       );
     }
+  });
+
+  testWidgets("a sky that changes evenly lights evenly", (tester) async {
+    Light dawn(double t) {
+      final color = Color.lerp(Colors.black, const Color(0xffa0a0a0), t)!;
+      return Light(
+        sun: 0,
+        sky: Sky(zenith: color, horizon: color, ground: color),
+      );
+    }
+
+    final room = Space(
+      "room",
+      camera: const Shot.at(320, 180, height: 380, tilt: 35),
+      light: dawn(0),
+    );
+    final stage = Stage(tester, [
+      room,
+      Solid(
+        "floor",
+        const Spot(320, 180),
+        (read) => const Shape.box(640, 360, 4, surface: Surface(Colors.white)),
+        space: room,
+      ),
+    ], use: DrawnFor.film);
+    await stage.show();
+    double floor() {
+      var sum = 0.0;
+      for (var x = 20.0; x < 640; x += 10) {
+        for (var y = 260.0; y < 350; y += 10) {
+          sum += stage.at(x, y).r;
+        }
+      }
+      return sum;
+    }
+
+    final steps = <double>[];
+    var before = floor();
+    for (var frame = 1; frame <= 48; frame++) {
+      stage.signals.set(room.light, dawn(frame / 48));
+      await stage.step();
+      final now = floor();
+      if (frame > 16) steps.add(now - before);
+      before = now;
+    }
+    final usual = ([...steps]..sort())[steps.length ~/ 2];
+    expect(usual, greaterThan(0), reason: "The sky lights the floor");
+    expect(
+      steps.reduce(max),
+      lessThan(usual * 2),
+      reason: "No picture should bring the light of all others: $steps",
+    );
   });
 
   testWidgets("light passes what can be seen through", (tester) async {

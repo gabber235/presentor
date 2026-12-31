@@ -1031,6 +1031,11 @@ base class EnvironmentMap {
   static final List<EnvironmentMap> _coldBuiltEnvironments = <EnvironmentMap>[];
   static bool _contextWarm = false;
 
+  /// Whether what is baked now comes out right. Only a web context starts
+  /// cold.
+  @internal
+  static bool get isContextWarm => !kIsWeb || _contextWarm;
+
   void _registerForWarmupRebakeIfCold(gpu.Texture? source, bool isLinear) {
     // Only the web backend has the cold-context prefilter problem; elsewhere
     // the source is never retained and nothing is re-baked.

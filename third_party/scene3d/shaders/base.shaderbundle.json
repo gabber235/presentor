@@ -235,6 +235,14 @@
     "type": "fragment",
     "file": "shaders/flutter_scene_splats.frag"
   },
+  "SkyMixFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_sky_mix.frag"
+  },
+  "SkyMixCubeFragment": {
+    "type": "fragment",
+    "file": "shaders/flutter_scene_sky_mix_cube.frag"
+  },
   "CopyFragment": {
     "type": "fragment",
     "file": "shaders/flutter_scene_copy.frag"
