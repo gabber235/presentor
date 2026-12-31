@@ -464,6 +464,19 @@ void main() {
         );
       });
 
+      test("is tried without playing the slide when only widgets read it", () {
+        final before = Playthrough(chapters)..playAhead(() => true);
+        final tried = before.trying(
+          Overrides({StudioSetting.knob.on("size"): 2.0}),
+          chapter: 1,
+        );
+        expect(
+          tried.shares(1, before),
+          isTrue,
+          reason: "a slide whose script does not read it goes as it did",
+        );
+      });
+
       test("is tried on a later slide with what it left there", () {
         final before = Playthrough([
           ...chapters,

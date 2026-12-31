@@ -72,7 +72,7 @@ class Playthrough {
       _signals = Signals(overrides: overrides),
       _start = before._start,
       _forecast = null {
-    final changed = min(before._firstChanged(overrides), chapter);
+    final changed = before._firstChanged(overrides);
     _keep(before, min(changed, before._steps.length));
     if (changed < chapter) _rejoins = (before: before, chapter: chapter);
   }
@@ -488,8 +488,8 @@ extension PlaythroughEngine on Playthrough {
   /// follows while a value is dragged: it plays the first chapter they change
   /// again and then goes on at [chapter], with what that left another way.
   /// What a chapter between the two makes of it shows only in the whole play
-  /// ([withOverrides]). A play they do not change at all until [chapter] is
-  /// at once there.
+  /// ([withOverrides]). A play they do not change up to [chapter], such as when
+  /// only widgets read the value, is at once there.
   Playthrough trying(Overrides overrides, {required int chapter}) {
     _playTo(chapter);
     return Playthrough._trying(this, overrides, chapter);
