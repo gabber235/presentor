@@ -27,8 +27,18 @@ class Stage {
 
   Future<void> show() => showAll(tester, [this]);
 
+  /// Shows its first frame, without waiting for what comes later.
+  Future<void> start() => _start(tester, [this]);
+
   /// Shows [stages] below each other.
   static Future<void> showAll(WidgetTester tester, List<Stage> stages) async {
+    await _start(tester, stages);
+    for (final stage in stages) {
+      await stage.settle();
+    }
+  }
+
+  static Future<void> _start(WidgetTester tester, List<Stage> stages) async {
     tester.view
       ..physicalSize = Size(size.width, size.height * stages.length)
       ..devicePixelRatio = 1;
@@ -42,9 +52,6 @@ class Stage {
         ),
       );
     });
-    for (final stage in stages) {
-      await stage.settle();
-    }
   }
 
   Widget get _view => SizedBox.fromSize(

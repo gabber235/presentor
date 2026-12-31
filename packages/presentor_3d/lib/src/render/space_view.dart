@@ -686,13 +686,21 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   @override
   bool get isReady =>
       error != null && identical(error, _told) ||
-      _now.isFlat ||
+      _now.isFlat && _hasLayers ||
       error == null &&
           _canShow &&
           _scene!.isReady &&
           !_owes &&
           identical(_drawn, _now) &&
           !_isSettling;
+
+  /// Whether what the space draws around its solids is on the slide as it is
+  /// now. It may have to load first, also while the solids lie flat.
+  bool get _hasLayers =>
+      space.behind == null && space.front == null || identical(_layered, _now);
+
+  /// What [Space.behind] and [Space.front] last drew.
+  _Moment? _layered;
 
   @override
   String get waitsFor {
@@ -832,6 +840,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _paintLayer(_seen.behind, context.canvas, offset);
     _paintSolids(context.canvas, offset);
     _paintLayer(_seen.front, context.canvas, offset);
+    if (_scene != null) _layered = _seen;
     if (error != null) _paintError(context.canvas, offset);
   }
 
@@ -1046,7 +1055,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     final found = scene.hit(position, size);
     if (found == null) return null;
     final (solid, spot) = found;
-    final page = pageSizeOf(solid);
+    final page = shapeOf(solid).face;
     Matrix4? toPage;
     if (spot != null && !page.isEmpty) {
       Offset? next(Offset step) {
