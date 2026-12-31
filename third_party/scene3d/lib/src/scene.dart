@@ -2416,6 +2416,11 @@ base class Scene implements SceneGraph {
   /// converge in over the hysteresis tail.
   void invalidateGlobalIllumination() => _loseIrradiance();
 
+  /// Draws parts at the same depth in the order of the scene again, whatever
+  /// was in view before, so that a picture by itself does not depend on the
+  /// pictures before it.
+  void resetDrawOrder() => renderScene.places.clear();
+
   void _loseIrradiance() {
     _heldIrradiance = null;
     _irradianceField.invalidate();

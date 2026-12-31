@@ -567,6 +567,7 @@ class ScenePass extends RenderGraphPass {
       _layerMask,
       _cullingPlanes,
       !_includeOffscreen,
+      places: _renderScene.places,
       cameraTransform: _cameraTransform,
       displayReferredCameraTransform: _displayReferredCameraTransform,
       debugView: _debugView,

@@ -498,8 +498,13 @@ class DepthPrepass extends RenderGraphPass {
     );
 
     final items = mrtItems;
+    final places = _renderScene.places;
+    for (final item in items) {
+      places.add(item.geometry, item);
+    }
+    places.settle();
     items.sort((a, b) {
-      var cmp = a.geometryIdentity.compareTo(b.geometryIdentity);
+      var cmp = places[a.geometry].compareTo(places[b.geometry]);
       if (cmp != 0) return cmp;
       cmp = (a.isMoving ? 1 : 0).compareTo(b.isMoving ? 1 : 0);
       if (cmp != 0) return cmp;

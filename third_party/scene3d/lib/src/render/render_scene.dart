@@ -30,6 +30,7 @@ import 'package:scene3d/src/render/custom_render_pass.dart';
 import 'package:scene3d/src/render/instance_packing.dart'
     show invalidateRetainedInstanceData, updateRetainedInstanceRanges;
 import 'package:scene3d/src/mesh_draw.dart';
+import 'package:scene3d/src/render/draw_order.dart';
 import 'package:scene3d/src/render/lod.dart';
 import 'package:scene3d/src/render/render_layers.dart';
 import 'package:scene3d/src/render_view.dart';
@@ -726,6 +727,9 @@ class RenderItem {
 class RenderScene {
   /// Every registered render item, in no particular order.
   final List<RenderItem> items = [];
+
+  /// The order in which the passes draw groups of [items].
+  final SharedPlaces places = SharedPlaces();
 
   /// Skins whose joint matrices this frame's pre-pass computed but has not
   /// uploaded yet (see [flushJointUploads]).

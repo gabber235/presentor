@@ -23,6 +23,7 @@ import 'package:scene3d/src/render/projection_params.dart';
 import 'package:scene3d/src/render/custom_render_pass.dart';
 import 'package:scene3d/src/render/depth_raster.dart';
 import 'package:scene3d/src/render/debug_view.dart';
+import 'package:scene3d/src/render/draw_order.dart';
 import 'package:scene3d/src/render/draw_recorder.dart';
 import 'package:scene3d/src/mesh_draw.dart';
 import 'package:scene3d/src/render/mesh_draw_selection.dart';
@@ -36,7 +37,6 @@ import 'package:scene3d/src/render/frame_transients.dart';
 import 'package:scene3d/src/render/instance_batching.dart';
 import 'package:scene3d/src/shaders.dart';
 import 'package:scene3d/src/render/uniform_slots.dart';
-import 'package:scene3d/src/node.dart' show Node;
 
 /// A deferred opaque draw. Holds the [RenderItem] (instanced or not), its
 /// resolved pipeline, a per-pipeline grouping key, and the camera
@@ -49,14 +49,11 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
     this.fade,
     gpu.RenderPipeline pipeline,
     this.coveragePipeline,
-    this.pipelineKey,
     this.windingFlipped,
   ) : _item = item,
       _geometry = geometry,
       _material = material,
-      _pipeline = pipeline,
-      geometryKey = identityHashCode(geometry),
-      materialKey = identityHashCode(material);
+      _pipeline = pipeline;
   RenderItem? _item;
   RenderItem get item => _item!;
   @override
@@ -79,7 +76,6 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
   // The coverage pre-draw's pipeline for a surface that cuts itself out, or
   // null when the draw covers its whole geometry.
   gpu.RenderPipeline? coveragePipeline;
-  late int pipelineKey;
   late bool windingFlipped;
 
   // View depth, NaN until the sort first needs it. Depth is the last
@@ -93,7 +89,6 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
     double fade,
     gpu.RenderPipeline pipeline,
     gpu.RenderPipeline? coveragePipeline,
-    int pipelineKey,
     bool windingFlipped,
   ) {
     _item = item;
@@ -102,18 +97,14 @@ base class _OpaqueRecord implements OpaqueBatchRecord {
     this.fade = fade;
     _pipeline = pipeline;
     this.coveragePipeline = coveragePipeline;
-    this.pipelineKey = pipelineKey;
     depth = double.nan;
     this.windingFlipped = windingFlipped;
-    geometryKey = identityHashCode(geometry);
-    materialKey = identityHashCode(material);
   }
 
-  // Identity sort keys, cached at submit time rather than recomputed per
-  // comparison. The opaque sort reads them O(n log n) times, and
-  // identityHashCode is a runtime call that installs a hash in the object
-  // header on first use, so computing them once per record keeps the
-  // comparator to plain integer compares.
+  // The places of what the draw shares with others, looked up once per flush
+  // so that the comparator, which reads them O(n log n) times, keeps to plain
+  // integer compares.
+  late int pipelineKey;
   late int geometryKey;
   late int materialKey;
   @override
@@ -292,18 +283,6 @@ base class _ScreenCoverage {
     if (width >= 32) return 0xffffffff;
     return ((1 << width) - 1) << left;
   }
-}
-
-/// Orders [a] and [b] by their nodes' place in the scene's pre-order walk,
-/// then by creation, the tie-break after every other draw sort key.
-@internal
-int compareTreeOrder(RenderItem a, RenderItem b) {
-  final nodeA = a.sourceNode;
-  final nodeB = b.sourceNode;
-  final byTree = (nodeA is Node ? nodeA.treeIndex : -1).compareTo(
-    nodeB is Node ? nodeB.treeIndex : -1,
-  );
-  return byTree != 0 ? byTree : a.sequence.compareTo(b.sequence);
 }
 
 int _sceneColorBatchEnd<T>(
@@ -849,6 +828,7 @@ base class SceneEncoder {
     this._layerMask,
     this._cullingPlanes,
     this._cullInstances, {
+    required SharedPlaces places,
     Matrix4? cameraTransform,
     Matrix4? displayReferredCameraTransform,
     DebugViewFrame? debugView,
@@ -856,6 +836,7 @@ base class SceneEncoder {
     Frustum? cullingFrustum,
   }) : _renderPass = renderPass,
        _transientsBuffer = transientsBuffer,
+       _places = places,
        _debugView = debugView,
        _primaryView = primaryView {
     currentSceneEncoderViewport = _dimensions;
@@ -880,6 +861,8 @@ base class SceneEncoder {
     _renderPass.setDepthCompareOperation(_raster.nearerOrEqual);
   }
 
+  // The order of the groups that the opaque draws form.
+  final SharedPlaces _places;
   final Camera _camera;
   late final Vector3 _cameraPosition;
   late final Vector3 _cameraForward;
@@ -1157,7 +1140,6 @@ base class SceneEncoder {
           fade,
           pipeline,
           coveragePipeline,
-          identityHashCode(pipeline),
           item.windingFor(geometry),
         ),
       );
@@ -1255,7 +1237,6 @@ base class SceneEncoder {
     double fade,
     gpu.RenderPipeline pipeline,
     gpu.RenderPipeline? coveragePipeline,
-    int pipelineKey,
     bool windingFlipped,
   ) {
     if (_opaqueRecordPool.isEmpty) {
@@ -1266,7 +1247,6 @@ base class SceneEncoder {
         fade,
         pipeline,
         coveragePipeline,
-        pipelineKey,
         windingFlipped,
       );
     }
@@ -1277,7 +1257,6 @@ base class SceneEncoder {
       fade,
       pipeline,
       coveragePipeline,
-      pipelineKey,
       windingFlipped,
     );
   }
@@ -2286,6 +2265,19 @@ base class SceneEncoder {
     // items' own light lists neither order nor split the opaque runs.
     final froxelLighting = _lighting.froxels != null;
     final sortWatch = profileRendering ? (Stopwatch()..start()) : null;
+    for (final record in _opaqueRecords) {
+      _places
+        ..add(record.pipeline, record.item)
+        ..add(record.material, record.item)
+        ..add(record.geometry, record.item);
+    }
+    _places.settle();
+    for (final record in _opaqueRecords) {
+      record
+        ..pipelineKey = _places[record.pipeline]
+        ..materialKey = _places[record.material]
+        ..geometryKey = _places[record.geometry];
+    }
     _opaqueRecords.sort((a, b) {
       final byOrder = _compareRenderOrder(
         a.material,

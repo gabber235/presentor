@@ -225,8 +225,13 @@ class VelocityPass extends RenderGraphPass {
     final skinnedModelInfo = Float32List(40);
     final unskinnedModelInfo = Float32List(8);
 
+    final places = _renderScene.places;
+    for (final item in movingItems) {
+      places.add(item.geometry, item);
+    }
+    places.settle();
     movingItems.sort((a, b) {
-      var cmp = a.geometryIdentity.compareTo(b.geometryIdentity);
+      var cmp = places[a.geometry].compareTo(places[b.geometry]);
       if (cmp != 0) return cmp;
       cmp = (a.windingFlipped ? 1 : 0).compareTo(b.windingFlipped ? 1 : 0);
       if (cmp != 0) return cmp;

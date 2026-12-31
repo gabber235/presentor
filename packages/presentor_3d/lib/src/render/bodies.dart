@@ -318,10 +318,13 @@ class SpaceScene {
 
   int _step = 1;
 
-  /// Forgets the light and the mirrors of the pictures before, so that the next
-  /// one starts as the first one did and never shows what was drawn earlier.
+  /// Forgets the light, the mirrors and the drawing order of the pictures
+  /// before, so that the next one starts as the first one did and never shows
+  /// what was drawn earlier.
   void startAnew() {
-    _scene.invalidateGlobalIllumination();
+    _scene
+      ..invalidateGlobalIllumination()
+      ..resetDrawOrder();
     _room?.discardCapture();
     _mirrored = null;
   }

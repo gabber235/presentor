@@ -49,3 +49,4 @@ The settings of `LightTuning` start at the values of the original, except where 
 ## Faults of the original
 
 - `flutter_scene_irradiance_blend_depth.frag`, always: a probe that starts anew takes its first distances as they are. The original mixed them with whatever the texture held, and one value that is no number stayed for ever, which shows as black cells.
+- `draw_order.dart`, `render_scene.dart`, `scene.dart`, `scene_encoder.dart`, `scene_pass.dart`, `depth_prepass.dart`, `velocity_pass.dart`, always: groups of draws go in the order in which the scene's walk first meets what they share, and keep it for as long as the scene lives. The original sorts them by identity hash, which is another one in every run, so chance decided which of two parts at the same depth was seen. `Scene.resetDrawOrder` gives the order out anew, for a picture that stands by itself.
