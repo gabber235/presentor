@@ -38,6 +38,7 @@ The settings of `LightTuning` start at the values of the original, except where 
 - `SurfaceGrain` on `PhysicallyBasedMaterial` (`physically_based_material.dart`, `texture_transform_cache.dart`, `grain.glsl`, `flutter_scene_standard.frag`): fine bumps and uneven patches worked out in the shader from the place on the object, without a texture. A material without it draws as before.
 - `ReflectionProbeComponent.perSurface` (`reflection_probe_component.dart`, `light.dart`, `engine_lighting.dart`, `scene.dart`, `material_scene_inputs.glsl`, `material_lighting.glsl`): every surface decides by its own place whether it mirrors what the probe captured. The original lets the camera decide for the whole view, so one picture could not show a room and the world outside it. What the capture sees through an opening is the environment, not black.
 - `scene.dart`: what a probe captures is lit by the traced light of the picture before. The original lit it with the open sky alone, so a mirror in a dark room showed bright walls.
+- `fragment_light.dart`, `flutter_scene_light_trace.frag`: a material can be loose. A probe inside a loose form measures the light around that form instead of resting, so a hand that passes over a probe no longer changes the light of the whole cell from one picture to the next.
 - `material_shadow_sampling.glsl`: with `smoothShadows`, a shadow with an edge wider than 16 dots of its map is read with one smooth read per sample, which hides the pattern of the samples.
 
 ## Faults of the original

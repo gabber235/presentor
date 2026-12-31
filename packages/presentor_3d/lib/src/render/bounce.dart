@@ -1,3 +1,5 @@
+import "dart:math";
+
 import "package:flutter/foundation.dart";
 import "package:flutter_scene/scene.dart" hide Surface;
 import "package:presentor_3d/src/render/light_tree.dart";
@@ -26,7 +28,7 @@ class Bounce {
     materials: Float32List(8),
   )..relocates = false;
 
-  List<(Surface, bool isOpen)> _surfaces = const [];
+  List<(Surface, _Sides)> _surfaces = const [];
   List<_Form> _forms = const [];
 
   /// How all stands, while the light knows some of it only nearly.
@@ -70,17 +72,27 @@ class Bounce {
           for (final form in rough.forms) (form, toSpace),
     ];
     if (parts.isEmpty) return;
-    _color([for (final (form, _) in parts) (form.surface, form.isOpen)]);
+    _color([
+      for (final (form, toSpace) in parts)
+        (
+          form.surface,
+          form.isOpen
+              ? _Sides.both
+              : room != null && form.isLooseIn(room, toSpace)
+              ? _Sides.loose
+              : _Sides.outside,
+        ),
+    ]);
     _stand([for (final (form, toSpace) in parts) (form.corners, toSpace)]);
   }
 
-  void _color(List<(Surface, bool isOpen)> surfaces) {
+  void _color(List<(Surface, _Sides)> surfaces) {
     if (listEquals(surfaces, _surfaces)) return;
     _surfaces = surfaces;
     _light.materials = Float32List.fromList([
-      for (final (surface, isOpen) in surfaces) ...[
+      for (final (surface, sides) in surfaces) ...[
         ...surface.color.linear.storage,
-        if (isOpen) 1 else 0,
+        sides.mark,
         ...surface.color.linear.scaled(surface.glow).storage,
         0,
       ],
@@ -185,6 +197,19 @@ class Bounce {
   ]);
 }
 
+/// From where the rays meet a form, with its [mark] in the materials.
+enum _Sides {
+  outside(0),
+  both(1),
+
+  /// From outside too, but a point inside it measures the light around it.
+  loose(-1);
+
+  const _Sides(this.mark);
+
+  final double mark;
+}
+
 /// What light bounces off of one shape, and the ball around it.
 class _Rough {
   _Rough(Shape shape)
@@ -196,18 +221,10 @@ class _Rough {
 
   final List<RoughForm> forms;
 
-  static final _balls = Expando<(Vector3, double)>();
-
-  /// Another tint gives other forms with the same corners.
-  late final (Vector3, double) _ball = _balls[forms.first.corners] ??= () {
-    final box = Aabb3.minMax(
-      Vector3.all(double.infinity),
-      Vector3.all(double.negativeInfinity),
-    );
+  late final (Vector3, double) _ball = () {
+    final box = Aabb3.copy(forms.first.box);
     for (final form in forms) {
-      for (var at = 0; at < form.corners.length; at += 3) {
-        box.hullPoint(Vector3.array(form.corners, at));
-      }
+      box.hull(form.box);
     }
     return (box.center, (box.max - box.min).length / 2);
   }();
@@ -221,6 +238,33 @@ class _Rough {
     final nearest = at.clone()..clamp(from, to);
     return at.distanceTo(nearest) - reach * toSpace.getMaxScaleOnAxis() <
         from.distanceTo(to);
+  }
+}
+
+extension on RoughForm {
+  static final _boxes = Expando<Aabb3>();
+
+  /// The box around it. Another tint gives other forms with the same corners.
+  Aabb3 get box => _boxes[corners] ??= () {
+    final box = Aabb3.minMax(
+      Vector3.all(double.infinity),
+      Vector3.all(double.negativeInfinity),
+    );
+    for (var at = 0; at < corners.length; at += 3) {
+      box.hullPoint(Vector3.array(corners, at));
+    }
+    return box;
+  }();
+
+  /// Whether it is too small to part [room], as a wall does: less than half as
+  /// long as the room is on its shortest side.
+  bool isLooseIn((Vector3 from, Vector3 to) room, Matrix4 toSpace) {
+    final (from, to) = room;
+    final across = to - from;
+    final shortest = min(across.x, min(across.y, across.z));
+    final long = box.max - box.min;
+    return max(long.x, max(long.y, long.z)) * toSpace.getMaxScaleOnAxis() <
+        shortest / 2;
   }
 }
 

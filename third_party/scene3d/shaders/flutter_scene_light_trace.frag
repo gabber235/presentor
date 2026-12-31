@@ -96,6 +96,14 @@ int TreeBase(vec4 tree, highp vec3 direction) {
   return order * int(tree.x);
 }
 
+// The first of the two texels of the material of triangle [texel]: its albedo,
+// and in w 1 when it is lit from both sides or -1 when it is loose.
+highp vec4 SurfaceOf(bool moving, int texel) {
+  return At(false, int(info.still.w) + int(At(moving, texel).w) * 2);
+}
+
+// A ray that starts inside something loose leaves it unseen, so that a probe
+// the thing passes over goes on measuring the light around it.
 Hit Trace(highp vec3 origin, highp vec3 direction, highp float reach,
           bool any_hit) {
   Hit hit;
@@ -147,7 +155,8 @@ Hit Trace(highp vec3 origin, highp vec3 direction, highp float reach,
         highp float v = dot(direction, q) * inverse_det;
         highp float t = dot(e2, q) * inverse_det;
         if (inverse_det != 0.0 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 &&
-            t > 1e-5 && t < hit.t) {
+            t > 1e-5 && t < hit.t &&
+            (any_hit || det > 0.0 || SurfaceOf(moving, texel).w > -0.5)) {
           hit.t = t;
           hit.texel = texel;
           hit.moving = moving;

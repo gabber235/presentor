@@ -29,8 +29,11 @@ typedef LightTreeData = ({
 ///
 /// The app hands over the shapes that light bounces off, already in the world:
 /// a tree of what stands still with the materials, 8 floats each (albedo and 1
-/// when two-sided, then emission), and each frame a tree of what moves. A
-/// triangle's fourth value is its material.
+/// when two-sided or -1 when loose, then emission), and each frame a tree of
+/// what moves. A triangle's fourth value is its material.
+///
+/// A probe inside a closed form is of no use and rests. One inside a loose form
+/// measures the light around that form instead, as if it were not there.
 class FragmentLight {
   FragmentLight({required LightTreeData still, required Float32List materials})
     : _still = still,

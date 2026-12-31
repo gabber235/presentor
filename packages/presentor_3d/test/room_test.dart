@@ -353,6 +353,31 @@ void main() {
     );
   });
 
+  testWidgets("light gets below a thing that hangs in a room", (tester) async {
+    final stage = Stage(
+      tester,
+      _room(
+        "hangs",
+        const Light(sun: 0),
+        camera: Shot.from(const (317, 420, 70), to: const (317, 183, 10)),
+        things: [
+          const Shape.box(
+            56,
+            56,
+            12,
+            surface: _pale,
+          ).at(const Spot(-3, 3, z: -62)),
+        ],
+      ),
+    );
+    await stage.show();
+    expect(
+      _light(stage.at(320, 185)),
+      greaterThan(.01),
+      reason: "What light is around the thing should get below it",
+    );
+  });
+
   testWidgets("the floor of a room is in the shade from close by too", (
     tester,
   ) async {
