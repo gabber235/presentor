@@ -44,6 +44,27 @@ extension SpaceKnobs on Space {
   ///
   /// yield room.look(ref.read(low), 4.seconds);
   /// ```
+  ///
+  /// A shot that is worked out from another one, such as by [Shot.shifted] or
+  /// [Shot.relativeTo], has no numbers of its own. Give the one it is worked
+  /// out from here, and work it out where the setting is read. Both go at the
+  /// top of a file, where Dart makes each when it is first used:
+  ///
+  /// ```dart
+  /// const behind = Shot.at(960, 540, height: 900, turn: 200, tilt: 70);
+  ///
+  /// final bumps = Signal.constant(0.0);
+  ///
+  /// final chase = air.shotKnob("chase", behind);
+  ///
+  /// final Space air = Space(
+  ///   "air",
+  ///   follows: Signal.derived(
+  ///     (signals) => signals.read(chase).shifted(0, 0, signals.read(bumps)),
+  ///     initialValue: behind,
+  ///   ),
+  /// );
+  /// ```
   Knob<Shot> shotKnob(String name, Shot fallback, {String? label}) =>
       _ShotKnob(this, name, fallback, label: label);
 
@@ -62,8 +83,8 @@ extension SpaceKnobs on Space {
   Knob<Light> lightKnob(String name, Light fallback, {String? label}) =>
       _LightKnob(this, name, fallback, label: label);
 
-  /// What Studio changes of the [ShotPath] this space [Space.follows], in one
-  /// line of its settings and on the slide.
+  /// What Studio changes of the [ShotPath] the camera of this space goes along,
+  /// in one line of its settings and on the slide.
   ///
   /// Where the playhead is, the picture is looked around, moved and brought
   /// closer by dragging, which changes the shot of the path there is most of in
@@ -71,12 +92,19 @@ extension SpaceKnobs on Space {
   /// a block for every way it goes, to change when it begins and ends.
   ///
   /// Read it where the path is, and list it in [Deck.controls] or
-  /// [Slide.controls]:
+  /// [Slide.controls]. The space and its setting need each other, so both go at
+  /// the top of a file, where Dart makes each when it is first used:
   ///
   /// ```dart
+  /// final seconds = Signal.constant(0.0);
+  ///
+  /// final flight = ShotPath(const Shot.at(960, 540, height: 900), const [
+  ///   ShotLeg(0, 6, Shot.at(500, 300, height: 200, tilt: 40), id: "door"),
+  /// ]);
+  ///
   /// final camera = room.pathKnob("camera");
   ///
-  /// final room = Space(
+  /// final Space room = Space(
   ///   "room",
   ///   follows: Signal.derived(
   ///     (signals) => flight
@@ -137,9 +165,19 @@ class _SpotKnob extends Knob<Spot> {
 
 class _ShotKnob extends Knob<Shot> {
   _ShotKnob(this.space, super.name, super.fallback, {super.label})
-    : super(kind: ShotKind(fallback));
+    : super(kind: ShotKind(_withNumbers(name, fallback)));
 
   final Space space;
+
+  static Shot _withNumbers(String name, Shot shot) => shot.hasNumbers
+      ? shot
+      : throw ArgumentError.value(
+          shot,
+          "fallback",
+          'The shot of "$name" is worked out from another one, so it has no '
+              "numbers to change. Give the other one here, and shift it or "
+              "take it from a place where the setting is read",
+        );
 
   @override
   Widget buildHandle(BuildContext context, KnobEdit<KnobValues> edit) =>

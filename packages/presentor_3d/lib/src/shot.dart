@@ -107,6 +107,11 @@ sealed class Shot {
   @internal
   Map<String, double> get numbers;
 
+  /// Whether it has [numbers] to change. One that is worked out from others
+  /// has none.
+  @internal
+  bool get hasNumbers => true;
+
   /// This shot with other [numbers], all of them.
   @internal
   Shot having(Map<String, double> numbers);
@@ -629,6 +634,9 @@ class _ExactShot extends Shot {
 /// anyone could change.
 abstract class _MadeShot extends Shot {
   const _MadeShot();
+
+  @override
+  bool get hasNumbers => false;
 
   @override
   Map<String, double> get numbers => throw _unnamed;
