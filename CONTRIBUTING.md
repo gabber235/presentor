@@ -53,7 +53,9 @@ flutter test                                        # the framework
 (cd examples/starlink && flutter test)
 (cd examples/presentor_tour && flutter test)
 (cd examples/presentor_banner && flutter test)
-(cd apps/launcher && flutter test --exclude-tags guard)
+(cd apps/launcher && flutter test --exclude-tags "guard || space")
+(cd packages/presentor_3d && flutter test --enable-impeller --enable-flutter-gpu)
+(cd apps/launcher && flutter test --enable-impeller --enable-flutter-gpu --tags space)
 dart run packages/presentor_cli/bin/presentor.dart help
 ```
 

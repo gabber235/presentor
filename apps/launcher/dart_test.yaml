@@ -3,3 +3,5 @@ tags:
   golden:
   # Plays every talk; CI runs it for core or launcher changes and nightly.
   guard:
+  # Draws the talks with 3D; runs with --enable-impeller --enable-flutter-gpu.
+  space:

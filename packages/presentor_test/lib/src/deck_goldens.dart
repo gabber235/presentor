@@ -16,7 +16,8 @@ extension DeckGoldens on Deck {
   /// Slides are drawn light; with [dark] each slide is also drawn dark at its
   /// last stage, named like `04_problem_gap_slide_dark.png`. Slides are shown with
   /// [buildSlide] at [canvasSize], drawn at [scale] to keep the files small,
-  /// with their images loaded, live content ([LiveOnly]) replaced by its
+  /// with their images loaded and everything on them ready ([GettingReady]),
+  /// live content ([LiveOnly]) replaced by its
   /// placeholder, the clock fixed at [now], or at [Take.now], and [random]
   /// seeded, as [DeckStills.repeatable] does, so every run draws the same
   /// image.
@@ -44,6 +45,7 @@ extension DeckGoldens on Deck {
       testWidgets(
         "$title slide ${index + 1} ($id)$skipped",
         skip: reason != null,
+        timeout: _timeout,
         (tester) => tester.compareGoldens(
           this,
           index,
@@ -57,6 +59,7 @@ extension DeckGoldens on Deck {
       testWidgets(
         "$title slide ${index + 1} ($id) dark$skipped",
         skip: reason != null,
+        timeout: _timeout,
         (tester) => tester.compareGoldens(
           this,
           index,
@@ -70,6 +73,10 @@ extension DeckGoldens on Deck {
     }
   }
 }
+
+/// How long the pictures of one slide may take: every one with 3D takes minutes
+/// where no graphics card draws it.
+const _timeout = Timeout(Duration(minutes: 40));
 
 extension on WidgetTester {
   /// Compares slide [index] of [deck] with `$path.png`, or with
@@ -93,6 +100,7 @@ extension on WidgetTester {
       index,
       now: now,
       brightness: brightness,
+      isPictured: !stages,
     );
     final shown = stages
         ? List<int?>.generate(stageCount ?? 1, (stage) => stage)
@@ -117,22 +125,32 @@ extension on WidgetTester {
   /// Shows slide [index] of [deck] at [stage], or at its last stage, in
   /// [brightness], once it settled and its images loaded, with the same
   /// random choices every time. Returns the stage count the slide reported.
+  /// Without [isPictured] it only comes for that count, and what takes long to
+  /// get ready is left as it is.
   Future<int?> showSlide(
     Deck deck,
     int index, {
     required DateTime now,
     int? stage,
     Brightness brightness = Brightness.light,
+    bool isPictured = true,
   }) => deck.repeatable(
     index,
     now: now,
-    () => _showSlide(deck, index, stage: stage, brightness: brightness),
+    () => _showSlide(
+      deck,
+      index,
+      stage: stage,
+      brightness: brightness,
+      isPictured: isPictured,
+    ),
   );
 
   Future<int?> _showSlide(
     Deck deck,
     int index, {
     required Brightness brightness,
+    required bool isPictured,
     int? stage,
   }) async {
     int? stageCount;
@@ -156,6 +174,7 @@ extension on WidgetTester {
     await loadImages();
     await pump(const Duration(seconds: 5));
     takeOverflow();
+    if (isPictured) await waitUntilReady(renderObject(find.byKey(stillKey)));
     return stageCount;
   }
 }

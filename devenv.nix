@@ -114,8 +114,17 @@ in
           # Packages that draw 3D need Flutter's own way to the graphics card.
           flags=()
           if grep -q "presentor_3d" "$dir/pubspec.yaml"; then flags=(--enable-impeller --enable-flutter-gpu); fi
-          echo "$runner test ''${dir#"$DEVENV_ROOT"/}"
-          (cd "$dir" && $runner test "''${flags[@]}" "$@")
+          # The launcher's tests of talks with 3D need it too, and no other of
+          # its tests may have it.
+          parts=("")
+          if grep -qs "^  space:" "$dir/dart_test.yaml"; then parts=("!space" "space"); fi
+          for part in "''${parts[@]}"; do
+            tags=()
+            if [[ -n $part ]]; then tags=(--tags "$part"); fi
+            if [[ $part == space ]]; then flags=(--enable-impeller --enable-flutter-gpu); fi
+            echo "$runner test ''${dir#"$DEVENV_ROOT"/} ''${tags[*]}"
+            (cd "$dir" && $runner test "''${flags[@]}" "''${tags[@]}" "$@")
+          done
         done
       '';
     };

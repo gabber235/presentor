@@ -5,8 +5,12 @@
 #   core      true when the framework, its packages, the lockfile or CI changed:
 #             then every job runs, the guard tests included
 #   launcher  true when the launcher app changed (or core)
-#   talks     a JSON list of {dir, shard, shards} for each example to test
+#   talks     a JSON list of {dir, shard, shards, flags} for each example to
+#             test
 #   goldens   true when any example, the launcher or core changed
+#   space     true when what draws 3D changed: core or our copy of the engine
+#   space_jobs  a JSON list of the jobs its tests run in (space_tests.sh)
+#   scenes    true when the pictures of the talks with 3D can have changed
 #   web       true when the web build can have changed
 #   desktop   true when the app or the command line can have changed on one of
 #             the desktops
@@ -47,10 +51,19 @@ if [[ $base == all ]] || matches '^(lib/|test/|packages/|assets/|pubspec\.(yaml|
 fi
 launcher=$core
 matches '^apps/launcher/' && launcher=true
+space=$core
+matches '^third_party/' && space=true
+
+draws_3d() { grep -qE '^  presentor_3d:' "$1/pubspec.yaml"; }
 
 selected=()
+scenes=$space
+[[ $launcher == true ]] && scenes=true
 for dir in "${talks[@]}"; do
   if [[ $core == true ]] || matches "^$dir/"; then
+    selected+=("$dir")
+    if draws_3d "$dir"; then scenes=true; fi
+  elif [[ $space == true ]] && draws_3d "$dir"; then
     selected+=("$dir")
   fi
 done
@@ -58,9 +71,11 @@ done
 matrix=$(
   for dir in "${selected[@]}"; do
     shards=$(shards_of "$dir")
+    flags=
+    if draws_3d "$dir"; then flags="--enable-impeller --enable-flutter-gpu"; fi
     for ((shard = 0; shard < shards; shard++)); do
-      jq -cn --arg dir "$dir" --argjson shard "$shard" --argjson shards "$shards" \
-        '{dir: $dir, shard: $shard, shards: $shards, name: ($dir | sub("^examples/"; "")) + (if $shards > 1 then " \($shard + 1)/\($shards)" else "" end)}'
+      jq -cn --arg dir "$dir" --argjson shard "$shard" --argjson shards "$shards" --arg flags "$flags" \
+        '{dir: $dir, shard: $shard, shards: $shards, flags: $flags, name: ($dir | sub("^examples/"; "")) + (if $shards > 1 then " \($shard + 1)/\($shards)" else "" end)}'
     done
   done | jq -cs .
 )
@@ -69,6 +84,7 @@ goldens=false
 if [[ $launcher == true || ${#selected[@]} -gt 0 ]]; then goldens=true; fi
 
 web=$launcher
+[[ $space == true ]] && web=true
 matches '^(examples/|tool/web_check/)' && web=true
 
 desktop=false
@@ -81,6 +97,9 @@ fi
   echo "launcher=$launcher"
   echo "talks=$matrix"
   echo "goldens=$goldens"
+  echo "space=$space"
+  echo "space_jobs=$(.github/scripts/space_tests.sh)"
+  echo "scenes=$scenes"
   echo "web=$web"
   echo "desktop=$desktop"
 } >>"$out"

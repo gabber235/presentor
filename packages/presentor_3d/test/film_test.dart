@@ -17,7 +17,6 @@ final _room = Space(
   "room",
   camera: const Shot.at(80, 45, height: 95, tilt: 40),
   light: const Light(turn: -30),
-  within: ((0, 0, 0), (160, 90, 80)),
 );
 const _paint = Surface(Color(0xff3b82f6));
 

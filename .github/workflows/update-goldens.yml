@@ -34,7 +34,8 @@ jobs:
       - name: Draw goldens
         run: |
           rm -rf apps/launcher/test/goldens
-          devenv shell -- bash -c "cd apps/launcher && flutter test --tags golden --update-goldens"
+          devenv shell -- bash -c "cd apps/launcher && flutter test --tags 'golden && !space' --update-goldens"
+          devenv shell -- bash -c "cd apps/launcher && flutter test --enable-impeller --enable-flutter-gpu --tags 'golden && space' --update-goldens"
 
       - name: Commit goldens
         id: commit

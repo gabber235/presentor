@@ -33,6 +33,8 @@ dependencies:
     path: ../../examples/traffic_jam
 
 dev_dependencies:
+  presentor_cli:
+    path: ../../packages/presentor_cli
   presentor_test:
     path: ../../packages/presentor_test
   flutter_test:
