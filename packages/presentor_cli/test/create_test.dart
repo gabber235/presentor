@@ -482,7 +482,8 @@ void main() {
     const file = "linux/runner/my_application.cc";
     final path = "${FolderTemplate.launcherFolder}/$file";
     final gpu = RegExp(
-      "^.*(3D|flutter_gpu|Managed by Presentor).*\n",
+      "^.*(3D|flutter_gpu|Managed by Presentor|amd_lost_depth).*\n"
+      "|^  KeepDepthOnAmdCards.*\n\n",
       multiLine: true,
     );
     File("${root.path}/$path")

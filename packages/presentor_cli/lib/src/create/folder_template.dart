@@ -297,6 +297,8 @@ you update the runner.
 - `windows/runner/main.cpp` starts the engine without a window and switches
   on Flutter GPU.
 - `linux/runner/my_application.cc` switches on Flutter GPU.
+- `linux/runner/amd_lost_depth.h` keeps blocks of a 3D picture from falling
+  away on an AMD card. It says when it can go.
 """;
 
   /// The `lib/main.dart` of the launcher package called [launcher].
