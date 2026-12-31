@@ -78,7 +78,6 @@ class _SheetPaint extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas
-      // The dirt of years, which the bare cream has not.
       ..drawColor(const Color(0xffd2c7ae), BlendMode.src)
       ..scale(1000 / Sheet._scale)
       ..translate(-sheet.origin.dx, -sheet.origin.dy);

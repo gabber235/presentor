@@ -269,7 +269,6 @@ void main() {
         const Growth.bone((-60, 0, 0), (0, 0, 0), 10),
         Growth.bone(const (0, 0, 0), const (0, 60, 0), 10, soft: soft),
       ], surface: ink).pieces;
-      // How close to the inner corner the skin gets.
       var least = double.infinity;
       for (var at = 0; at < piece.positions.length; at += 3) {
         final x = piece.positions[at] / unitsPerPixel;

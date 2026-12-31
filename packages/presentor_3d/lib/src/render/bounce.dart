@@ -232,7 +232,6 @@ enum _Sides {
 class _Rough {
   _Rough(Shape shape)
     : forms = [
-        // Light goes through what can be looked through.
         for (final form in shape.rough)
           if (form.surface.color.a >= .5) form,
       ];

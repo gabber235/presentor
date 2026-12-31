@@ -182,7 +182,6 @@ class _ControlLineState extends State<_ControlLine> {
     if (taken && !_wasTaken) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        // Of one that does not fit the top is worth more than the end.
         final fits =
             context.size!.height <=
             Scrollable.of(context).position.viewportDimension;

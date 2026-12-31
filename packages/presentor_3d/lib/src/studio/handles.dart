@@ -72,7 +72,6 @@ class SpotHandle extends StatelessWidget {
     final at = place.seen(edit.value);
     if (at == null) return const SizedBox.expand();
     final seenHigh = look.at(place.of(edit.value) + place.up.scaled(lift));
-    // Seen from above, up points at the viewer: there is no line to follow.
     final onScreen = seenHigh == null || (seenHigh - at).distance < 24 * pixel;
     final above = Offset(0, -66 * pixel);
     final high = onScreen ? at + above : seenHigh;

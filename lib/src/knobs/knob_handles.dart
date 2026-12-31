@@ -472,7 +472,6 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
     final dot = _dotAt(at, unit, slide);
     final reach =
         area ?? Rect.fromCircle(center: dot, radius: _reach / 2 * unit);
-    // One with a picture says what it is, and often has others beside it.
     final named =
         widget.shape == BoxShape.circle &&
         (_hovered || _taken != null || isActive && widget.icon == null);

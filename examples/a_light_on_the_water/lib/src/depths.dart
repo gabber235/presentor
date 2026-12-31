@@ -1,4 +1,4 @@
-// Written by tool/depths.py; x is east and y is north of Pago Pago.
+// Depths from public data; README.md says which, and how they became these places.
 
 /// Measured depths: east, north and fathoms, one after the other.
 const soundings = <double>[

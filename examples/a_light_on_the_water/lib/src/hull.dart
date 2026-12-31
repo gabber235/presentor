@@ -157,7 +157,6 @@ double wideAt(double s, double z) {
   final n = _roundTop.at(s);
   final up = ((z - middle) / (top - middle)).clamp(0.0, 1.0);
   final skin = half * pow(1 - pow(up, n), 1 / n);
-  // Ahead of the cabin the deck goes over the top of the sides.
   if (s < opens - .012 || s > 4.74) return skin;
   final sill = _canopyBase.at(max(s, 2.54));
   if (z > sill + 1e-6) return skin;

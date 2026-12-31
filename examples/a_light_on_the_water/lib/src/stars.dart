@@ -1,7 +1,7 @@
 /// The stars over the sea on the evening of the search, from the Yale Bright
 /// Star Catalogue: bearing from the nose and height in hundredths of a degree,
 /// brightness in hundredths of a magnitude and colour in hundredths of B-V.
-/// Written by `tool/stars.py`.
+/// README.md says how they were worked out.
 const brightStars = <int>[
   5797, 988, 8, 80, //
   5911, 4055, 85, 154, //

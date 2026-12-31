@@ -206,7 +206,6 @@ extension Day on Moment {
   Light light(SignalReader read) {
     Light byDay(double bearing) =>
         _outside(Daylight(read(morning)).on(_level(bearing)));
-    // Haze by the time the sun gets to the paper, which softens the shadows.
     if (isOnKnee) {
       final sunny = _indoors(
         Daylight(read(morning)).on(overSea),
@@ -219,7 +218,6 @@ extension Day on Moment {
     final left = this(_moonSets);
     final dark = read(night);
     if (left == 0) return dark;
-    // The moon is gone before the sun comes up on another side.
     if (left < 1) return dark.copyWith(sun: dark.sun * (1 - left));
     return dark.copyWith(sun: 0).dawning(byDay(arrival), dawn);
   }

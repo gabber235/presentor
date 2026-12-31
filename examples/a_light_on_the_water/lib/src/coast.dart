@@ -1,4 +1,4 @@
-// Written by tool/coast.py; x is east and y is north of Pago Pago.
+// Coasts from public data; README.md says which, and how they became these places.
 
 /// The coast of Tutuila, American Samoa.
 const samoaCoast = <List<double>>[

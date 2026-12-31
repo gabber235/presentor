@@ -15,10 +15,10 @@ class Breath {
   /// Whether somebody waits for the work, so it goes on at once.
   bool isUrgent = false;
 
-  /// Waits until the slide rests, or a moment when it never does: over all
-  /// the work it waits no longer than a few seconds.
+  /// Lets a frame be drawn and a click be heard. Then it waits until the slide
+  /// rests, or a moment when it never does: over all the work it waits no
+  /// longer than a few seconds.
   Future<void> call() async {
-    // A frame is drawn before the next piece, and a click is heard.
     await Future<void>.delayed(const Duration(milliseconds: 16));
     final awake = _presentor?.awake;
     if (awake == null) return;

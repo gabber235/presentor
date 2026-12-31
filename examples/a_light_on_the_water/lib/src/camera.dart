@@ -93,7 +93,6 @@ ShotPath path(double now) {
       name: "Behind the plane",
       id: "behindPlane",
     ),
-    // Down to the chart, which turns out to be the paper on the knee.
     ShotLeg(
       68,
       10.6,

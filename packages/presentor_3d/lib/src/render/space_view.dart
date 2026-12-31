@@ -788,7 +788,6 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       ..addPostFrameCallback((_) {
         _asked = false;
         if (!attached) return;
-        // What stood on the slide as a drawing may now be a solid.
         if (_drawn == null) return _changed();
         _rest = 0;
         markNeedsPaint();

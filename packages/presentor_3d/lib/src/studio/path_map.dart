@@ -324,7 +324,6 @@ class _GroundPicture {
       ..translate(size.width / 2, size.height / 2)
       ..scale(part.scaleIn(size))
       ..translate(-part.center.dx, -part.center.dy)
-      // All of it once, as one shape, and then what lies over each other.
       ..saveLayer(null, Paint()..color = const Color(0x24FFFFFF));
     void draw(void Function(_Ground ground, Float64List onPage) one) {
       for (final (onPage, ground) in all) {
