@@ -68,7 +68,11 @@ extension ReadyTree on RenderObject {
 /// ```
 class ReadyWait {
   /// Waits for [slide] from now on.
-  ReadyWait(this.slide, {this.limit = const Duration(seconds: 90)});
+  ReadyWait(this.slide, {this.limit = patience});
+
+  /// How long it waits by itself. Without a graphics card a busy computer can
+  /// work for over a minute on the first picture of a large 3D scene.
+  static const patience = Duration(minutes: 5);
 
   /// What has to get ready.
   final RenderObject slide;

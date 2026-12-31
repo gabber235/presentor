@@ -308,7 +308,7 @@ extension ReadyTester on WidgetTester {
   /// something in it cannot show what it should.
   Future<void> waitUntilReady(
     RenderObject slide, {
-    Duration limit = const Duration(seconds: 90),
+    Duration limit = ReadyWait.patience,
   }) async {
     final wait = ReadyWait(slide, limit: limit);
     try {
