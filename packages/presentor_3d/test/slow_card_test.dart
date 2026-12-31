@@ -57,5 +57,5 @@ void main() {
     finish();
     await stage.settle();
     expect(stage.space.isWarm, isTrue, reason: "The card has caught up");
-  });
+  }, timeout: roomTime);
 }

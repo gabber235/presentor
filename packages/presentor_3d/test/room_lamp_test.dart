@@ -34,7 +34,7 @@ void main() {
         reason: "The wall should not throw a shadow on itself, at $x",
       );
     }
-  });
+  }, timeout: roomTime);
 
   testWidgets("a solid and the light follow the signals they are given", (
     tester,
@@ -83,7 +83,7 @@ void main() {
       lessThan(day * .4),
       reason: "The light should have followed its signal into the evening",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("a page on glass lets through what it leaves open", (
     tester,
@@ -127,5 +127,5 @@ void main() {
       greaterThan(stage.at(60, 180).g * .7),
       reason: "The wall should show where nothing is printed",
     );
-  });
+  }, timeout: roomTime);
 }

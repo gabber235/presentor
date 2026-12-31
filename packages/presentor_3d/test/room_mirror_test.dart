@@ -15,7 +15,7 @@ void main() {
       lessThan(.9),
       reason: "The underside of the roof should hide the white slide",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("a mirror in a room shows what stands around it", (tester) async {
     Future<Color> mirrored(Color wall) async {
@@ -51,7 +51,7 @@ void main() {
       greaterThan(pale.r / pale.g * 1.3),
       reason: "The red wall should show in the ball",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("a still shows nothing of what the mirrors showed before", (
     tester,
@@ -75,7 +75,7 @@ void main() {
       orderedEquals(alone.dots),
       reason: "The room should mirror itself anew for every still",
     );
-  }, timeout: const Timeout(Duration(minutes: 20)));
+  }, timeout: roomTime);
 
   testWidgets("what is behind the solids waits for what it loads", (
     tester,
@@ -108,5 +108,5 @@ void main() {
       looksLike(const Color(0xff203050), within: 3),
       reason: "Beside the solids it should show as it was drawn",
     );
-  });
+  }, timeout: roomTime);
 }

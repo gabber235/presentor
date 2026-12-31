@@ -34,7 +34,7 @@ void main() {
       lessThan(stage.at(440, 180).light * .7),
       reason: "The shadow of the sign should lie beside it",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("light gets below a thing that hangs in a room", (tester) async {
     final stage = Stage(
@@ -59,7 +59,7 @@ void main() {
       greaterThan(.01),
       reason: "What light is around the thing should get below it",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("the floor of a room is in the shade from close by too", (
     tester,
@@ -84,5 +84,5 @@ void main() {
       lessThan(await floor(hasRoof: false) * .4),
       reason: "The roof should keep the sun off the floor",
     );
-  });
+  }, timeout: roomTime);
 }

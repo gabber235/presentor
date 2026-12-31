@@ -1,12 +1,17 @@
 import "dart:math";
 
 import "package:flutter/widgets.dart";
+import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
 
 const chalk = Surface(Color(0xffd8d4cc), rough: 1);
 const brick = Color(0xffc02010);
 const clear = Color(0x00ffffff);
+
+/// How long a test with a room may take. Without a card its light and mirrors
+/// take minutes, and longer when tests run side by side.
+const roomTime = Timeout(Duration(minutes: 30));
 
 /// A ball that mirrors all around it.
 final ball = Shape.turned([

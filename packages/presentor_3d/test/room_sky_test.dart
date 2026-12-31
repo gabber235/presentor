@@ -21,7 +21,7 @@ void main() {
       lessThan(open.at(320, 130).light * .75),
       reason: "Under a roof the back wall should get less of the sky",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("a mirror shows a wall as dark as the roof makes it", (
     tester,
@@ -39,7 +39,7 @@ void main() {
       lessThan(open.at(355, 172).light * .9),
       reason: "The wall in the ball should get less of the sky too",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("what is drawn in front covers the solids", (tester) async {
     final space = Space(
@@ -69,5 +69,5 @@ void main() {
       lessThan(stage.at(440, 180).g * .6),
       reason: "The mark should lie on the table",
     );
-  });
+  }, timeout: roomTime);
 }
