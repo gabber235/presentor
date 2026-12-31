@@ -735,7 +735,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (_screen.use == DrawnFor.glance) return;
     _waking = true;
     try {
-      final loads = space.loads?.call()?..ignore();
+      final loads = Zone.root.run(() => space.loads?.call()?..ignore());
       final engine = await Engine.load();
       await loads;
       if (!attached) return;

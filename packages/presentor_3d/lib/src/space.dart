@@ -58,6 +58,8 @@ class Space extends BoxActor {
 
   /// Reads what [behind] draws with, such as pictures and shaders. The space
   /// waits for it like for its own engine, and so does the clock of the talk.
+  /// It may keep what it read for the next space: like the engine it runs
+  /// outside the zone of the test that asks first.
   final Future<void> Function()? loads;
 
   /// Draws what is behind all solids, in the same picture as they are, from

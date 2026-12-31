@@ -36,10 +36,20 @@ class Engine {
 
   /// Loads it, once for everyone who asks. After an error the next call
   /// tries again.
-  static Future<Engine> load() => _loading ??= _load().onError((error, stack) {
-    _loading = null;
-    return Future.error(error!, stack);
-  });
+  ///
+  /// It loads outside the zone of who asks first: a widget test leaves its zone
+  /// with the clock standing still, and the next one would wait for ever.
+  static Future<Engine> load() =>
+      _loading ??= Zone.root.run<Future<Engine>>(_loadOnce);
+
+  static Future<Engine> _loadOnce() async {
+    try {
+      return await _load();
+    } on Object {
+      _loading = null;
+      rethrow;
+    }
+  }
 
   static Future<Engine> _load() async {
     FlutterScene.ensureInitialized();
