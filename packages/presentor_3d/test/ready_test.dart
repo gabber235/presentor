@@ -35,6 +35,29 @@ class _Nearer extends Slide {
   }
 }
 
+class _Lost extends Slide {
+  static final _room = Space(
+    "room",
+    loads: () async => throw StateError("The map is gone."),
+  );
+
+  static final _box = Solid(
+    "box",
+    const Spot(960, 540),
+    (read) =>
+        const Shape.box(500, 500, 60, surface: Surface(Color(0xff2f6fb0))),
+    space: _room,
+  );
+
+  @override
+  String get id => "lost";
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("lost", (ref) => [_room.fadeIn(), _box.fadeIn()]);
+  }
+}
+
 void main() {
   final deck = Deck(title: "Talk", slides: [_Nearer()]);
   final key = GlobalKey();
@@ -126,6 +149,25 @@ void main() {
       most,
       0,
       reason: "$count dots still show the light of the pictures before",
+    );
+  });
+
+  testWidgets("a still says what a space could not load", (tester) async {
+    await tester.pumpWidget(
+      Deck(
+        title: "Talk",
+        slides: [_Lost()],
+      ).still(0, brightness: Brightness.light, fit: true),
+    );
+    await expectLater(
+      tester.waitUntilReady(
+        tester.renderObject(find.byType(World)),
+        limit: 20.seconds,
+      ),
+      throwsA(
+        isA<NotReady>().having((it) => "$it", "text", contains("map is gone")),
+      ),
+      reason: "Nobody should wait for what does not come",
     );
   });
 }

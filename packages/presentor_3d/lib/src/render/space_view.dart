@@ -12,6 +12,7 @@ import "package:presentor_3d/src/axes.dart";
 import "package:presentor_3d/src/light.dart";
 import "package:presentor_3d/src/render/bodies.dart";
 import "package:presentor_3d/src/render/engine.dart";
+import "package:presentor_3d/src/render/outside.dart";
 import "package:presentor_3d/src/render/pace.dart";
 import "package:presentor_3d/src/render/page_picture.dart";
 import "package:presentor_3d/src/render/solid_view.dart";
@@ -763,7 +764,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (_screen.use == DrawnFor.glance) return;
     _waking = true;
     try {
-      final loads = Zone.root.run(() => space.loads?.call()?..ignore());
+      final loads = outside(() async => space.loads?.call())..ignore();
       final engine = await Engine.load();
       await loads;
       if (!attached) return;

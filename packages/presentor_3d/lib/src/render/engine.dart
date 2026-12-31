@@ -1,8 +1,8 @@
-import "dart:async";
 import "dart:typed_data";
 import "dart:ui" as ui;
 
 import "package:flutter_scene/scene.dart";
+import "package:presentor_3d/src/render/outside.dart";
 import "package:scene_core/gpu.dart" show resolveShaderBundleKey;
 import "package:scene_core/src/gpu/gpu.dart" as gpu;
 
@@ -36,11 +36,7 @@ class Engine {
 
   /// Loads it, once for everyone who asks. After an error the next call
   /// tries again.
-  ///
-  /// It loads outside the zone of who asks first: a widget test leaves its zone
-  /// with the clock standing still, and the next one would wait for ever.
-  static Future<Engine> load() =>
-      _loading ??= Zone.root.run<Future<Engine>>(_loadOnce);
+  static Future<Engine> load() => outside(() => _loading ??= _loadOnce());
 
   static Future<Engine> _loadOnce() async {
     try {
