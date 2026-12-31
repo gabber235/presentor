@@ -219,12 +219,13 @@ extension Knee on Moment {
   Spot get needleShade {
     if (!isOnKnee) return outOfSight;
     final sun = sunInside;
-    final per = 3.2 / sun.dot(finderOut);
+    const deep = finderDepth * 1000 - .6;
+    final per = deep / sun.dot(finderOut);
     final right = finderUp.cross(finderOut);
     return Spot(
       -sun.dot(right) * per,
       sun.dot(finderUp) * per,
-      z: -1.7,
+      z: -deep,
       turn: needleTurn,
     );
   }

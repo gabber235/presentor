@@ -67,6 +67,7 @@ const _shade = Surface(
 );
 const _tubes = Surface(Color(0xff687656), rough: .38);
 const _floor = Surface(Color(0xff2e3030), rough: .55);
+const _rubber = Surface(Color(0xff08090a), rough: .8);
 const _brass = Surface(Color(0xffe2b660), rough: .24, metal: 1);
 
 /// Where the eyes of the pilot are, more or less, for what is turned to them.
@@ -189,8 +190,9 @@ double _under(double x, double y, double z) {
   return x.clamp(-widest, widest);
 }
 
-/// One side of the cabin, with [high] over the rail for the hands.
-List<Shape> _wall(int side, Surface high) {
+/// One side of the cabin, with [high] over the rail for the hands, which starts
+/// at [from].
+List<Shape> _wall(int side, Surface high, double from) {
   final random = Random(6 + side);
   final dents = [
     for (var i = 0; i < 6; i++)
@@ -220,7 +222,7 @@ List<Shape> _wall(int side, Surface high) {
       _sheet([
         for (final high in highs)
           [
-            for (final y in steps(-.30, -1.7, 70))
+            for (final y in steps(high > 0 ? from : -.30, -1.7, 70))
               if (.58 + high * (high > 0 ? canopyAt(ahead - y, 0).z - .58 : 1)
                   case final z)
                 V3(_wallAt(side, y, z) + side * .0008 * dented(y, z), y, z),
@@ -312,7 +314,7 @@ List<Shape> _wall(int side, Surface high) {
   ];
 }
 
-Shape _roomWith(Surface high) => Shape.group([
+Shape _roomWith(Surface high, {required double from}) => Shape.group([
   boxOf(const V3(-.5, -1.7, -.02), const V3(.5, -.3, .03), _floor),
   _sheet([
     for (final z in [
@@ -353,7 +355,7 @@ Shape _roomWith(Surface high) => Shape.group([
         size,
         i + side,
       ),
-    ..._wall(side, high),
+    ..._wall(side, high, from),
   ],
   for (final x in const [-.30, -.10]) ...[
     tubeOf(
@@ -373,8 +375,9 @@ final room = Solid(
   space: around,
 );
 
-final _byDay = _roomWith(_lining);
-final _byNight = _roomWith(_shade);
+/// By day the wing shows beside the leather.
+final _byDay = _roomWith(_lining, from: -.39);
+final _byNight = _roomWith(_shade, from: -.30);
 
 final _throttle = Shape.group([
   boxOf(
@@ -862,15 +865,15 @@ final posts = Solid("posts", plane, (read) => _posts, space: around);
 
 final _finder = () {
   final foot = finder - finderOut * .03;
-  const mount = V3(.150, -.445, .706);
+  const mount = V3(.150, -.469, .7095);
   return Shape.group([
     tubeOf(
       [
         foot,
         foot + const V3(0, .006, -.014),
         foot + const V3(0, .012, -.03),
-        const V3(.150, -.445, .72),
-        const V3(.150, -.445, .705),
+        const V3(.150, -.466, .72),
+        const V3(.150, -.473, .705),
       ],
       const [.016, .0145, .0135, .0145, .017],
       _black,
@@ -878,23 +881,9 @@ final _finder = () {
     turnedAt(
       mount,
       V3.up,
-      const [
-        (.027, -.004),
-        (.027, .003),
-        (.0255, .005),
-        (.022, .006),
-        (.017, .008),
-      ],
-      _black,
+      const [(.025, -.006), (.025, .001), (.0238, .002), (0, .0022)],
+      _rubber,
       sides: 48,
-    ),
-    ..._screws(
-      [
-        for (final a in const [.6, 2.2, 3.8, 5.4])
-          (mount + V3(.021 * cos(a), .021 * sin(a), .0055), V3.up),
-      ],
-      .0026,
-      1,
     ),
     turnedAt(
       finder,
@@ -916,8 +905,8 @@ final _finder = () {
         (.0532, .0094),
         (.0520, .007),
         (.0508, .001),
-        (.0504, -.003),
-        (.0500, -.0032),
+        (.0506, -.0092),
+        (.0500, -.0094),
       ],
       _black,
       sides: 96,
@@ -959,57 +948,120 @@ final _finder = () {
   ]);
 }();
 
-/// The glass over the direction finder. All it does is mirror a little: the
-/// sky by day, and next to nothing at night.
+final _finderGlass = spot(finder + finderOut * .0068);
+final _onFinderGlass = Spot.facing(
+  plane.x + _finderGlass.$1,
+  plane.y + _finderGlass.$2,
+  _finderGlass.$3,
+  out: spot(finderOut),
+);
+
+/// The glass over the direction finder, which mirrors a little.
 final finderGlass = Solid(
   "finder glass",
-  () {
-    final (x, y, z) = spot(finder + finderOut * .0068);
-    return Spot.facing(plane.x + x, plane.y + y, z, out: spot(finderOut));
-  }(),
-  (read) => read(moment).isDay ? _glassByDay : _glassByNight,
+  _onFinderGlass,
+  (read) => _finderPane,
   space: around,
 );
 
-final _glassByDay = _glassOver(.17);
-final _glassByNight = _glassOver(.047);
-
-Shape _glassOver(double much) => Shape.outline(
+final _finderPane = Shape.outline(
   Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: 51.6)),
   .3,
-  surface: Surface(
-    Color.from(alpha: much, red: .83, green: .89, blue: 1),
+  surface: const Surface(
+    Color.from(alpha: .047, red: .83, green: .89, blue: 1),
     rough: .05,
     metal: 1,
   ),
 );
 
+/// What the glass of the direction finder mirrors by day.
+final finderSky = Solid(
+  "finder sky",
+  _onFinderGlass,
+  (read) => _finderSky,
+  follows: since(onKneeFrom, _onFinderGlass),
+  space: around,
+  page: (context) => const CustomPaint(painter: _MirroredSky()),
+);
+
+final _finderSky = Shape.outline(
+  Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: 51.4)),
+  .5,
+  surface: const Surface(Color(0x00ffffff), rough: .9),
+);
+
+/// The sky in the glass of the direction finder, with the leather below it.
+class _MirroredSky extends CustomPainter {
+  const _MirroredSky();
+
+  @override
+  bool shouldRepaint(_MirroredSky old) => false;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final all = Offset.zero & size;
+    final leather = Path()
+      ..addOval(
+        Rect.fromCenter(
+          center: Offset(size.width * .44, size.height * 1.22),
+          width: size.width * 1.5,
+          height: size.height * .92,
+        ),
+      );
+    canvas
+      ..drawPath(leather, Paint()..color = const Color(0x0cc8c098))
+      ..clipPath(
+        Path.combine(PathOperation.difference, Path()..addRect(all), leather),
+      )
+      ..drawRect(
+        all,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0x128cb4f0), Color(0x18b0ccf4)],
+          ).createShader(all),
+      );
+  }
+}
+
 /// The housing of the direction finder, on its own little mount.
 final finderPod = Solid("finder pod", plane, (read) => _finder, space: around);
 
-final _arrow = () {
-  const half = [
-    (0.0, 44.5),
-    (5.2, 31.5),
-    (2.1, 32.0),
-    (1.6, 10.0),
-    (6.2, 4.0),
-    (6.6, 0.0),
-    (6.2, -4.0),
-    (1.7, -10.0),
-    (2.1, -26.0),
-    (4.2, -30.0),
-    (4.2, -38.5),
-    (0.0, -36.0),
-  ];
-  return Path()..addPolygon([
-    for (final (x, y) in half) Offset(x, -y),
-    for (final (x, y) in half.reversed.skip(1)) Offset(-x, -y),
+/// How wide the arrow is on either side, from its tip to its tail.
+const _half = [
+  (0.0, 44.5),
+  (5.2, 31.5),
+  (2.1, 32.0),
+  (1.6, 10.0),
+  (6.2, 4.0),
+  (6.6, 0.0),
+  (6.2, -4.0),
+  (1.7, -10.0),
+  (2.1, -26.0),
+  (4.2, -30.0),
+  (4.2, -38.5),
+  (0.0, -36.0),
+];
+
+final _arrow = Path()
+  ..addPolygon([
+    for (final (x, y) in _half) Offset(x, -y),
+    for (final (x, y) in _half.reversed.skip(1)) Offset(-x, -y),
   ], true);
-}();
 
 final _needle = Shape.group([
-  Shape.outline(_arrow, 2.2, edge: .8, surface: _brass),
+  Shape.skin(
+    [
+      for (final side in const [-1, 0, 1])
+        [
+          for (final (x, y) in _half)
+            (side * x, side == 0 ? -max(y, -36.0) : -y, side == 0 ? 2.8 : .3),
+        ],
+    ],
+    surface: _brass,
+    crease: 10,
+  ),
   Shape.turned(const [
     (5.0, -4),
     (7.2, .8),
@@ -1039,7 +1091,7 @@ class _NeedleShadow extends CustomPainter {
     ..drawPath(
       _arrow,
       Paint()
-        ..color = const Color(0x94060a12)
+        ..color = const Color(0xd0060a12)
         ..maskFilter = const MaskFilter.blur(BlurStyle.normal, .7),
     );
 }

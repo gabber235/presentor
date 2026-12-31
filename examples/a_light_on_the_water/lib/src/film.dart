@@ -53,6 +53,7 @@ final _first = [
   finderPod,
   needle,
   finderGlass,
+  finderSky,
   lamps,
   ...seenFromOutside(
     "first",

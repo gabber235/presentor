@@ -50,6 +50,9 @@ const finderUp = V3(0, .60, .80);
 /// Its edge, which glows, lies under the ring.
 const finderReach = .0508;
 
+/// How far its dial lies behind the needle.
+const finderDepth = .009;
+
 /// The warm light behind the marks of a dial that shines [much], or the same
 /// dial by day, with its lamp out.
 Surface _lit(double much) => Surface(
@@ -89,7 +92,7 @@ final dials = [
     _face("dial $index", faceAt(x, z), panelOut, reachAt(x), dial),
   _face(
     "finder",
-    finder - finderOut * .0022,
+    finder - finderOut * finderDepth,
     finderOut,
     finderReach,
     Dial.finder,
