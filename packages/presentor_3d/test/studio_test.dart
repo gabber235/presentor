@@ -199,10 +199,10 @@ void main() {
       reason: "up should bring the camera closer",
     );
     const by = Offset(70, 25);
-    await tester.pull("Shot, Looks at", by);
+    await tester.pull("Shot, Look at", by);
     final aimed = now();
     expect(
-      tester.dot("Shot, Looks at"),
+      tester.dot("Shot, Look at"),
       _nearTo(const Offset(480, 270)),
       reason: "what the camera looks at is in the middle again",
     );

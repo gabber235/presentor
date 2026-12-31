@@ -264,7 +264,7 @@ void main() {
     );
     expect(start, isNot(Offset.zero), reason: "The map should have been shown");
 
-    await tester.pull("Camera, Looks to", const Offset(25, 10));
+    await tester.pull("Camera, Look at", const Offset(25, 10));
     final turned = tester.space.sight;
     expect(
       turned.eye.distanceTo(now.eye),
