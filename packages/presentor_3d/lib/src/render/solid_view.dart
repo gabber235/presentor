@@ -67,19 +67,46 @@ class RenderSolidWing extends _RenderPage {
   }
 }
 
-Widget? _pageOf(Solid solid) {
-  final page = solid.page;
-  if (page == null) return null;
-  return RepaintBoundary(
+Widget? _pageOf(Solid solid) => solid.page == null ? null : _Page(solid);
+
+/// The page of [solid]. It stays the same widget for as long as the solid
+/// does, so that a slide that is built again for something else, as Studio does
+/// with every step of a drag, does not work out the page and the shape under it
+/// anew.
+class _Page extends StatefulWidget {
+  const _Page(this.solid);
+
+  final Solid solid;
+
+  @override
+  State<_Page> createState() => _PageState();
+}
+
+class _PageState extends State<_Page> {
+  late Widget _page = _draw();
+
+  Widget _draw() => RepaintBoundary(
     child: Builder(
       builder: (context) => ChangeSensor(
         changed: context
             .findAncestorRenderObjectOfType<_RenderPage>()!
             .pageChanged,
-        child: _Printed(solid, child: Builder(builder: page)),
+        child: _Printed(
+          widget.solid,
+          child: Builder(builder: widget.solid.page!),
+        ),
       ),
     ),
   );
+
+  @override
+  void didUpdateWidget(_Page oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.solid, widget.solid)) _page = _draw();
+  }
+
+  @override
+  Widget build(BuildContext context) => _page;
 }
 
 /// The page of [solid], which has to have a side for it to lie on.

@@ -72,4 +72,40 @@ void main() {
       reason: "Its solids are plain drawings that wait for nothing",
     );
   });
+
+  testWidgets("a page stays when its slide is built again for something else", (
+    tester,
+  ) async {
+    final space = Space("desk");
+    final word = Signal.constant("one", debugLabel: "word");
+    var worked = 0;
+    final sheet = Solid(
+      "sheet",
+      const Spot(320, 180),
+      (_) {
+        worked++;
+        return const Shape.box(200, 80, 0, surface: Surface(_dusk));
+      },
+      space: space,
+      page: (context) =>
+          ConsumerBuilder(builder: (context, ref) => Text(ref.watch(word))),
+    );
+    final stage = Stage(tester, [space, sheet]);
+    await stage.start();
+    final before = worked;
+    await stage.start();
+    expect(
+      worked,
+      before,
+      reason: "The shape did not change, so nobody has to work it out again",
+    );
+
+    stage.signals.set(word, "two");
+    await tester.pump();
+    expect(
+      find.text("two"),
+      findsOne,
+      reason: "The page follows what it reads",
+    );
+  });
 }
