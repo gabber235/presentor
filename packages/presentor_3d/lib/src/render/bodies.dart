@@ -318,6 +318,13 @@ class SpaceScene {
 
   int _step = 1;
 
+  /// Forgets the light of the pictures before, so that the next one starts as
+  /// the first one did and never shows what was drawn earlier.
+  void startAnew() {
+    _scene.invalidateGlobalIllumination();
+    _mirrored = null;
+  }
+
   /// Tells that a new picture has come. The engine leaves some out when the
   /// card is late, and those are no turn of the room that mirrors itself.
   void hasDrawn() {

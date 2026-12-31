@@ -5,6 +5,8 @@ import "package:presentor_3d/presentor_3d.dart";
 import "package:presentor_3d/src/render/space_view.dart";
 import "package:presentor_test/presentor_test.dart" hide Shape;
 
+import "support.dart";
+
 class _Nearer extends Slide {
   static final _room = Space("room", loads: _reads);
 
@@ -90,4 +92,58 @@ void main() {
   testWidgets("the next test in a file gets the engine too", (tester) async {
     await tester.waitUntilReady(await show(tester, 0), limit: 30.seconds);
   });
+
+  testWidgets("a still is the same whatever was drawn before it", (
+    tester,
+  ) async {
+    Light sun(double turn) => Light(turn: turn, tilt: 40, sun: 2);
+    List<Actor> cast(Light light) {
+      final space = Space("space", light: light);
+      return [
+        space,
+        for (final (name, x, color) in [
+          ("red", 240.0, const Color(0xffc02010)),
+          ("white", 400.0, const Color(0xffe0e0e0)),
+        ])
+          Solid(
+            name,
+            Spot(x, 180),
+            (read) => Shape.box(80, 160, 100, surface: Surface(color)),
+            space: space,
+          ),
+      ];
+    }
+
+    final alone = Stage(tester, cast(sun(30)));
+    await alone.show();
+    final after = Stage(tester, cast(sun(120)));
+    await after.start();
+    await after.warm();
+    for (var frame = 0; frame < 5; frame++) {
+      await after.step();
+    }
+    final space = after.signals.read(Cast.onStage).actors.first as Space;
+    after.signals.set(space.light, sun(30));
+    await after.settle();
+    final (:most, :count) = after.dots.gapTo(alone.dots);
+    expect(
+      most,
+      0,
+      reason: "$count dots still show the light of the pictures before",
+    );
+  });
+}
+
+extension on List<int> {
+  /// How far the most different of two pictures is apart, and how many differ.
+  ({int most, int count}) gapTo(List<int> other) {
+    var most = 0;
+    var count = 0;
+    for (final (at, value) in indexed) {
+      final gap = (value - other[at]).abs();
+      if (gap > 0) count++;
+      if (gap > most) most = gap;
+    }
+    return (most: most, count: count);
+  }
 }

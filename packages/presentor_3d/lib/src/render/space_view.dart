@@ -981,6 +981,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     }
     final standsAlone =
         _screen.use == DrawnFor.still && !identical(now, _drawn);
+    if (standsAlone) scene.startAnew();
     if (standsAlone || now.isFarFrom(_drawn)) {
       _unsettled = _settling;
       _isAnew = true;

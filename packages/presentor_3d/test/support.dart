@@ -110,6 +110,9 @@ class Stage {
     image.dispose();
   }
 
+  /// Every dot of the last picture.
+  Uint8List get dots => _dots.buffer.asUint8List();
+
   Color at(double x, double y) {
     final i = (y.round() * size.width.toInt() + x.round()) * 4;
     final dots = _dots;
