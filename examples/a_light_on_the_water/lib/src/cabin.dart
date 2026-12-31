@@ -948,18 +948,13 @@ final _finder = () {
   ]);
 }();
 
-final _finderGlass = spot(finder + finderOut * .0068);
-final _onFinderGlass = Spot.facing(
-  plane.x + _finderGlass.$1,
-  plane.y + _finderGlass.$2,
-  _finderGlass.$3,
-  out: spot(finderOut),
-);
-
 /// The glass over the direction finder, which mirrors a little.
 final finderGlass = Solid(
   "finder glass",
-  _onFinderGlass,
+  () {
+    final (x, y, z) = spot(finder + finderOut * .0068);
+    return Spot.facing(plane.x + x, plane.y + y, z, out: spot(finderOut));
+  }(),
   (read) => _finderPane,
   space: around,
 );
@@ -973,57 +968,6 @@ final _finderPane = Shape.outline(
     metal: 1,
   ),
 );
-
-/// What the glass of the direction finder mirrors by day.
-final finderSky = Solid(
-  "finder sky",
-  _onFinderGlass,
-  (read) => _finderSky,
-  follows: since(onKneeFrom, _onFinderGlass),
-  space: around,
-  page: (context) => const CustomPaint(painter: _MirroredSky()),
-);
-
-final _finderSky = Shape.outline(
-  Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: 51.4)),
-  .5,
-  surface: const Surface(Color(0x00ffffff), rough: .9),
-);
-
-/// The sky in the glass of the direction finder, with the leather below it.
-class _MirroredSky extends CustomPainter {
-  const _MirroredSky();
-
-  @override
-  bool shouldRepaint(_MirroredSky old) => false;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final all = Offset.zero & size;
-    final leather = Path()
-      ..addOval(
-        Rect.fromCenter(
-          center: Offset(size.width * .44, size.height * 1.22),
-          width: size.width * 1.5,
-          height: size.height * .92,
-        ),
-      );
-    canvas
-      ..drawPath(leather, Paint()..color = const Color(0x0cc8c098))
-      ..clipPath(
-        Path.combine(PathOperation.difference, Path()..addRect(all), leather),
-      )
-      ..drawRect(
-        all,
-        Paint()
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0x128cb4f0), Color(0x18b0ccf4)],
-          ).createShader(all),
-      );
-  }
-}
 
 /// The housing of the direction finder, on its own little mount.
 final finderPod = Solid("finder pod", plane, (read) => _finder, space: around);

@@ -4,6 +4,7 @@ import "package:flutter/widgets.dart";
 import "package:presentor_3d/presentor_3d.dart";
 
 import "day.dart";
+import "knee.dart";
 import "space.dart";
 import "stage.dart";
 
@@ -86,6 +87,29 @@ Solid _face(String name, V3 at, V3 out, double reach, Dial dial) {
   );
 }
 
+/// The face of the direction finder by day, when the sky shows in its glass.
+/// It is painted behind the marks and the needle, which have to stay clear.
+final finderByDay = () {
+  final (x, y, z) = spot(finder - finderOut * (finderDepth - .0005));
+  final here = Spot.facing(plane.x + x, plane.y + y, z, out: spot(finderOut));
+  final face = Shape.outline(
+    Path()..addOval(
+      Rect.fromCircle(center: Offset.zero, radius: finderReach * 1000),
+    ),
+    .4,
+    surface: _lit(0),
+  );
+  return Solid(
+    "finder by day",
+    here,
+    (read) => face,
+    follows: since(onKneeFrom, here),
+    space: around,
+    page: (context) =>
+        const CustomPaint(painter: _DialPaint(Dial.finder, mirrorsSky: true)),
+  );
+}();
+
 /// The faces of all dials, each lit from behind.
 final dials = [
   for (final (index, (x, z, dial)) in faces.indexed)
@@ -101,12 +125,14 @@ final dials = [
 
 /// A dial nobody can read a number from: marks, a coloured arc, a hand.
 class _DialPaint extends CustomPainter {
-  const _DialPaint(this.dial);
+  const _DialPaint(this.dial, {this.mirrorsSky = false});
 
   final Dial dial;
+  final bool mirrorsSky;
 
   @override
-  bool shouldRepaint(_DialPaint old) => old.dial != dial;
+  bool shouldRepaint(_DialPaint old) =>
+      old.dial != dial || old.mirrorsSky != mirrorsSky;
 
   static const _mark = Color(0xffd6d2c0);
   static const _hub = Color(0xff3c3e40);
@@ -114,11 +140,36 @@ class _DialPaint extends CustomPainter {
   static const _middle = Offset(_side / 2, _side / 2);
   static const _r = _side * .485;
 
+  /// The sky, down to the edge of the leather below the glass.
+  void _sky(Canvas canvas) {
+    const all = Rect.fromLTWH(0, 0, _side, _side);
+    canvas
+      ..drawRect(
+        all,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xff283040), Color(0xff38404e)],
+          ).createShader(all),
+      )
+      ..drawPath(
+        Path()
+          ..moveTo(0, _side * .84)
+          ..quadraticBezierTo(_side * .44, _side * .68, _side, _side * .83)
+          ..lineTo(_side, _side)
+          ..lineTo(0, _side)
+          ..close(),
+        Paint()..color = const Color(0xff33322d),
+      );
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas
       ..scale(size.width / _side, size.height / _side)
       ..drawColor(const Color(0xff17191c), BlendMode.src);
+    if (mirrorsSky) _sky(canvas);
     void ray(
       double turn,
       double from,
@@ -164,7 +215,7 @@ class _DialPaint extends CustomPainter {
           ], true),
           Paint()..color = const Color(0xffd66028),
         );
-        arc(_r * .56, 0, 360, const Color(0xff464a4e), 4);
+        arc(_r * .56, 0, 360, Color(mirrorsSky ? 0xff747c88 : 0xff464a4e), 4);
       case Dial.leftFuel || Dial.rightFuel:
         for (var i = 0; i < 9; i++) {
           final big = i % 4 == 0;

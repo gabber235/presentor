@@ -10,9 +10,16 @@ import "space.dart";
 
 /// The frame, the glass and who sits behind it, as seen from outside.
 
-const _pane = Surface(Color(0x1cbcd4e4), rough: .06);
+/// It only mirrors. As a painted surface the sun would light it, and all behind
+/// it would lie in a haze.
+const _pane = Surface(Color(0x18e4eef6), rough: .05, metal: 1);
 const _leather = Surface(Color(0xff2a2929), rough: .55);
 const _lining = Surface(Color(0xff5c6c4e), rough: .5);
+const _shelfGreen = Surface(
+  Color(0xff62785a),
+  rough: .45,
+  grain: Grain(size: 5, depth: .10, patches: 150, uneven: .16),
+);
 const _shirt = Surface(
   Color(0xffc4beaa),
   rough: .95,
@@ -105,10 +112,10 @@ final _shelf = skinOf([
   for (final s in steps(3.84, 4.66, 14))
     [
       for (final a in steps(0, pi, 21))
-        if (cos(a) * canopyAt(s, 0).x.abs() * .985 case final x)
+        if (cos(a) * canopyAt(s, 0).x.abs() * 1.01 case final x)
           V3(x, ahead - s, .015 + backAt(s, x)),
     ],
-], _lining);
+], _shelfGreen);
 
 /// Straight lines rounded into one that swings through [points].
 List<V3> _through(List<V3> points, int count) {
@@ -432,6 +439,7 @@ final _pilot = Shape.group([
     const [.068, .064, .058, .049, .036],
     _shirt,
     seed: 21,
+    folds: 2.6,
   ),
   limb(
     const [
@@ -444,6 +452,7 @@ final _pilot = Shape.group([
     const [.068, .064, .058, .049, .036],
     _shirt,
     seed: 22,
+    folds: 2.6,
   ),
   for (final (hand, radii) in const [
     (
