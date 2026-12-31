@@ -182,6 +182,11 @@ class _ClipField extends StatelessWidget {
   }
 }
 
+/// The talk as it is before the presenter in the studio around [context], or
+/// null outside one.
+SeenTalk? _seenIn(BuildContext context) =>
+    context.findAncestorStateOfType<_StudioScreenState>()?._studio.seen;
+
 /// A field that keeps what is typed on Enter and on leaving it. Escape puts
 /// the value in effect back, and what does not read stays with the reason.
 class _TextEntry extends StatefulWidget {
@@ -207,15 +212,22 @@ class _TextEntry extends StatefulWidget {
 }
 
 class _TextEntryState extends State<_TextEntry> {
-  /// What was typed and is not in effect yet.
+  /// What was typed and is not in effect yet, and the talk it is typed in.
   String? _typed;
+  SeenTalk? _seen;
+
+  void _begin() => _seen ??= _seenIn(context);
 
   void _keep() {
     final typed = _typed;
-    if (typed == null || !mounted) return;
-    widget.onSubmit(typed.trim());
-    _typed = null;
+    if (!mounted) return;
+    if (typed == null) return _drop();
+    void submit() => widget.onSubmit(typed.trim());
+    _seen == null ? submit() : _seen!.edit(submit);
+    _drop();
   }
+
+  void _drop() => _typed = _seen = null;
 
   @override
   Widget build(BuildContext context) {
@@ -248,9 +260,10 @@ class _TextEntryState extends State<_TextEntry> {
         label: widget.label,
         value: () => _typed ?? widget.text,
         original: () => widget.text,
+        onStart: _begin,
         onChange: (text) => _typed = text,
         onDone: _keep,
-        onCancel: () => _typed = null,
+        onCancel: _drop,
       ),
       show: (text) => text,
       read: (text) => text,

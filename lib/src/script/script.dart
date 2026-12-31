@@ -368,6 +368,7 @@ final class TweenScript<T> extends Script with TweenChain<T> {
   /// endpoints at the moment they captured. With [below], what the move it takes
   /// over from shows at each sample, it starts from there. The track
   /// `isFixed` when no signal changes its ends on the way.
+  @internal
   ({T begin, bool isFixed, SignalData<T> Function(double) sample}) track(
     Signals signals,
     Object? Function() current, {

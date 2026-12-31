@@ -99,6 +99,7 @@ bool get _addsToSelection =>
 class _TimedBlockState extends State<_TimedBlock> {
   double _drag = 0;
   List<RowEdit> Function(double)? _edit;
+  late SeenTalk _seen;
   bool Function(Offset?, double, bool)? _crossAtStart;
 
   Duration? _lastTap;
@@ -161,6 +162,7 @@ class _TimedBlockState extends State<_TimedBlock> {
         widget.studio.isSelected(widget.item);
     _crossAtStart = _together ? null : widget.onCross;
     _edit = edit;
+    _seen = widget.studio.seen;
     _drag = 0;
     if (_together) return;
     if (widget.placed case final p?) {
@@ -239,8 +241,9 @@ class _TimedBlockState extends State<_TimedBlock> {
     return false;
   }
 
-  void _preview() =>
-      widget.studio.previewAll(_drag == 0 ? const [] : _edit!(_drag));
+  void _preview() => _seen.edit(
+    () => widget.studio.previewAll(_drag == 0 ? const [] : _edit!(_drag)),
+  );
 
   void _untell() {
     if (_edge == null) return;
@@ -257,10 +260,11 @@ class _TimedBlockState extends State<_TimedBlock> {
     if (_linking) {
       _linking = false;
       _edit = null;
-      widget.onDrop!(null, true);
+      _seen.edit(() => widget.onDrop!(null, true));
       return;
     }
-    if (!_trimming && (_crossAtStart?.call(null, 0, true) ?? false)) {
+    if (!_trimming &&
+        _seen.edit(() => _crossAtStart?.call(null, 0, true) ?? false)) {
       _edit = null;
       return;
     }

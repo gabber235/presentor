@@ -596,6 +596,61 @@ void main() {
     },
   );
 
+  testWidgets("a cut dragged in the waveform keeps the one someone else made", (
+    tester,
+  ) async {
+    final studio = await _open(tester, talk);
+    studio
+      ..select(const SelectedClip("Launch/intro"))
+      ..setClip(
+        studio.selectedClip!.copyWith(
+          cutIn: () => 400.ms,
+          cutOut: () => 900.ms,
+        ),
+      )
+      ..openWaveform(at: 100.ms);
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const ValueKey("source_view"))),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var i = 0; i < 3; i++) {
+      await gesture.moveBy(const Offset(-15, 0));
+      await tester.pump();
+    }
+    final shown = studio.selectedClip!.cutIn;
+    expect(shown, isNot(400.ms), reason: "The drag should slip the cut");
+    StudioStore.open(talk.db)
+      ..apply(
+        StudioChange([
+          RowEdit.clipFields(
+            studio.layer.clips
+                .singleWhere((clip) => clip.id == "Launch/intro")
+                .withValues({ClipField.cutIn: 123.ms}),
+            {ClipField.cutIn},
+          ),
+        ]),
+      )
+      ..close();
+    talk.follow();
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(
+      studio.selectedClip!.cutIn,
+      shown,
+      reason: "The cut should be where it was let go",
+    );
+    expect(
+      StudioStore.read(
+        talk.db,
+        (store) => store.conflicts,
+      ).firstWhere((one) => one.column == ClipField.cutIn.columnName).versions,
+      [shown!.inMilliseconds, 123],
+      reason: "Both cuts should be there to choose",
+    );
+  });
+
   testWidgets("manual split in the source keeps the editor and return time", (
     tester,
   ) async {
@@ -5337,6 +5392,47 @@ void main() {
     expectKept("the microphone still busy");
   });
 
+  testWidgets("a voice someone else recorded meanwhile stays to choose", (
+    tester,
+  ) async {
+    final studio = await recordOrbit(tester);
+    final theirs = StudioClip(
+      track: ClipTrack.voice,
+      key: _orbit,
+      sound: TalkSound(
+        StudioSound(
+          hash: "d" * 64,
+          name: "theirs",
+          format: "wav",
+          length: 2.seconds,
+        ),
+      ),
+    );
+    StudioStore.open(talk.db)
+      ..apply(StudioChange([RowEdit.clip(theirs.id, theirs)]))
+      ..close();
+    talk.follow();
+    await tester.pump();
+    final mine = await tester.runAsync(studio.stopRecording);
+    await tester.pump();
+    expect(
+      studio.voiceOf(_orbit)?.sound,
+      mine!.sound,
+      reason: "The stage should have the voice that was just recorded",
+    );
+    expect(
+      [
+        for (final side in StudioStore.read(
+          talk.db,
+          (store) => store.conflicts,
+        ).single.versions)
+          (side! as Map<String, Object?>)["sound"],
+      ],
+      [(mine.sound as TalkSound).sound.hash, "d" * 64],
+      reason: "Both voices should be there to choose",
+    );
+  });
+
   testWidgets("a folder that cannot hold recordings is explained", (
     tester,
   ) async {
@@ -6626,7 +6722,9 @@ void main() {
       );
     });
 
-    testWidgets("an edit the file does not take is told", (tester) async {
+    testWidgets("an edit of a sound someone else removed keeps both", (
+      tester,
+    ) async {
       final studio = await _open(tester, talk);
       writeElsewhere(RowEdit.clip("tick", null));
 
@@ -6636,9 +6734,14 @@ void main() {
       await tester.pump();
 
       expect(
-        studio.toast,
-        contains("Not saved"),
-        reason: "an edit should never be dropped without a word",
+        studio.layer.clips.singleWhere((clip) => clip.id == "tick").gain,
+        -6,
+        reason: "The sound should be there as it was made",
+      );
+      expect(
+        (studio.toast, studio.conflicts.single.versions.last),
+        ("1 new choice to make", null),
+        reason: "Without it should be there to choose",
       );
     });
 

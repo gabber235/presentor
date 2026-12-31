@@ -30,7 +30,7 @@ part "studio_export_progress.dart";
 /// Otherwise flushes Studio edits before running `presentor deck film`.
 /// Asks before replacing a file and reports progress and the result.
 ///
-/// Says how many choices a merge left open, except for a recording, which
+/// Says how many choices are left to make, except for a recording, which
 /// plays with the settings it was made with. A press on that closes the dialog
 /// and calls [onChoose].
 Future<void> showStudioExport(
@@ -82,7 +82,7 @@ class StudioExportDialog extends StatefulWidget {
   /// Initial theme choice matching the active Studio view brightness.
   final StudioExportTheme initialTheme;
 
-  /// Shows the first choice a merge left open, after the dialog closed.
+  /// Shows the first choice that is left, after the dialog closed.
   final VoidCallback? onChoose;
 
   @override

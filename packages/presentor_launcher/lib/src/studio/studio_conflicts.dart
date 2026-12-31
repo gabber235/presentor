@@ -1,20 +1,20 @@
 part of "studio_controller.dart";
 
-/// Where a [ConflictVersion] comes from. Which side of a git merge is the
+/// Where a [ConflictVersion] comes from. Which side of a merge is the
 /// presenter's own differs between a merge and a rebase, so nothing here is
 /// called theirs.
 enum VersionOrigin {
   /// What the studio file holds now, and so what the talk plays with.
   inUse,
 
-  /// What the merge left in the file, where that was changed since.
+  /// What the file held once the versions met, where that was changed since.
   before,
 
-  /// What a merge could not put in the file beside it.
+  /// What was made elsewhere, on another branch or by someone else meanwhile.
   other,
 }
 
-/// One of the versions to choose from of what a git merge could not merge
+/// One of the versions to choose from of what was edited differently
 /// ([StudioConflict]).
 @immutable
 class ConflictVersion {
@@ -73,8 +73,8 @@ class ConflictVersion {
   int get hashCode => Object.hash(origin, conflict);
 }
 
-/// What git merges left with more than one version, to look at and choose
-/// from. An edit of such a value keeps every version, until one is chosen here.
+/// What has more than one version, from a git merge or from two people who
+/// edited it at once, to look at and choose from. An edit of such a value keeps every version, until one is chosen here.
 extension StudioConflicts on StudioController {
   /// How much there is left to choose.
   int get conflictCount => _kept.conflicts.length;

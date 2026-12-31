@@ -294,18 +294,21 @@ class _Placement extends StatelessWidget {
         ),
         Expanded(
           child: targets.length <= 12
-              ? PopupMenuButton<StudioTarget>(
+              ? PopupMenuButton<VoidCallback>(
                   key: key,
                   tooltip: "Change placement",
                   color: const Color(0xFF1B1E24),
-                  onSelected: studio.attach,
-                  itemBuilder: (_) => [
-                    for (final target in targets)
-                      PopupMenuItem(
-                        value: target,
-                        child: Text(target.label, style: 13.0.chrome()),
-                      ),
-                  ],
+                  onSelected: (run) => run(),
+                  itemBuilder: (_) {
+                    final seen = studio.seen;
+                    return [
+                      for (final target in targets)
+                        PopupMenuItem(
+                          value: () => seen.edit(() => studio.attach(target)),
+                          child: Text(target.label, style: 13.0.chrome()),
+                        ),
+                    ];
+                  },
                   child: button,
                 )
               : Tooltip(
@@ -313,6 +316,7 @@ class _Placement extends StatelessWidget {
                   child: InkWell(
                     key: key,
                     onTap: () async {
+                      final seen = studio.seen;
                       final target = await showDialog<StudioTarget>(
                         context: context,
                         builder: (_) => _TargetPicker(
@@ -327,7 +331,7 @@ class _Placement extends StatelessWidget {
                       if (context.mounted &&
                           target != null &&
                           studio.placement?.clip.id == clip.id) {
-                        studio.attach(target);
+                        seen.edit(() => studio.attach(target));
                       }
                     },
                     child: button,

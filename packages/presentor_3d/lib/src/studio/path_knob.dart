@@ -10,10 +10,10 @@ import "package:presentor_3d/src/studio/path_map.dart";
 import "package:presentor_3d/src/studio/space_handle.dart";
 
 /// What Studio changes of the path the camera of [space] takes.
-class PathKnob extends Knob<PathEdits> {
-  /// Creates the knob of [space].
-  PathKnob(this.space, String name, {super.label})
-    : super(name, const PathEdits(), kind: PathKind(space));
+class PathKnob extends Knob<PathEdits> implements TimelineControl {
+  /// Creates the knob of [space], whose camera goes along [path].
+  PathKnob(this.space, String name, ShotPath path, {super.label})
+    : super(name, const PathEdits(), kind: PathKind(space, path));
 
   /// The space whose camera it is.
   final Space space;
@@ -163,11 +163,14 @@ class PathTool {
 
 /// The changes of a path, and the control that shows the shot of now.
 class PathKind extends KnobKind<PathEdits> {
-  /// Creates the kind for the camera of [space].
-  const PathKind(this.space);
+  /// Creates the kind for the camera of [space], which goes along [path].
+  const PathKind(this.space, this.path);
 
   /// The space.
   final Space space;
+
+  /// The path as the code has it, for what its shots are called.
+  final ShotPath path;
 
   @override
   PathEdits load(Object saved) => switch (saved) {
@@ -188,9 +191,17 @@ class PathKind extends KnobKind<PathEdits> {
   };
 
   @override
-  String show(PathEdits value) => value.byId.isEmpty
-      ? "Talk default"
-      : "Changed: ${value.byId.keys.join(", ")}";
+  bool get hasParts => true;
+
+  @override
+  String show(PathEdits value) {
+    if (value.byId.isEmpty) return "Talk default";
+    final names = Map.fromIterables(path.ids, path.names);
+    return [
+      for (final MapEntry(key: id, value: edit) in value.byId.entries)
+        "${names[id] ?? id}: ${edit.words}",
+    ].join("; ");
+  }
 
   @override
   Widget control(BuildContext context, KnobEdit<PathEdits> edit) =>
@@ -204,6 +215,26 @@ class PathKind extends KnobKind<PathEdits> {
           );
         },
       );
+}
+
+extension on LegEdit {
+  /// What it changes, in the words of the settings of a shot.
+  String get words => [
+    for (final (label, change, unit) in [
+      ("Starts", start, " s"),
+      ("Lasts", length, " s"),
+      ("Right", aside, " ×"),
+      ("Up", up, " ×"),
+      ("Back", back, " ×"),
+      ("Turn", -turn, "°"),
+      ("Tilt", tilt, "°"),
+      ("Lean", lean, "°"),
+      ("Distance", far - 1, " ×"),
+      ("Lens", lens, "°"),
+    ])
+      if (change != 0)
+        "$label ${change > 0 ? "+" : ""}${NumberKind(unit: unit).show(change)}",
+  ].join(", ");
 }
 
 /// What [builder] builds once the slide shows [space], which it may do only

@@ -4,7 +4,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
-import "package:presentor_3d/src/shot.dart" show Sight;
+import "package:presentor_3d/src/shot.dart" show LegEdit, Sight;
 import "package:presentor_3d/src/studio/path_knob.dart";
 
 import "studio_stand.dart";
@@ -24,7 +24,7 @@ final _room = Space(
     initialValue: const Light(),
   ),
 );
-final Knob<PathEdits> _camera = _room.pathKnob("camera");
+final Knob<PathEdits> _camera = _room.pathKnob("camera", _flight);
 final Knob<Light> _early = _room.lightKnob("early", const Light(turn: -40));
 final Knob<Light> _late = _room.lightKnob("late", const Light(turn: 60));
 final _box = Solid(
@@ -137,6 +137,93 @@ void main() {
       _camera.problemOf({"far": "later"}),
       isNotNull,
       reason: "Something else is no change of a shot",
+    );
+  });
+
+  test("two versions of one shot read differently", () {
+    String say(LegEdit edit) =>
+        _camera.kind.show(const PathEdits().having("far", edit));
+    expect(
+      say(const LegEdit(turn: -12, far: 1.2)),
+      "Far away: Turn +12°, Distance +0.2 ×",
+      reason: "A person should see what was changed of the shot",
+    );
+    expect(
+      say(const LegEdit(start: -.5, length: .5)),
+      "Far away: Starts -0.5 s, Lasts +0.5 s",
+      reason: "Another change of the same shot should read as another one",
+    );
+    expect(
+      _camera.kind.show(
+        const PathEdits().having("gone", const LegEdit(tilt: 3)),
+      ),
+      "gone: Tilt +3°",
+      reason: "A shot the code no longer has only has its id left",
+    );
+  });
+
+  test("the shots two people changed are kept side by side", () {
+    final kind = _camera.kind;
+    Map<String, Object?> saved(Map<String, LegEdit> shots) =>
+        kind.save(
+              shots.entries.fold(
+                const PathEdits(),
+                (all, one) => all.having(one.key, one.value),
+              ),
+            )
+            as Map<String, Object?>;
+    const near = LegEdit(turn: 5);
+    const far = LegEdit(tilt: 7);
+    final met = meetParts(
+      saved({"near": const LegEdit(turn: 2)}),
+      saved({"near": near}),
+      saved({"near": const LegEdit(turn: 2), "far": far}),
+    );
+    expect(kind.hasParts, isTrue, reason: "A path is a map of its shots");
+    expect(met.ours, met.theirs, reason: "Nobody should have to choose");
+    expect(
+      kind.load(met.ours),
+      const PathEdits().having("near", near).having("far", far),
+      reason: "Both shots should hold what was made of them",
+    );
+  });
+
+  test("two people keep their shots while one of them renames a shot", () {
+    final renamed = ShotPath(_flight.from, [
+      const ShotLeg(
+        2,
+        4,
+        Shot.at(480, 270, height: 500, turn: 30, tilt: 55, lens: 40),
+        name: "Beside the box",
+        id: "near",
+      ),
+      ..._flight.legs.skip(1),
+    ]);
+    final theirs = PathKind(_room, renamed);
+    Map<String, Object?> saved(KnobKind<PathEdits> kind, PathEdits edits) =>
+        kind.save(edits) as Map<String, Object?>;
+    final before = _flight.timed(
+      const PathEdits(),
+      0,
+      const KnobSpan(2.5, 6.5),
+    );
+    final met = meetParts(
+      saved(_camera.kind, before),
+      saved(_camera.kind, _flight.timed(before, 1, const KnobSpan(7, 10))),
+      saved(theirs, renamed.timed(before, 0, const KnobSpan(3, 6))),
+    );
+    expect(met.ours, met.theirs, reason: "Nobody should have to choose");
+    final both = theirs.load(met.ours);
+    expect(
+      [for (final leg in renamed.edited(both).legs) (leg.start, leg.length)],
+      [(3.0, 3.0), (7.0, 3.0), (12.0, 2.0)],
+      reason: "The renamed shot and the other one should both be moved",
+    );
+    expect(
+      theirs.show(both),
+      "Beside the box: Starts +1 s, Lasts -1 s; "
+      "Far away: Starts +2 s, Lasts -1 s",
+      reason: "Each shot should be called what the code calls it now",
     );
   });
 

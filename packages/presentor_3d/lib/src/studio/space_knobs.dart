@@ -83,13 +83,17 @@ extension SpaceKnobs on Space {
   Knob<Light> lightKnob(String name, Light fallback, {String? label}) =>
       _LightKnob(this, name, fallback, label: label);
 
-  /// What Studio changes of the [ShotPath] the camera of this space goes along,
+  /// What Studio changes of [path], which the camera of this space goes along,
   /// in one line of its settings and on the slide.
   ///
   /// Where the playhead is, the picture is looked around, moved and brought
   /// closer by dragging, which changes the shot of the path there is most of in
   /// it. The settings show the way of the camera from above, and the timeline
   /// a block for every way it goes, to change when it begins and ends.
+  ///
+  /// A path that is worked out anew as the slide goes on has the same shots at
+  /// every moment, so give it here as it is at any of them: only what its shots
+  /// are called is taken from it.
   ///
   /// Read it where the path is, and list it in [Deck.controls] or
   /// [Slide.controls]. The space and its setting need each other, so both go at
@@ -102,7 +106,7 @@ extension SpaceKnobs on Space {
   ///   ShotLeg(0, 6, Shot.at(500, 300, height: 200, tilt: 40), id: "door"),
   /// ]);
   ///
-  /// final camera = room.pathKnob("camera");
+  /// final camera = room.pathKnob("camera", flight);
   ///
   /// final Space room = Space(
   ///   "room",
@@ -114,8 +118,8 @@ extension SpaceKnobs on Space {
   ///   ),
   /// );
   /// ```
-  Knob<PathEdits> pathKnob(String name, {String? label}) =>
-      PathKnob(this, name, label: label);
+  Knob<PathEdits> pathKnob(String name, ShotPath path, {String? label}) =>
+      PathKnob(this, name, path, label: label);
 }
 
 extension on BuildContext {

@@ -7,6 +7,7 @@ import "package:presentor_timing/src/studio_change.dart";
 import "package:presentor_timing/src/studio_clip.dart";
 import "package:presentor_timing/src/studio_conflict.dart";
 import "package:presentor_timing/src/studio_layer.dart";
+import "package:presentor_timing/src/studio_meeting.dart";
 import "package:presentor_timing/src/studio_note.dart";
 import "package:presentor_timing/src/studio_setting.dart";
 import "package:presentor_timing/src/studio_sound.dart";
@@ -159,7 +160,7 @@ class StudioRows {
           (table: table, row: row, why: why),
   ];
 
-  /// What a git merge could not merge and nobody settled yet, that reads.
+  /// What two sides changed differently and nobody settled yet, that reads.
   late final List<StudioConflict> conflicts = _readConflicts();
 
   List<StudioConflict> _readConflicts() => [
@@ -281,7 +282,10 @@ class StudioRows {
   /// row held, and skipped where none is held or the row it makes does not
   /// read, such as a cut past the end of a sound another process set. A
   /// removal of a row another row names, such as a sound a clip plays, is
-  /// skipped. A row that names a row of another table, such as a clip its
+  /// skipped. An edit that says what was seen ([RowEdit.seen]) writes what it
+  /// makes also where something else is held, and opens both to choose; where
+  /// it also names its [RowEdit.parts], only for a part both changed. A row
+  /// that names a row of another table, such as a clip its
   /// sound, brings that row from [StudioChange.brings] where none is held.
   /// What an edit settles and opens ([RowEdit.settles], [RowEdit.opens]) goes
   /// with it: an edit is skipped where one of those is not as it expects, and
@@ -323,26 +327,99 @@ class StudioRows {
           null => null,
         };
 
-    void settle(RowEdit edit) {
-      for (final conflict in edit.settles) {
+    final brings = change.brings;
+
+    void settle(List<StudioConflict> settles, List<StudioConflict> opens) {
+      for (final conflict in settles) {
         remove(StudioTable.conflicts, conflict.spot);
       }
-      for (final conflict in edit.opens) {
+      for (final conflict in opens) {
         put(StudioTable.conflicts, conflict.toRow());
         for (final hash in conflict.sounds) {
-          final sound = change.brings[hash];
+          final sound = brings[hash];
           if (sound == null || rows.holds(StudioTable.sounds, [hash])) continue;
           put(StudioTable.sounds, sound.toRow());
         }
       }
-      touched.settle(edit);
+      touched.settle(settles, opens);
     }
 
-    final brings = change.brings;
+    void write(StudioTable table, List<Object?> key, Map<String, Object?>? to) {
+      if (to == null) {
+        count += remove(table, key);
+        return;
+      }
+      for (final sound in rows._brought(table, to, brings)) {
+        put(StudioTable.sounds, sound.toRow());
+      }
+      put(table, to);
+      count++;
+    }
+
+    bool fits(StudioTable table, Map<String, Object?>? row) =>
+        row == null ||
+        rows._names(table, row, brings) &&
+            rows._bringing(table, row, brings).readable(table, row) != null;
+
+    /// Writes what [edit], which makes [ours], and whoever wrote [theirs]
+    /// meanwhile hold together, with both open to choose where they differ.
+    bool meet(
+      RowEdit edit,
+      Map<String, Object?>? ours,
+      Map<String, Object?>? theirs,
+    ) {
+      final RowEdit(:table, :key) = edit;
+      final open = {
+        for (final conflict in rows._readConflicts())
+          if (conflict.table == table.name && _keys.equals(conflict.key, key))
+            conflict.column ?? "": conflict,
+      };
+      final seen = RowVersions(table, edit.seen!.row, open);
+      final mine = RowVersions(table, ours, open);
+      final other = RowVersions(table, theirs, open);
+      var met = RowVersions.meet(seen, mine, other);
+      if (!fits(table, met.row)) {
+        met = RowVersions.meetWhole(seen, mine, other);
+      }
+      final to = met.row;
+      if (!fits(table, to) || to == null && rows.referenced(table, key)) {
+        return false;
+      }
+      if (to != null) _check(table, to);
+      final isByColumn =
+          edit.patch &&
+          to != null &&
+          theirs != null &&
+          to.entries.every(
+            (value) =>
+                edit.row!.containsKey(value.key) ||
+                _equality.equals(value.value, theirs[value.key]),
+          );
+      touched.add(
+        table,
+        key,
+        columns: isByColumn ? edit.row!.keys.toSet() : null,
+        parts: edit.parts,
+      );
+      if (!RowEdit.same(to, rows.held(table, key))) write(table, key, to);
+      final columns = {
+        ...open.keys,
+        ...met.open.keys,
+      }.where((column) => open[column] != met.open[column]);
+      settle(
+        [for (final column in columns) ?open[column]],
+        [for (final column in columns) ?met.open[column]],
+      );
+      return true;
+    }
+
     for (final edit in change.edits) {
       final table = edit.table;
       if (edit.settles.any((conflict) => openAt(conflict) != conflict) ||
-          edit.opens.any((conflict) => openAt(conflict) != null)) {
+          edit.opens.any((conflict) {
+            final open = openAt(conflict);
+            return open != null && !edit.settles.contains(open);
+          })) {
         skipped.add(edit);
         continue;
       }
@@ -351,15 +428,29 @@ class StudioRows {
           touched.add(table, table.keyOf(held));
         }
         count += remove(table, edit.key);
-        settle(edit);
+        settle(edit.settles, edit.opens);
         continue;
       }
       final held = rows.held(table, edit.key);
-      if (!edit.expects(held)) {
+      final parts = _partsOf(edit, held);
+      final isMerged = parts != null && RowEdit.same(parts.ours, parts.theirs);
+      if (!isMerged && !edit.expects(held)) {
         skipped.add(edit);
         continue;
       }
-      final next = switch (edit.row) {
+      final row = parts == null ? edit.row : parts.ours;
+      if (row != null) _check(table, {...?held, ...row});
+      if (!isMerged && edit.isUnseen(held)) {
+        final ours = row == null || !edit.patch
+            ? row
+            : {...?edit.seen!.row, ...row};
+        if (_means(table, ours, held)) continue;
+        if (!meet(edit, ours, parts == null ? held : parts.theirs)) {
+          skipped.add(edit);
+        }
+        continue;
+      }
+      final next = switch (row) {
         null => null,
         final row when edit.patch => held == null ? null : {...held, ...row},
         final row => row,
@@ -369,42 +460,32 @@ class StudioRows {
         continue;
       }
       if (next != null) {
-        _check(table, next);
-        if (!rows._names(table, next, brings)) {
-          if (edit.patch) {
-            skipped.add(edit);
-            continue;
-          }
+        final names = rows._names(table, next, brings);
+        if (!names && !edit.patch) {
           throw FormatException(rows._missing(table, next));
         }
-        if (edit.patch &&
-            rows._bringing(table, next, brings).readable(table, next) == null) {
-          skipped.add(edit);
+        if (edit.patch && !fits(table, next)) {
+          final seen = edit.seen?.row;
+          if (seen == null || !meet(edit, {...seen, ...row!}, held)) {
+            skipped.add(edit);
+          }
           continue;
         }
       }
       final columns = edit.patch ? edit.row!.keys.toSet() : null;
       if (next != null && RowEdit.same(next, held)) {
         if (edit.settles.isEmpty && edit.opens.isEmpty) continue;
-        touched.add(table, edit.key, columns: columns);
-        settle(edit);
+        touched.add(table, edit.key, columns: columns, parts: edit.parts);
+        settle(edit.settles, edit.opens);
         continue;
       }
-      if (next == null) {
-        if (rows.referenced(table, edit.key)) {
-          skipped.add(edit);
-          continue;
-        }
-        count += remove(table, edit.key);
-      } else {
-        for (final sound in rows._brought(table, next, brings)) {
-          put(StudioTable.sounds, sound.toRow());
-        }
-        put(table, next);
-        count++;
+      if (next == null && rows.referenced(table, edit.key)) {
+        skipped.add(edit);
+        continue;
       }
-      touched.add(table, edit.key, columns: columns);
-      settle(edit);
+      write(table, edit.key, next);
+      touched.add(table, edit.key, columns: columns, parts: edit.parts);
+      settle(edit.settles, edit.opens);
     }
     if (change.whole && skipped.isNotEmpty) {
       return (
@@ -422,6 +503,55 @@ class StudioRows {
       skipped: StudioChange(skipped, brings: brings),
       count: count,
     );
+  }
+
+  /// What [edit] of a setting of several parts and whoever wrote [held]
+  /// meanwhile made of it, each with the parts only the other changed, or null
+  /// where it holds what was there when the edit was made, or has no parts.
+  static ({Map<String, Object?>? ours, Map<String, Object?>? theirs})? _partsOf(
+    RowEdit edit,
+    Map<String, Object?>? held,
+  ) {
+    final (code, was) = (edit.parts, edit.seen ?? edit.were);
+    if (code == null || was == null || RowEdit.same(was.row, held)) return null;
+    final value = SettingField.value.columnName;
+    Map<String, Object?>? partsIn(Map<String, Object?>? row) => row == null
+        ? code
+        : switch (StudioValue.json.load(row[value])) {
+            final Map<String, Object?> parts => parts,
+            _ => null,
+          };
+    final (before, mine, other) = (
+      partsIn(was.row),
+      partsIn(edit.row),
+      partsIn(held),
+    );
+    if (before == null || mine == null || other == null) return null;
+    final met = meetParts(before, mine, other);
+    Map<String, Object?>? rowOf(Map<String, Object?> parts) =>
+        _equality.equals(parts, code)
+        ? null
+        : {
+            for (final (index, column) in edit.table.keys.indexed)
+              column.columnName: edit.key[index],
+            value: StudioValue.json.store(parts),
+          };
+    return (ours: rowOf(met.ours), theirs: rowOf(met.theirs));
+  }
+
+  /// Whether the rows [a] and [b] of [table] mean the same, such as a number
+  /// written as 4 and as 4.0.
+  static bool _means(
+    StudioTable table,
+    Map<String, Object?>? a,
+    Map<String, Object?>? b,
+  ) {
+    if (a == null || b == null) return a == b;
+    try {
+      return _equality.equals(table.valuesOf(a), table.valuesOf(b));
+    } on FormatException {
+      return RowEdit.same(a, b);
+    }
   }
 
   /// Throws a [FormatException] for a setting [row] of the settings table
@@ -516,7 +646,7 @@ class _Touched {
   final _rows =
       LinkedHashMap<
         ({StudioTable table, List<Object?> key}),
-        ({Set<String>? columns})
+        ({Set<String>? columns, Map<String, Object?>? parts})
       >(
         equals: (a, b) =>
             a.table.name == b.table.name &&
@@ -526,28 +656,37 @@ class _Touched {
       );
 
   /// Remembers that the row of [key] in [table] was written: only its
-  /// [columns], or whole without them.
-  void add(StudioTable table, List<Object?> key, {Set<String>? columns}) {
+  /// [columns], or whole without them. A setting gives its [parts].
+  void add(
+    StudioTable table,
+    List<Object?> key, {
+    Set<String>? columns,
+    Map<String, Object?>? parts,
+  }) {
     final row = (table: table, key: key);
     final known = _rows.remove(row);
     _rows[row] = (
       columns: switch ((columns, known)) {
-        (null, _) || (_, (columns: null)) => null,
+        (null, _) || (_, (columns: null, parts: _)) => null,
         (final columns?, null) => columns,
-        (final columns?, (columns: final before?)) => {...before, ...columns},
+        (final columns?, (columns: final before?, parts: _)) => {
+          ...before,
+          ...columns,
+        },
       },
+      parts: parts,
     );
   }
 
   final _settled = <StudioConflict>[];
   final _opened = <StudioConflict>[];
 
-  /// Remembers what [edit] settled and opened.
-  void settle(RowEdit edit) {
-    for (final conflict in edit.settles) {
+  /// Remembers that an edit settled [settles] and opened [opens].
+  void settle(List<StudioConflict> settles, List<StudioConflict> opens) {
+    for (final conflict in settles) {
       if (!_opened.remove(conflict)) _settled.add(conflict);
     }
-    for (final conflict in edit.opens) {
+    for (final conflict in opens) {
       if (!_settled.remove(conflict)) _opened.add(conflict);
     }
   }
@@ -569,7 +708,7 @@ class _Touched {
   StudioChange undoFrom(StudioRows after, {required bool whole}) {
     final edits = <RowEdit>[];
     final brings = <String, StudioSound>{};
-    for (final MapEntry(key: (:table, :key), value: (:columns))
+    for (final MapEntry(key: (:table, :key), value: (:columns, :parts))
         in _rows.entries.toList().reversed) {
       final before = _before.held(table, key);
       final now = after.held(table, key);
@@ -593,6 +732,7 @@ class _Touched {
             key,
             before,
             were: (row: now),
+            parts: parts,
             settles: settles,
             opens: opens,
           ),

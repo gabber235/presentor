@@ -2,13 +2,14 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
 
+import "camera.dart";
 import "day.dart";
 import "film.dart";
 import "night.dart";
 import "stage.dart";
 
 /// The way of the one camera of the film.
-final Knob<PathEdits> camera = around.pathKnob("camera");
+final Knob<PathEdits> camera = around.pathKnob("camera", path(0));
 
 /// The sun of the morning and what comes from the sky, over a sea that lies
 /// level.

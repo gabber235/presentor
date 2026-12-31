@@ -19,8 +19,9 @@ enum ConflictShape {
   row,
 }
 
-/// What git merges of a studio file could not merge: a value or a row the
-/// sides changed differently, with every version of it that is still open
+/// A value or a row of a studio file that two sides changed differently, the
+/// branches of a git merge or two people who changed the file at the same time
+/// ([RowEdit.seen]), with every version of it that is still open
 /// ([versions]). The file holds [ours], or what was written over it since
 /// ([StudioConflictSettling.heldIn]).
 ///
@@ -390,23 +391,26 @@ class Versions {
   ///
   /// What only one side changed is taken from it. Otherwise it is what each
   /// side set or chose, with every version open on a side, but for one that
-  /// was open in [base] and that the other side chose against. More than one
-  /// is left open, with ours in use where that is one of them. A version
-  /// [unknown] says is none, such as a mark in place of a value, is left out.
+  /// was open in [base] and that the other side chose against. A side chose
+  /// once a version of [base] is open there no more, also where another choice
+  /// opened since. More than one is left open, with ours in use where that is
+  /// one of them. A version [unknown] says is none, such as a mark in place of
+  /// a value, is left out.
   factory Versions.meet(
     Versions base,
     Versions ours,
     Versions theirs, {
-    bool Function(Object? version) unknown = _isNever,
+    bool Function(Object? version)? unknown,
   }) {
+    bool isUnknown(Object? version) => unknown?.call(version) ?? false;
     if (ours.sameAs(theirs) || theirs.sameAs(base)) return ours;
     if (ours.sameAs(base)) return theirs;
     final versions = [
       for (final (side, other) in [(ours, theirs), (theirs, ours)]) ...[
-        if (side._isSetSince(base, unknown)) side.value,
+        if (side._isSetSince(base, isUnknown)) side.value,
         ...side._openAgainst(other, base),
       ],
-    ].distinct.where((version) => !unknown(version)).toList();
+    ].distinct.whereNot(isUnknown).toList();
     if (versions.isEmpty) return ours;
     final value = versions.holds(ours.value) || !versions.holds(theirs.value)
         ? ours.value
@@ -445,10 +449,10 @@ class Versions {
         ...theirs._openAgainst(ours, base),
       ].distinct;
 
-  static bool _isNever(Object? version) => false;
-
   bool _isSetSince(Versions base, bool Function(Object? version) unknown) {
     if (isTouched || open.isEmpty && base.open.isNotEmpty) return true;
+    final isChosen = base.open.whereNot(unknown).any((it) => !open.holds(it));
+    if (isChosen) return true;
     if (unknown(base.value)) return open.isEmpty || !base.open.holds(value);
     return !_same(value, base.value);
   }

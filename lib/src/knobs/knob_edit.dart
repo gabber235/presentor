@@ -14,6 +14,10 @@ import "package:presentor/presentor.dart";
 /// [KnobGrip], and does this by itself. A change of a control that goes away
 /// before it is done is kept as it was last shown.
 ///
+/// A change is made from the value there was when it began: at the first
+/// [change], or before that where a control says it is taken hold of
+/// ([start]). What someone else saves meanwhile stays, to choose beside it.
+///
 /// A [StudioPanel] gets the edit of all its knobs together
 /// ([KnobEdit<KnobValues>]); [EditKnobs.of] gives the edit of one of them,
 /// and [part] that of a part of any value.
@@ -27,12 +31,14 @@ class KnobEdit<T extends Object> {
     required ValueChanged<T> onChange,
     required VoidCallback onDone,
     required VoidCallback onCancel,
+    VoidCallback? onStart,
     String? Function()? problem,
     this.kind,
     this.back = "Reset to talk default",
     String? spoken,
   }) : _value = value,
        _original = original,
+       _onStart = onStart,
        _onChange = onChange,
        _onDone = onDone,
        _onCancel = onCancel,
@@ -54,6 +60,7 @@ class KnobEdit<T extends Object> {
 
   final T Function() _value;
   final T Function() _original;
+  final VoidCallback? _onStart;
   final ValueChanged<T> _onChange;
   final VoidCallback _onDone;
   final VoidCallback _onCancel;
@@ -73,6 +80,10 @@ class KnobEdit<T extends Object> {
 
   /// Why a value that is saved is not used, or null.
   String? get problem => _problem?.call();
+
+  /// Begins a change from the value of now, before there is another one to
+  /// show, such as when a handle is taken. It ends with [done] or [cancel].
+  void start() => _onStart?.call();
 
   /// Shows [value] without keeping it yet.
   void change(T value) => _onChange(value);
@@ -107,6 +118,7 @@ class KnobEdit<T extends Object> {
     back: back,
     value: () => read(value),
     original: () => read(original),
+    onStart: start,
     onChange: (part) => change(write(value, part)),
     onDone: done,
     onCancel: cancel,
@@ -126,8 +138,12 @@ mixin HoldsEdit<W extends StatefulWidget> on State<W> {
   bool get holds => _holds;
   bool _holds = false;
 
-  /// Says that a change begins.
-  void hold() => _holds = true;
+  /// Says that a change begins, from the value of now.
+  void hold() {
+    if (_holds) return;
+    _holds = true;
+    edit.start();
+  }
 
   /// Says that the change was ended already.
   void dropHold() => _holds = false;
