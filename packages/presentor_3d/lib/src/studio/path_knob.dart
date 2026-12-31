@@ -92,11 +92,11 @@ extension PathTimes on ShotPath {
         ? before.end - before.start
         : max(ShotPath.shortest, span.end - start);
     double short(double value) => (value * 100).roundToDouble() / 100;
-    final name = names[leg + 1];
+    final id = ids[leg + 1];
     return edits.having(
-      name,
+      id,
       edits
-          .of(name)
+          .of(id)
           .copyWith(
             start: short(start - legs[leg].start),
             length: short(length - legs[leg].length),
@@ -123,8 +123,8 @@ class PathTool {
   /// than what is dragged.
   static const _least = .4;
 
-  /// What that shot is called.
-  String get name => moment.path.names[at];
+  /// The id of that shot.
+  String get id => moment.path.ids[at];
 
   /// [from] with the camera showing now what [change] makes of its picture.
   PathEdits made(PathEdits from, Sight Function(Sight now) change) {
@@ -134,11 +134,11 @@ class PathTool {
     final share = max(_least, path.sharesAt(moment.seconds)[at]);
     final shot = view.sightOf(path.shots[at]);
     return from.having(
-      name,
+      id,
       LegEdit.between(
         view.sightOf(code.shots[at]),
         shot.plusWay(now, change(now), 1 / share),
-        timed: from.of(name),
+        timed: from.of(id),
       ),
     );
   }
@@ -183,14 +183,14 @@ class PathKind extends KnobKind<PathEdits> {
 
   @override
   Object save(PathEdits value) => {
-    for (final MapEntry(:key, :value) in value.byName.entries)
+    for (final MapEntry(:key, :value) in value.byId.entries)
       key: value.toJson(),
   };
 
   @override
-  String show(PathEdits value) => value.byName.isEmpty
+  String show(PathEdits value) => value.byId.isEmpty
       ? "Talk default"
-      : "Changed: ${value.byName.keys.join(", ")}";
+      : "Changed: ${value.byId.keys.join(", ")}";
 
   @override
   Widget control(BuildContext context, KnobEdit<PathEdits> edit) =>
@@ -266,12 +266,12 @@ class PathControl extends StatelessWidget {
   Widget build(BuildContext context) {
     final at = moment.nearest;
     final code = moment.path.code;
-    final name = code.names[at];
-    final shot = edit.part(
-      (edits) => edits.of(name),
-      (edits, of) => edits.having(name, of),
-      label: at == 0 ? "Start" : name,
+    KnobEdit<LegEdit> of(String id, String label) => edit.part(
+      (edits) => edits.of(id),
+      (edits, of) => edits.having(id, of),
+      label: label,
     );
+    final shot = of(code.ids[at], code.names[at]);
     Widget line(
       String label,
       double Function(LegEdit edit) read,
@@ -333,6 +333,15 @@ class PathControl extends StatelessWidget {
             ],
           ),
         ),
+        for (final id in code.lostIn(edit.value))
+          KnobControl(
+            of(id, id),
+            child: Text(
+              "These changes are saved, but no shot of this path has the id "
+              '"$id". They change nothing until one has it again.',
+              style: 12.0.chrome(color: StudioColors.problem),
+            ),
+          ),
       ],
     );
   }

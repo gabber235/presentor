@@ -39,26 +39,29 @@ final _box = Solid(
 );
 final Knob<Spot> _moved = _box.spotKnob("moved", const Spot(0, 0));
 
-const _flight = ShotPath(
-  Shot.at(300, 270, height: 600, tilt: 50, lens: 40),
-  [
+final _flight = ShotPath(
+  const Shot.at(300, 270, height: 600, tilt: 50, lens: 40),
+  const [
     ShotLeg(
       2,
       4,
       Shot.at(480, 270, height: 500, turn: 30, tilt: 55, lens: 40),
-      name: "near",
+      name: "Near the box",
+      id: "near",
     ),
     ShotLeg(
       5,
       4,
       Shot.at(600, 200, height: 800, turn: -20, tilt: 40, lens: 50),
-      name: "far",
+      name: "Far away",
+      id: "far",
     ),
     ShotLeg(
       12,
       2,
       Shot.at(300, 100, height: 400, tilt: 60, lens: 40),
-      name: "late",
+      name: "Late",
+      id: "late",
     ),
   ],
   leads: 0,
@@ -119,7 +122,7 @@ void main() {
     );
   });
 
-  test("only the shots that are changed are saved, by their names", () {
+  test("only the shots that are changed are saved, by their ids", () {
     final edits = _flight.timed(const PathEdits(), 1, const KnobSpan(4.5, 9));
     final saved = jsonDecode(jsonEncode(_camera.kind.save(edits)));
     expect(saved, {
@@ -177,6 +180,146 @@ void main() {
       _sightAt(_flight, 7),
       "What was changed of another shot should change nothing",
     );
+  });
+
+  group("what was changed of a shot stays with it", () {
+    const there = Shot.at(300, 270, height: 600);
+    const near = Shot.at(480, 270, height: 500);
+    final path = ShotPath(there, const [
+      ShotLeg(1, 2, near, name: "Shore", id: "shore"),
+      ShotLeg(4, .1, there, name: "Shore", id: "back"),
+      ShotLeg(6, 2, near, name: "Pier"),
+    ]);
+
+    /// The edits after they were written to a file and read again.
+    PathEdits reopened(PathEdits edits) => _camera.kind.load(
+      jsonDecode(jsonEncode(_camera.kind.save(edits))) as Object,
+    );
+    List<(double, double)> timesOf(ShotPath path) => [
+      for (final leg in path.legs) (leg.start, leg.length),
+    ];
+
+    test("also when another has the same name", () {
+      final edits = reopened(
+        path.timed(const PathEdits(), 0, const KnobSpan(2, 4)),
+      );
+      expect(
+        timesOf(path.edited(edits)),
+        [(2.0, 2.0), (4.0, .1), (6.0, 2.0)],
+        reason:
+            "Only the first of the two shots at the shore was moved, and "
+            "a very short one keeps its length",
+      );
+    });
+
+    test("when the code puts others around it and calls it something else", () {
+      final edits = reopened(
+        path.timed(const PathEdits(), 0, const KnobSpan(2, 4)),
+      );
+      final later = ShotPath(there, const [
+        ShotLeg(0, 1, near, name: "New"),
+        ShotLeg(1, 2, near, name: "The beach", id: "shore"),
+        ShotLeg(1.5, 3, there, name: "Also new"),
+      ]);
+      expect(
+        timesOf(later.edited(edits)),
+        [(0.0, 1.0), (1.5, 2.0), (1.5, 3.0)],
+        reason:
+            "The shot should leave as late as it can without pushing one "
+            "that nobody changed",
+      );
+    });
+
+    test("and is kept without doing anything when the shot is gone", () {
+      final edits = reopened(
+        path.timed(const PathEdits(), 0, const KnobSpan(2, 4)),
+      );
+      final without = ShotPath(there, path.legs.sublist(1));
+      expect(
+        timesOf(without.edited(edits)),
+        timesOf(without),
+        reason: "Nothing else should take the change over",
+      );
+      expect(without.lostIn(edits), [
+        "shore",
+      ], reason: "Studio should be able to say so");
+      final more = reopened(without.timed(edits, 1, const KnobSpan(7, 9)));
+      expect(more.byId.keys, [
+        "shore",
+        "at 6",
+      ], reason: "Another change should not throw it away");
+    });
+
+    test("with what a later version of Presentor saved of it", () {
+      const saved = {
+        "near": {
+          "turn": 20.0,
+          "blur": {"amount": 3},
+        },
+      };
+      final edits = _camera.kind.load(saved);
+      expect(
+        _camera.kind.save(_flight.timed(edits, 0, _flight.spanOf(0))),
+        saved,
+        reason: "What cannot be read here should not be lost here",
+      );
+    });
+
+    test("so two shots cannot have one id", () {
+      ShotPath declared(String? first, String? second) => ShotPath(there, [
+        ShotLeg(1, 2, near, name: "Shore", id: first),
+        ShotLeg(1, 2, near, name: "Pier", id: second),
+      ]);
+      for (final (first, second) in [
+        ("a", "a"),
+        (null, null),
+        ("a", "start"),
+      ]) {
+        expect(
+          () => declared(first, second),
+          throwsA(
+            isA<ArgumentError>().having(
+              (error) => "$error",
+              "message",
+              allOf(contains('"Pier"'), contains("id")),
+            ),
+          ),
+          reason: "$first and $second cannot be told apart",
+        );
+      }
+      expect(declared("a", "b").ids, ["start", "a", "b"], reason: "These can");
+    });
+  });
+
+  testWidgets("the settings tell of changes that belong to no shot", (
+    tester,
+  ) async {
+    final studio = await tester.stand(
+      const _Flight(),
+      settings: [_camera],
+      saved: {
+        _camera.name: const {
+          "gone": {"turn": 20.0},
+        },
+      },
+    );
+    expect(
+      find.textContaining('no shot of this path has the id "gone"'),
+      findsOneWidget,
+      reason: "Someone has to know that a change of theirs does nothing",
+    );
+    await tester.pull("Camera, Closer", const Offset(0, -60));
+    expect(
+      _saved(studio).byId.keys,
+      containsAll(["gone", "far"]),
+      reason: "Only a person may throw it away",
+    );
+    final back = find.byIcon(Icons.undo_rounded);
+    await tester.tap(back.last, warnIfMissed: false);
+    await tester.pump();
+    expect(_saved(studio).byId.keys, [
+      "far",
+    ], reason: "The way back next to it should do that");
   });
 
   testWidgets("what is in the middle goes along with a drag", (tester) async {

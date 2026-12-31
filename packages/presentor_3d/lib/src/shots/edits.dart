@@ -18,6 +18,7 @@ class LegEdit {
     this.far = 1,
     this.lens = 0,
     this.lean = 0,
+    this.unread = const {},
   });
 
   /// The change that makes [wanted] out of [code], at the times of [timed].
@@ -36,6 +37,7 @@ class LegEdit {
       far: short(wanted.distance / code.distance, 4),
       lens: short(wanted.lens - code.lens),
       lean: short(wanted.roll - code.roll),
+      unread: timed.unread,
     );
   }
 
@@ -57,8 +59,17 @@ class LegEdit {
       far: max(1e-3, read("far", 1)),
       lens: read("lens", 0),
       lean: read("lean", 0),
+      unread: {
+        for (final MapEntry(:key, :value) in saved.entries)
+          if (!_known.contains(key)) "$key": ?value,
+      },
     );
   }
+
+  static const _known = {
+    ...{"start", "length", "aside", "up", "back"},
+    ...{"turn", "tilt", "far", "lens", "lean"},
+  };
 
   /// Seconds by which it leaves later.
   final double start;
@@ -91,6 +102,10 @@ class LegEdit {
   /// Degrees by which it leans over further to its right.
   final double lean;
 
+  /// What else the file says of this shot, which this version of Presentor
+  /// knows nothing of and keeps as it is.
+  final Map<String, Object> unread;
+
   /// Whether the picture of the shot stays as it is.
   bool get keepsPicture =>
       aside == 0 &&
@@ -114,10 +129,12 @@ class LegEdit {
     far: far,
     lens: lens,
     lean: lean,
+    unread: unread,
   );
 
   /// Only what is different, by name.
-  Map<String, double> toJson() => {
+  Map<String, Object> toJson() => {
+    ...unread,
     if (start != 0) "start": start,
     if (length != 0) "length": length,
     if (aside != 0) "aside": aside,
@@ -132,48 +149,48 @@ class LegEdit {
 
   @override
   bool operator ==(Object other) =>
-      other is LegEdit && mapEquals(other.toJson(), toJson());
+      other is LegEdit && _same.equals(other.toJson(), toJson());
 
   @override
-  int get hashCode => Object.hashAllUnordered(
-    toJson().entries.map((it) => Object.hash(it.key, it.value)),
-  );
+  int get hashCode => _same.hash(toJson());
+
+  static const _same = DeepCollectionEquality();
 }
 
-/// What Studio changed of a [ShotPath]: for every shot by its name what is
+/// What Studio changed of a [ShotPath]: for every shot by its id what is
 /// different from the code. Give it to [ShotPath.edited].
 @immutable
 class PathEdits {
-  /// Creates the changes [byName]; without any the path stays as it is.
-  const PathEdits([@internal this.byName = const {}]);
+  /// Creates the changes [byId]; without any the path stays as it is.
+  const PathEdits([@internal this.byId = const {}]);
 
-  /// The change of each shot that is changed, by its name.
+  /// The change of each shot that is changed, by its id.
   @internal
-  final Map<String, LegEdit> byName;
+  final Map<String, LegEdit> byId;
 
-  /// The change of the shot called [name].
+  /// The change of the shot with [id].
   @internal
-  LegEdit of(String name) => byName[name] ?? const LegEdit();
+  LegEdit of(String id) => byId[id] ?? const LegEdit();
 
-  /// These changes with [edit] for the shot called [name].
+  /// These changes with [edit] for the shot with [id].
   @internal
-  PathEdits having(String name, LegEdit edit) => PathEdits({
-    for (final MapEntry(:key, :value) in byName.entries)
-      if (key != name) key: value,
-    if (edit != const LegEdit()) name: edit,
+  PathEdits having(String id, LegEdit edit) => PathEdits({
+    for (final MapEntry(:key, :value) in byId.entries)
+      if (key != id) key: value,
+    if (edit != const LegEdit()) id: edit,
   });
 
   @override
   bool operator ==(Object other) =>
-      other is PathEdits && mapEquals(other.byName, byName);
+      other is PathEdits && mapEquals(other.byId, byId);
 
   @override
   int get hashCode => Object.hashAllUnordered(
-    byName.entries.map((it) => Object.hash(it.key, it.value)),
+    byId.entries.map((it) => Object.hash(it.key, it.value)),
   );
 
   @override
-  String toString() => "PathEdits(${byName.keys.join(", ")})";
+  String toString() => "PathEdits(${byId.keys.join(", ")})";
 }
 
 /// A shot with what Studio changed of it.

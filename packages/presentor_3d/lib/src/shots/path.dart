@@ -4,7 +4,14 @@ part of "../shot.dart";
 @immutable
 class ShotLeg {
   /// Leaves for [to] at the second [start] and takes [length] seconds.
-  const ShotLeg(this.start, this.length, this.to, {this.curve, this.name});
+  const ShotLeg(
+    this.start,
+    this.length,
+    this.to, {
+    this.curve,
+    this.name,
+    this.id,
+  });
 
   /// The second at which it starts.
   final double start;
@@ -18,10 +25,17 @@ class ShotLeg {
   /// How it goes there, or null for the curve of the path.
   final Curve? curve;
 
-  /// What Studio calls the shot, and keeps what was changed of it by, or null
-  /// to count them. With a name that stays with this shot when the code gets
-  /// others before it.
+  /// What Studio calls the shot, or null to count them.
   final String? name;
+
+  /// What Studio keeps the changes of this shot by. No other shot of the path
+  /// may have it. Leave it as it is when the shot gets another name, time or
+  /// place in the list, and its changes stay with it.
+  ///
+  /// With null that is the second it starts at in the code. When the code
+  /// gives it another one, the changes stay in the file, and Studio shows that
+  /// they belong to no shot any more.
+  final String? id;
 }
 
 /// One take: a camera that goes through several shots without ever stopping
@@ -34,9 +48,9 @@ class ShotLeg {
 /// someone who carries it does.
 ///
 /// ```dart
-/// const flight = ShotPath(Shot.at(960, 540, height: 900), [
-///   ShotLeg(0, 6, Shot.at(500, 300, height: 200, tilt: 40)),
-///   ShotLeg(4, 5, Shot.at(1500, 700, height: 300, tilt: 70)),
+/// final flight = ShotPath(const Shot.at(960, 540, height: 900), const [
+///   ShotLeg(0, 6, Shot.at(500, 300, height: 200, tilt: 40), id: "door"),
+///   ShotLeg(4, 5, Shot.at(1500, 700, height: 300, tilt: 70), id: "table"),
 /// ]);
 ///
 /// final room = Space(
@@ -51,13 +65,28 @@ class ShotLeg {
 class ShotPath {
   /// Creates a path that starts at [from] and takes [legs] in the order in
   /// which they start.
-  const ShotPath(
+  ///
+  /// Throws an [ArgumentError] when two of them have the same [ShotLeg.id].
+  ShotPath(
     this.from,
     this.legs, {
     this.curve = const FlowCurve(),
     this.leads = .16,
     this.leans = .075,
-  }) : _code = null;
+  }) : _code = null {
+    final names = this.names;
+    final known = <String, String>{};
+    for (final (at, id) in ids.indexed) {
+      final other = known[id];
+      known[id] = names[at];
+      if (other == null) continue;
+      throw ArgumentError(
+        'The shots "$other" and "${names[at]}" of one camera path both have '
+        'the id "$id". Studio keeps its changes by it, so give each ShotLeg '
+        "an id of its own.",
+      );
+    }
+  }
 
   ShotPath._(this.from, this.legs, ShotPath code)
     : _code = code,
@@ -85,49 +114,89 @@ class ShotPath {
   final ShotPath? _code;
 
   /// This path with what Studio changed of it, the value of a knob that
-  /// `Space.pathKnob` makes. A shot is changed by its [ShotLeg.name], and a
-  /// change of one the path no longer has is left out.
+  /// `Space.pathKnob` makes. A shot is changed by its [ShotLeg.id], and a
+  /// change of one the path does not have changes nothing.
   ///
   /// ```dart
   /// flight.edited(signals.read(camera)).at(signals.read(seconds))
   /// ```
   ShotPath edited(PathEdits edits) {
-    if (edits.byName.isEmpty) return this;
+    if (edits.byId.isEmpty) return this;
     var before = double.negativeInfinity;
-    return ShotPath._(_with(from, edits.of(startName)), [
+    return ShotPath._(_with(from, edits.of(startId)), [
       for (final (at, leg) in legs.indexed)
         () {
-          final edit = edits.of(_nameOf(at));
-          before = max(before, leg.start + edit.start);
+          final edit = edits.of(_idOf(at));
+          before = max(
+            before,
+            edit.start == 0
+                ? leg.start
+                : min(leg.start + edit.start, _limitOf(at, edits)),
+          );
           return ShotLeg(
             before,
-            max(shortest, leg.length + edit.length),
+            edit.length == 0
+                ? leg.length
+                : max(shortest, leg.length + edit.length),
             _with(leg.to, edit),
             curve: leg.curve,
             name: leg.name,
+            id: _idOf(at),
           );
         }(),
     ], this);
   }
 
+  /// When the leg [at] leaves at the latest: with the next one that [edits]
+  /// leave where the code has it, which should not have to make way.
+  double _limitOf(int at, PathEdits edits) {
+    for (var next = at + 1; next < legs.length; next++) {
+      if (edits.of(_idOf(next)).start == 0) return legs[next].start;
+    }
+    return double.infinity;
+  }
+
+  /// The ids in [edits] that no shot of this path has: what was changed of
+  /// shots that the code has no longer.
+  @internal
+  List<String> lostIn(PathEdits edits) {
+    final known = ids.toSet();
+    return [
+      for (final id in edits.byId.keys)
+        if (!known.contains(id)) id,
+    ];
+  }
+
   static Shot _with(Shot shot, LegEdit edit) =>
       edit.keepsPicture ? shot : _EditedShot(shot, edit);
 
-  /// What the shot a path starts with is called.
+  /// The id of the shot a path starts with.
   @internal
-  static const startName = "start";
+  static const startId = "start";
 
   /// The least seconds a way takes.
   @internal
   static const shortest = .2;
 
-  String _nameOf(int leg) => legs[leg].name ?? "move ${leg + 1}";
+  String _idOf(int at) {
+    final leg = legs[at];
+    if (leg.id case final id?) return id;
+    final second = leg.start.toString();
+    return "at ${second.endsWith(".0") ? second.split(".").first : second}";
+  }
+
+  /// The ids of all shots, from the one it starts with.
+  @internal
+  List<String> get ids => [
+    startId,
+    for (var leg = 0; leg < legs.length; leg++) _idOf(leg),
+  ];
 
   /// The names of all shots, from the one it starts with.
   @internal
   List<String> get names => [
-    startName,
-    for (var leg = 0; leg < legs.length; leg++) _nameOf(leg),
+    "Start",
+    for (final (at, leg) in legs.indexed) leg.name ?? "Move ${at + 1}",
   ];
 
   /// This path as the code has it.

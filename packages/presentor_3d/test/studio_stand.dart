@@ -79,13 +79,20 @@ class StudioStandState extends State<StudioStand> {
               alignment: Alignment.topLeft,
               child: SizedBox(
                 width: 300,
-                child: Material(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final knob in widget.settings)
-                        knob.build(context, _edit(knob)),
-                    ],
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 300,
+                    child: Material(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final knob in widget.settings)
+                            knob.build(context, _edit(knob)),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
