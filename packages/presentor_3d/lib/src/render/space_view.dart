@@ -453,7 +453,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   @override
   void dispose() {
-    _picture?.dispose();
+    _lent.dispose();
+    _picture = null;
     for (final picture in _pictures.values) {
       picture.dispose();
     }
@@ -640,6 +641,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   SpaceScene? _scene;
   _Moment? _drawn;
   ui.Image? _picture;
+  final _lent = LentPictures();
   Object? _error;
   bool _waking = false;
 
@@ -779,6 +781,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   /// Whether it has let go of everything on the graphics card.
   bool get holdsNothing => _scene == null && _pictures.isEmpty;
+
+  /// The solids as the engine draws them, for looking at what they hold.
+  SpaceScene? get scene => _scene;
 
   final _notice = TextPainter(
     textDirection: TextDirection.ltr,
@@ -1014,7 +1019,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _unsettled--;
     _rest++;
     if (!_isSettling) _isAnew = false;
-    _picture = gpu.gpuHost.textureToImage(texture) as ui.Image;
+    _picture = _lent.of(texture);
   }
 
   _Moment get _seen => _drawn ?? _now;

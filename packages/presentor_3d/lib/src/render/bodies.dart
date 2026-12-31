@@ -14,7 +14,6 @@ import "package:presentor_3d/src/render/space_view.dart";
 import "package:presentor_3d/src/shape.dart";
 import "package:presentor_3d/src/shot.dart";
 import "package:presentor_3d/src/solid.dart";
-import "package:scene_core/src/gpu/gpu.dart" as gpu;
 import "package:vector_math/vector_math.dart";
 
 /// The solids of one view as the engine draws them.
@@ -56,6 +55,7 @@ class SpaceScene {
   (Light, int)? _mirrored;
   int _toMirror = 0;
   final AwayPass _away;
+  ui.FragmentShader? _cover;
   final _bodies = <Solid, _Body>{};
   final _pages = <PagePicture>{};
 
@@ -442,10 +442,9 @@ class SpaceScene {
     ui.Image picture,
     double away,
   ) {
-    final distances = _away.picture;
-    if (distances == null) return;
-    final image = gpu.gpuHost.textureToImage(distances) as ui.Image;
-    final shader = _engine.cover.fragmentShader()
+    final image = _away.picture;
+    if (image == null) return;
+    final shader = (_cover ??= _engine.cover.fragmentShader())
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
       ..setFloat(2, image.width.toDouble())
@@ -476,6 +475,9 @@ class SpaceScene {
     return null;
   }
 
+  /// How many textures its bounced light holds.
+  int get lightTextures => _scene.fragmentLight?.heldTextures ?? 0;
+
   /// Lets go of everything on the graphics card.
   void dispose() {
     for (final body in _bodies.values) {
@@ -484,6 +486,7 @@ class SpaceScene {
     _bodies.clear();
     _pages.clear();
     _away.dispose();
+    _cover?.dispose();
     _scene.dispose();
   }
 }

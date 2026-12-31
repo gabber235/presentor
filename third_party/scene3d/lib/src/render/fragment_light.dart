@@ -69,14 +69,47 @@ class FragmentLight {
   /// it was.
   set materials(Float32List value) {
     _materials = value;
-    _stillTexture = null;
+    _dropStill();
   }
 
   /// Hands over other shapes that stand still for the next frame. The light
   /// goes on from what it was.
   set still(LightTreeData value) {
     _still = value;
+    _dropStill();
+  }
+
+  void _dropStill() {
+    _release(_stillTexture);
     _stillTexture = null;
+  }
+
+  static void _release(gpu.Texture? texture) {
+    if (texture != null) gpu.gpuHost.releaseTexture(texture);
+  }
+
+  Iterable<gpu.Texture> get _targets =>
+      [_rays, _raysBefore, _stateA, _stateB, _directions].nonNulls;
+
+  /// How many textures it holds.
+  int get heldTextures => [
+    _stillTexture,
+    _nothing,
+    ..._movingTextures,
+    ..._targets,
+  ].nonNulls.length;
+
+  /// Lets go of every texture. A frame after this makes them anew.
+  void dispose() {
+    _dropStill();
+    _targets.forEach(_release);
+    _movingTextures
+      ..forEach(_release)
+      ..fillRange(0, _movingTextures.length, null);
+    _release(_nothing);
+    _nothing = _rays = _raysBefore = _stateA = _stateB = _directions = null;
+    _layout = null;
+    _movingChanged = _moving != null;
   }
 
   Float32List _met = Float32List(0);
@@ -163,7 +196,7 @@ class FragmentLight {
       _stillTexture = _texture(data.length ~/ 4 ~/ _wide)
         ..overwrite(ByteData.sublistView(data));
       _stillInfo = _describe(_still);
-      _nothing = _texture(1)
+      _nothing ??= _texture(1)
         ..overwrite(ByteData.sublistView(Float32List(_wide * 4)));
     }
     final moving = _moving;
@@ -174,8 +207,11 @@ class FragmentLight {
     final slot = _frame % _movingTextures.length;
     final rows = data.length ~/ 4 ~/ _wide;
     final last = _movingTextures[slot];
-    (last?.height == rows ? last! : _movingTextures[slot] = _texture(rows))
-        .overwrite(ByteData.sublistView(data));
+    if (last?.height != rows) {
+      _release(last);
+      _movingTextures[slot] = _texture(rows);
+    }
+    _movingTextures[slot]!.overwrite(ByteData.sublistView(data));
     _movingInfo = _describe(moving);
   }
 
@@ -190,6 +226,7 @@ class FragmentLight {
     _edge = edge;
     _frames = 0;
     _bounceReady = false;
+    _targets.forEach(_release);
     gpu.Texture target(int width, int height) => gpu.gpuContext.createTexture(
       gpu.StorageMode.devicePrivate,
       width,

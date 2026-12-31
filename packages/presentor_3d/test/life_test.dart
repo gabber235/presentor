@@ -1,3 +1,7 @@
+import "dart:math";
+import "dart:ui" as ui;
+
+import "package:flutter/foundation.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Switch;
 import "package:presentor_3d/presentor_3d.dart";
@@ -133,5 +137,88 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     expect(space.attached, isFalse, reason: "The view is gone");
     expect(space.holdsNothing, isTrue, reason: "Its pictures went with it");
+  });
+
+  testWidgets("old pictures are let go while the solids move and after", (
+    tester,
+  ) async {
+    var held = 0;
+    var most = 0;
+    var made = 0;
+    ui.Image.onCreate = (_) {
+      made++;
+      most = max(most, ++held);
+    };
+    ui.Image.onDispose = (_) => held--;
+    addTearDown(() => ui.Image.onCreate = ui.Image.onDispose = null);
+
+    final room = Space("room");
+    final box = Solid(
+      "box",
+      const Spot(320, 180, z: 20),
+      (read) => const Shape.box(200, 120, 40, surface: blue),
+      space: room,
+    );
+    final label = BoxActor(
+      "label",
+      box.point(0, 0, 40),
+      (context) => const ColoredBox(
+        color: Colors.white,
+        child: SizedBox(width: 20, height: 20),
+      ),
+      order: 1,
+    );
+    final stage = Stage(tester, [room, box, label]);
+    await stage.show();
+    Future<void> move(int frames) async {
+      for (var frame = 1; frame <= frames; frame++) {
+        stage.signals.set(box.place, Spot(320 + frame * .5, 180, z: 20));
+        await stage.step();
+      }
+    }
+
+    await move(12);
+    tester.view
+      ..devicePixelRatio = 2
+      ..physicalSize = Stage.size * 2;
+    await move(12);
+    expect(made, greaterThan(40), reason: "Every frame has a new picture");
+    expect(
+      most,
+      lessThan(12),
+      reason: "Only what Flutter may still draw should be kept",
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(held, 0, reason: "Nothing should be left once the space has gone");
+  });
+
+  testWidgets("the light lets go of its textures with the space", (
+    tester,
+  ) async {
+    final room = Space("room", light: const Light());
+    final box = Solid(
+      "box",
+      const Spot(320, 180, z: 20),
+      (read) => const Shape.box(200, 120, 40, surface: blue),
+      space: room,
+    );
+    final stage = Stage(tester, [room, box]);
+    await stage.start();
+    await stage.warm();
+    await stage.step();
+    final scene = stage.space.scene!;
+    final first = scene.lightTextures;
+    expect(first, greaterThan(0), reason: "The light is traced in textures");
+    for (var frame = 1; frame <= 6; frame++) {
+      stage.signals.set(box.place, Spot(320 + frame * 2, 180, z: 20));
+      await stage.step();
+    }
+    expect(
+      scene.lightTextures,
+      lessThanOrEqualTo(first + 3),
+      reason: "What moves takes turns in three textures",
+    );
+    await tester.pumpWidget(const SizedBox());
+    expect(scene.lightTextures, 0, reason: "They should go with the space");
   });
 }

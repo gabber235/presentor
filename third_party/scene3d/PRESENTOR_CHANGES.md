@@ -12,6 +12,8 @@ The settings of `LightTuning` start at the values of the original, except where 
 - `irradiance_field.dart`, `irradiance_pass.dart`, `irradiance_trace.dart`, `gi_scene.dart`, `scene.dart`, `render_graph.dart`: connect that feed, remember directions instead of shooting random ones (`remembered`, `fresh`, `turns`), follow changes at one pace (`changeSigmas`), let probes settle (`movingRounds`), and spread the distances over frames (`depthSlices`).
 - `irradiance_receiver.glsl`, `material_lighting.glsl`: the exact lookup for the materials named in `fullLookup`, and no lookup at all without `lookup`.
 
+- `FragmentLight.dispose`: a scene that goes lets go of the light's textures too, and one that is replaced by another size is released at once.
+
 ## Getting ready
 
 - `statesExternalBytes` and `gpuTextureBytes` may be called from outside, for textures an app makes itself.

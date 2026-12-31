@@ -94,6 +94,33 @@ class Engine {
   final ui.FragmentProgram cover;
 }
 
+/// Textures of the engine as pictures that Flutter draws. Flutter may still be
+/// busy with the last few when the next one comes, so those stay, and every one
+/// before them is let go right away instead of when Dart gets to it.
+class LentPictures {
+  static const _kept = 3;
+
+  final _lent = <ui.Image>[];
+
+  /// [texture] as a picture to draw in this frame. This stays its owner.
+  ui.Image of(gpu.Texture texture) {
+    final image = gpu.gpuHost.textureToImage(texture) as ui.Image;
+    _lent.add(image);
+    while (_lent.length > _kept) {
+      _lent.removeAt(0).dispose();
+    }
+    return image;
+  }
+
+  /// Lets go of all of them.
+  void dispose() {
+    for (final image in _lent) {
+      image.dispose();
+    }
+    _lent.clear();
+  }
+}
+
 /// Writes how far away everything in the picture is into a second picture,
 /// which Flutter can read. Dart learns nothing from it: only the shader that
 /// covers flat things does.
@@ -114,11 +141,24 @@ class AwayPass extends CustomRenderPass {
   final _ring = List<gpu.Texture?>.filled(3, null);
   int _turn = 0;
 
+  final _pictures = LentPictures();
+  gpu.Texture? _pictured;
+  ui.Image? _picture;
+
   /// The picture of the last frame, or null when none was [wanted].
-  gpu.Texture? get picture => wanted ? _ring[_turn] : null;
+  ui.Image? get picture {
+    final latest = wanted ? _ring[_turn] : null;
+    if (latest == null) return null;
+    if (identical(latest, _pictured)) return _picture;
+    _pictured = latest;
+    return _picture = _pictures.of(latest);
+  }
 
   /// Lets go of the pictures.
   void dispose() {
+    _pictures.dispose();
+    _picture = null;
+    _pictured = null;
     for (final (index, texture) in _ring.indexed) {
       if (texture != null) gpu.gpuHost.releaseTexture(texture);
       _ring[index] = null;
@@ -142,7 +182,9 @@ class AwayPass extends CustomRenderPass {
     final width = context.dimensions.width.toInt();
     final height = context.dimensions.height.toInt();
     final last = _ring[_turn];
-    final target = last?.width == width && last?.height == height
+    final fits = last?.width == width && last?.height == height;
+    if (!fits && last != null) gpu.gpuHost.releaseTexture(last);
+    final target = fits
         ? last!
         : _ring[_turn] = gpu.gpuContext.createTexture(
             gpu.StorageMode.devicePrivate,

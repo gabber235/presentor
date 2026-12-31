@@ -1212,6 +1212,7 @@ base class Scene implements SceneGraph {
     _disposeSvgfStates();
     _heldIrradiance = null;
     _irradianceField.dispose();
+    fragmentLight?.dispose();
     _punctualLightBuffer.releaseTextures();
     _autoExposureState = null;
     _directionalShadowCache?.dispose();

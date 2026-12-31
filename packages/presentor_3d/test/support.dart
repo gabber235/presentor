@@ -22,7 +22,6 @@ class Stage {
   final WidgetTester tester;
   final signals = Signals();
   final _key = GlobalKey();
-  late ui.Image _image;
   late ByteData _dots;
 
   Future<void> show() => showAll(tester, [this]);
@@ -95,10 +94,11 @@ class Stage {
   Future<void> _look() async {
     final boundary =
         _key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-    _image = await boundary.toImage();
-    _dots = (await _image.toByteData(
+    final image = await boundary.toImage();
+    _dots = (await image.toByteData(
       format: ui.ImageByteFormat.rawStraightRgba,
     ))!;
+    image.dispose();
   }
 
   Color at(double x, double y) {
