@@ -60,13 +60,7 @@ extension on Playthrough {
     final ref = animator.refIn(presentor);
     final lengths = <Duration>[];
     for (var stage = 0; stage < maxStages; stage++) {
-      lengths.add(
-        animator.finishStage(
-          ref,
-          frame: frame,
-          limit: const Duration(seconds: 20),
-        ),
-      );
+      lengths.add(animator.finishStage(ref, frame: frame));
       if (!animator.nextStage(ref)) break;
     }
     presentor.dispose();
