@@ -30,6 +30,20 @@ const boldWeight = FontVariation("wght", 700);
 /// The extra bold weight of a variable font.
 const extraBoldWeight = FontVariation("wght", 800);
 
+final _lastSeeded = <Brightness, (Color, ColorScheme)>{};
+
+/// The colours that go with [seed]. They take long to work out and a slide asks
+/// for its theme whenever it is built, so the last ones stay.
+ColorScheme _seeded(Color seed, Brightness brightness) {
+  if (_lastSeeded[brightness] case (final last, final scheme)?
+      when last == seed) {
+    return scheme;
+  }
+  final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+  _lastSeeded[brightness] = (seed, scheme);
+  return scheme;
+}
+
 /// The theme of the Presentor slide look in [brightness]: IBM Plex Sans
 /// for text, Atkinson Hyperlegible Mono for code and numbers, the palette
 /// of [colors] for that brightness and the matching [SlideTheme] tokens.
@@ -44,9 +58,7 @@ ThemeData buildTheme(
   final lead = palette.accents.first;
   final baseTheme = ThemeData(
     brightness: brightness,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: palette.shapes.first,
-      brightness: brightness,
+    colorScheme: _seeded(palette.shapes.first, brightness).copyWith(
       surface: palette.paper,
       onSurface: palette.ink,
       onSurfaceVariant: palette.muted,
