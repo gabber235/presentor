@@ -8,6 +8,7 @@ import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/studio_as_saved.dart";
@@ -20,6 +21,7 @@ import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_watch.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
 
+part "studio_control_blocks.dart";
 part "studio_drop.dart";
 part "studio_timed_block.dart";
 part "studio_timeline_blocks.dart";
@@ -42,6 +44,7 @@ enum _Track {
   notes("Notes", 20),
   stages("Stages", 26),
   beats("Beats", 22),
+  controls("Controls", 20),
   voice("Voice", 58, {
     ClipTrack.voice,
     ClipTrack.narration,
@@ -79,10 +82,11 @@ enum _Track {
 enum _Scrolls { time, tracks, zoom }
 
 class _LaneLabel extends StatelessWidget {
-  const _LaneLabel(this.studio, this.track);
+  const _LaneLabel(this.studio, this.track, this.name);
 
   final StudioController studio;
   final _Track track;
+  final String name;
 
   Future<void> _menu(
     BuildContext context,
@@ -124,7 +128,12 @@ class _LaneLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = Text(track.label, style: 12.0.chrome(color: track.tint));
+    final label = Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: 12.0.chrome(color: track.tint),
+    );
     if (track.clips.isEmpty) {
       return Padding(
         padding: const EdgeInsets.only(left: 12),
@@ -378,6 +387,11 @@ class _TimelineViewState extends State<StudioTimelineView>
   /// The most room the words of a note on a moment take beside it.
   static const _noteRoom = 200.0;
 
+  /// The blocks of the controls, with the row each of them has.
+  var _spans = const <_SpanPlace>[];
+  var _spanRows = const <(StudioControl, int), int>{};
+  var _controlTracks = const <ControlTrack>[];
+
   /// The notes on each row, none over another.
   var _noteRows = const <List<PlacedNote>>[];
 
@@ -437,7 +451,7 @@ class _TimelineViewState extends State<StudioTimelineView>
                     placed: p,
                     peaks: _studio.waveformPeaks(p),
                   ),
-                  null => _acceptAudio(_tracks()),
+                  null => _acceptAudio(_withSlide()),
                 },
               ),
             ),

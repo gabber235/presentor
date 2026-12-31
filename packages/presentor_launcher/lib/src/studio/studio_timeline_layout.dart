@@ -120,9 +120,13 @@ extension _TimelineLayout on _TimelineViewState {
     );
   }
 
-  /// Whether [track] is there: the notes only once there are any.
-  bool _shows(_Track track) =>
-      track != _Track.notes || _studio.notes.isNotEmpty;
+  /// Whether [track] is there: the notes and the controls only once there are
+  /// any.
+  bool _shows(_Track track) => switch (track) {
+    _Track.notes => _studio.notes.isNotEmpty,
+    _Track.controls => _spans.isNotEmpty,
+    _ => true,
+  };
 
   void _packNotes() {
     final ends = <Duration>[];
@@ -145,6 +149,7 @@ extension _TimelineLayout on _TimelineViewState {
     final rows = switch (track) {
       _Track.notes => max(1, _noteRows.length),
       _Track.stages => 1,
+      _Track.controls => _spans.map((it) => it.row + 1).fold(1, max),
       _Track.beats => _beatRows.value,
       _ => max(1, _layoutOf(track).count),
     };

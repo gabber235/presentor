@@ -9,6 +9,7 @@ import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/clock_reading.dart";
 import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/sound_search.dart";
@@ -24,6 +25,7 @@ import "package:presentor_launcher/src/studio/talk_code.dart";
 
 part "studio_clip_edits.dart";
 part "studio_conflicts.dart";
+part "studio_control_tracks.dart";
 part "studio_editing.dart";
 part "studio_knobs.dart";
 part "studio_notes.dart";
@@ -151,8 +153,6 @@ class StudioController extends ChangeNotifier {
     can: const {},
   );
 
-  /// The signals of the slide in the preview, which know what it read.
-  Signals? _slideSignals;
   late StudioRows _shown = _file;
   ConflictVersion? _lookedAt;
   ConflictVersion? _heard;
@@ -248,6 +248,11 @@ class StudioController extends ChangeNotifier {
   /// is let go is not a change.
   Object? _givenUp;
   StudioControl? _activeControl;
+  PresentationData? _slideData;
+  final _failedTracks = <StudioControl>{};
+  final _clocks = <Signal<double>, ClockReading>{};
+  final _reads = <Signal<double>, (ClockReading, Iterator<void>)>{};
+  int? _clockFrame;
   bool _takesControl = false;
   bool _showsHandles = true;
 
@@ -1288,6 +1293,7 @@ class StudioController extends ChangeNotifier {
     if (_disposed) return;
     _toastTimer?.cancel();
     _cancelAhead();
+    _dropClocks();
     _disposed = true;
     sounds.dispose();
     super.dispose();

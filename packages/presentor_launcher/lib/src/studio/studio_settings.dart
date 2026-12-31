@@ -41,6 +41,24 @@ class _SettingsState extends State<_Settings> {
     ];
   }
 
+  /// [sections] with the signals of the slide that is shown, which their
+  /// controls can follow. They wait for the first slide.
+  List<Widget> _withSlide(List<Widget> sections) => switch (_studio.slideData) {
+    null when _studio.shownSlide != null => const [],
+    null => sections,
+    final data => [
+      PresentationData(
+        presentor: data.presentor,
+        signals: data.signals,
+        isBeside: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: sections,
+        ),
+      ),
+    ],
+  };
+
   @override
   Widget build(BuildContext context) {
     final here = _studio.shownSlide;
@@ -120,7 +138,7 @@ class _SettingsState extends State<_Settings> {
               style: 13.0.chrome(color: ChromeColors.muted),
             ),
           ),
-        ...sections,
+        ..._withSlide(sections),
         if (unoffered.isNotEmpty && _query.isEmpty) ...[
           const _SettingsHeading("Saved settings without controls"),
           for (final MapEntry(key: name, :value) in unoffered.entries)
@@ -164,11 +182,17 @@ class _ControlLineState extends State<_ControlLine> {
     if (taken && !_wasTaken) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        // Of one that does not fit the top is worth more than the end.
+        final fits =
+            context.size!.height <=
+            Scrollable.of(context).position.viewportDimension;
         unawaited(
           Scrollable.ensureVisible(
             context,
             duration: 180.ms,
-            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+            alignmentPolicy: fits
+                ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+                : ScrollPositionAlignmentPolicy.explicit,
           ),
         );
       });
@@ -397,35 +421,27 @@ class _SettingsSearch extends StatelessWidget {
 }
 
 /// What the controls draw on the slide. It follows the studio by itself, so
-/// pointing at a handle does not build the slide again.
-class _SlideHandles extends StatefulWidget {
+/// pointing at a handle does not build the slide again. It tells the studio
+/// which slide it lies over, for the controls beside it.
+class _SlideHandles extends StatelessWidget {
   const _SlideHandles({required this.studio});
 
   final StudioController studio;
 
   @override
-  State<_SlideHandles> createState() => _SlideHandlesState();
-}
-
-class _SlideHandlesState extends State<_SlideHandles> {
-  StudioController get _studio => widget.studio;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final signals = Presentation.maybeSignalsOf(context);
+  Widget build(BuildContext context) {
+    final data = context
+        .dependOnInheritedWidgetOfExactType<PresentationData>()!;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _studio.readsWith(signals);
+      if (context.mounted) studio.showsSlide(data);
     });
+    return ListenableBuilder(
+      listenable: studio,
+      builder: (context, _) => KnobHandles(
+        controls: studio.handled,
+        active: studio.activeControl,
+        onActive: studio.pointAt,
+      ),
+    );
   }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _studio,
-    builder: (context, _) => KnobHandles(
-      controls: _studio.handled,
-      active: _studio.activeControl,
-      onActive: _studio.pointAt,
-    ),
-  );
 }

@@ -85,7 +85,20 @@ extension _TimelineTracks on _TimelineViewState {
     }
   }
 
-  Widget _tracks() {
+  /// The tracks, which follow the signals of the slide shown for the blocks
+  /// of the controls.
+  Widget _withSlide() => switch (_studio.slideData) {
+    null => _tracks(null),
+    final data => PresentationData(
+      presentor: data.presentor,
+      signals: data.signals,
+      isBeside: true,
+      child: ConsumerBuilder(builder: (context, ref) => _tracks(ref.watch)),
+    ),
+  };
+
+  Widget _tracks(SignalReader? read) {
+    _placeSpans(read);
     return Listener(
       onPointerSignal: _wheel,
       onPointerPanZoomStart: (_) {
@@ -398,6 +411,7 @@ extension _TimelineTracks on _TimelineViewState {
     final heard =
         track.pinned || _studio.monitors(StudioAudioLane.of(track.clips.first));
     final tall = min(height, 40.0);
+    final name = track == _Track.controls ? _controlsLabel : track.label;
     return [
       Positioned(
         left: 0,
@@ -405,8 +419,8 @@ extension _TimelineTracks on _TimelineViewState {
         width: _TimelineViewState._labels,
         height: tall,
         child: StudioWatch(
-          shows: (_studio, track, heard, _studio.soloLane),
-          builder: () => _LaneLabel(_studio, track),
+          shows: (_studio, track, heard, _studio.soloLane, name),
+          builder: () => _LaneLabel(_studio, track, name),
         ),
       ),
       Positioned(
@@ -446,6 +460,7 @@ extension _TimelineTracks on _TimelineViewState {
                         _beatBlock(beat),
                       ],
                 ],
+                _Track.controls => [..._controlBlocks(seen)],
                 _ => _audioBlocks(track, seen),
               },
             ),
