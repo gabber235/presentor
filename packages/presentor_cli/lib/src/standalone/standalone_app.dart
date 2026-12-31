@@ -175,7 +175,13 @@ void main() => testWidgets(
   /// override is a dependency of its own to pub, so one nothing needs would
   /// bring its package, such as another talk, into the app.
   Map<String, Object?> _overridesFor(Iterable<String> direct) {
-    final needed = _needed(direct);
+    if (!folder.isResolved) {
+      throw TalksFolderException(
+        "The packages of ${folder.root} are not there yet: run flutter pub "
+        "get in it.",
+      );
+    }
+    final needed = folder.needed(direct);
     return {
       for (final from in [folder.root, ...folder.packages.map((it) => it.path)])
         for (final file in ["pubspec.yaml", "pubspec_overrides.yaml"])
@@ -188,28 +194,6 @@ void main() => testWidgets(
         if (needed.contains(package.name) && package.name != launcher.name)
           package.name: {"path": package.path},
     };
-  }
-
-  Set<String> _needed(Iterable<String> direct) {
-    final file = File(p.join(folder.root, ".dart_tool", "package_graph.json"));
-    if (!file.existsSync()) {
-      throw TalksFolderException(
-        "${file.path} is missing: run flutter pub get in ${folder.root}.",
-      );
-    }
-    final graph = (jsonDecode(file.readAsStringSync()) as Map)["packages"];
-    final dependencies = {
-      for (final package in (graph as List).cast<Map<String, Object?>>())
-        package["name"]! as String: (package["dependencies"]! as List)
-            .cast<String>(),
-    };
-    final needed = <String>{};
-    final next = [...direct];
-    while (next.isNotEmpty) {
-      final package = next.removeLast();
-      if (needed.add(package)) next.addAll(dependencies[package] ?? const []);
-    }
-    return needed;
   }
 
   static Map<String, Object?> _yamlOf(String folder, String name) {

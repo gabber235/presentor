@@ -43,7 +43,9 @@ presentor: {launcher: true}
     for (final talk in ["shown", "secret"]) {
       write(
         "talks/$talk/pubspec.yaml",
-        "name: $talk\npresentor: {deck: ${talk}Deck}\n",
+        "name: $talk\n"
+            "dependencies: {${talk == "shown" ? "kit" : "secret_tool"}: any}\n"
+            "presentor: {deck: ${talk}Deck}\n",
       );
     }
     write("kits/kit/pubspec.yaml", "name: kit\n");
@@ -56,8 +58,8 @@ presentor: {launcher: true}
       jsonEncode({
         "packages": [
           package("launcher", ["presentor", "shown", "secret"]),
-          package("shown", ["presentor", "kit"]),
-          package("secret", ["presentor", "secret_tool"]),
+          package("shown", ["kit"]),
+          package("secret", ["secret_tool"]),
           package("kit", const []),
           package("presentor", const []),
           package("secret_tool", const []),

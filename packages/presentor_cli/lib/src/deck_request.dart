@@ -43,6 +43,7 @@ class DeckRequest {
     this.studioFiles,
     this.libraryFile,
     this.today,
+    this.hasDepth = false,
   });
 
   /// Parses the arguments after `deck`, such as `shoot intro --slide 3`.
@@ -104,6 +105,7 @@ class DeckRequest {
       final String day => DateTime.parse(day),
       _ => null,
     },
+    hasDepth: json["hasDepth"] as bool? ?? false,
   );
 
   /// What the run does.
@@ -224,6 +226,10 @@ class DeckRequest {
   /// made. Set by the command line front, so all workers show one day.
   final DateTime? today;
 
+  /// Whether the talk can hold 3D. Its light goes on from picture to picture,
+  /// so workers that share a film all have to play every frame of it.
+  final bool hasDepth;
+
   /// This request as the run that shows [deck] with the settings of the
   /// [studioFile] and the sounds of [libraryFile] on the day [today], and
   /// writes into [out].
@@ -238,6 +244,7 @@ class DeckRequest {
     Map<String, String>? studioFiles,
     String? libraryFile,
     DateTime? today,
+    bool hasDepth = false,
   }) => DeckRequest(
     command: command,
     deck: deck,
@@ -270,6 +277,7 @@ class DeckRequest {
     studioFiles: studioFiles,
     libraryFile: libraryFile,
     today: today,
+    hasDepth: hasDepth,
   );
 
   /// Everything that decides what a run renders, as JSON: not [resume],
@@ -319,6 +327,7 @@ class DeckRequest {
     "studioFiles": studioFiles,
     "libraryFile": libraryFile,
     "today": today?.toIso8601String(),
+    if (hasDepth) "hasDepth": true,
   };
 
   static Duration _duration(Object? ms) =>

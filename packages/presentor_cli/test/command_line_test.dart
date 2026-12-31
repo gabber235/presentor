@@ -490,6 +490,104 @@ void main() {
       });
     }
 
+    group("draws 3D for", () {
+      const flags = "--enable-impeller --enable-flutter-gpu";
+      const commands = ["shoot", "handout", "film", "check"];
+
+      /// Has the talk of [folder] depend on [name] next to what it has.
+      void depend(String folder, String name) {
+        final pubspec = File(
+          p.join(folder, "talks", "my_talk", "pubspec.yaml"),
+        );
+        pubspec.writeAsStringSync(
+          pubspec.readAsStringSync().replaceFirst(
+            "\ndependencies:\n",
+            "\ndependencies:\n  $name: any\n",
+          ),
+        );
+      }
+
+      /// Whether Flutter drew 3D for every run of `deck` with [arguments].
+      Future<bool> draws(String folder, List<String> arguments) async {
+        presentor.forgetCalls();
+        final result = await presentor.run([
+          ...["deck", ...arguments],
+          if (arguments.first != "handout") ...["--jobs", "1"],
+        ], folder: folder);
+        expect(result.exitCode, 0, reason: "${result.stderr}");
+        final tests = [
+          for (final call in presentor.calls)
+            if (call.startsWith("flutter test")) call,
+        ];
+        expect(tests, isNotEmpty, reason: "$arguments should draw something");
+        return tests.every((call) => call.contains(flags));
+      }
+
+      test("a talk that uses it, and not for a plain one", () async {
+        final folder = await made();
+        for (final command in commands) {
+          expect(
+            await draws(folder, [command, "my_talk"]),
+            isFalse,
+            reason: "A plain talk is drawn as before by $command",
+          );
+        }
+        depend(folder, "presentor_3d");
+        for (final command in commands) {
+          expect(
+            await draws(folder, [command, "my_talk"]),
+            isTrue,
+            reason: "$command cannot draw 3D without the two switches",
+          );
+        }
+      });
+
+      test("a talk that uses it through a package", () async {
+        final folder = await made();
+        depend(folder, "set_kit");
+        File(p.join(folder, ".dart_tool", "package_graph.json"))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            jsonEncode({
+              "packages": [
+                {
+                  "name": "set_kit",
+                  "dependencies": ["lamp_kit"],
+                },
+                {
+                  "name": "lamp_kit",
+                  "dependencies": ["presentor_3d"],
+                },
+              ],
+            }),
+          );
+        expect(
+          await draws(folder, ["shoot", "my_talk"]),
+          isTrue,
+          reason: "The 3D of a kit is in the talk as much as its own",
+        );
+      });
+
+      test("a sketch that uses it", () async {
+        final folder = await made();
+        final sketch = File(p.join(folder, "sketch.dart"));
+        for (final (package, drawn) in [
+          ("presentor", false),
+          ("presentor_3d", true),
+        ]) {
+          sketch.writeAsStringSync(
+            'import "package:$package/$package.dart";\n'
+            'Deck get deck => Deck(title: "One", slides: []);\n',
+          );
+          expect(
+            await draws(folder, ["shoot", "--sketch", "sketch.dart"]),
+            drawn,
+            reason: "What $package needs is what the sketch needs",
+          );
+        }
+      });
+    });
+
     group("a film of a talk with choices that are still open", () {
       const one =
           "1 choice left in this talk. The video uses the current version.";

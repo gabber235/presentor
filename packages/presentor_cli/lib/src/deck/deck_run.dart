@@ -9,6 +9,7 @@ import "package:presentor_cli/src/deck/deck_output.dart";
 import "package:presentor_cli/src/deck/deck_report.dart";
 import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_request.dart";
+import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -59,6 +60,10 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
       : folder.launcher ??
             (throw const CommandException("The recording has no launcher."));
 
+  final hasDepth = talk != null
+      ? folder.hasSpace(talk)
+      : sketch != null && folder.sketchHasSpace(sketch.readAsStringSync());
+
   final output = DeckOutput(
     Directory(p.join(root, "build", "deck", deck ?? "every_talk")),
     name,
@@ -79,6 +84,7 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
     libraryFile: folder.libraryFile,
     today: DateTime.now(),
     output: film,
+    hasDepth: hasDepth,
   );
   final studioJob = _studioJob(asked, root);
   final work =
@@ -241,6 +247,7 @@ Future<void> _run(
         "test",
         if (pinned != null) "--no-pub",
         for (final entry in entries) entry.path,
+        if (request.hasDepth) ...spaceTestFlags,
         "--concurrency=${entries.length}",
         "--reporter=expanded",
       ], folder: launcher.path),

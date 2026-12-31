@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
@@ -103,6 +104,44 @@ class TalksFolder {
   /// Whether the folder or [talk] says anything about style.
   bool hasStyle(Talk talk) =>
       styleSection != null || talk.package.settings["style"] != null;
+
+  /// The packages called [names] and every package they depend on, however far
+  /// down. What a package outside the workspace depends on is known once pub
+  /// has resolved the folder ([isResolved]).
+  Set<String> needed(Iterable<String> names) {
+    final own = {for (final package in packages) package.name: package};
+    final outside = _outside;
+    final needed = <String>{};
+    final open = [...names];
+    while (open.isNotEmpty) {
+      final name = open.removeLast();
+      if (!needed.add(name)) continue;
+      open.addAll(own[name]?.dependencies ?? outside[name] ?? const []);
+    }
+    return needed;
+  }
+
+  /// Whether pub has written down what every package depends on.
+  bool get isResolved => _graph.existsSync();
+
+  File get _graph => File(p.join(root, ".dart_tool", "package_graph.json"));
+
+  /// What every resolved package depends on, as pub writes it down.
+  Map<String, List<String>> get _outside {
+    if (!isResolved) return const {};
+    final graph = jsonDecode(_graph.readAsStringSync());
+    if (graph case {"packages": final List<Object?> packages}) {
+      return {
+        for (final package in packages)
+          if (package case {
+            "name": final String name,
+            "dependencies": final List<Object?> dependencies,
+          })
+            name: dependencies.cast<String>(),
+      };
+    }
+    return const {};
+  }
 
   /// The talk with [id], or `null`.
   Talk? talk(String id) {

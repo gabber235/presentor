@@ -8,6 +8,28 @@ import "package:presentor_cli/src/talks_folder.dart";
 /// The package that draws 3D on a slide.
 const spacePackage = "presentor_3d";
 
+/// What `flutter test` needs to draw 3D. It also draws everything flat a
+/// little differently, so only what holds 3D gets them.
+const spaceTestFlags = ["--enable-impeller", "--enable-flutter-gpu"];
+
+/// Which talks hold 3D.
+extension TalksWithSpace on TalksFolder {
+  /// Whether [talk] can show 3D: it depends on [spacePackage], itself or
+  /// through a kit.
+  bool hasSpace(Talk talk) =>
+      needed(talk.package.dependencies).contains(spacePackage);
+
+  /// Whether the Dart file [source] can show 3D by the packages it imports.
+  bool sketchHasSpace(String source) => needed([
+    for (final found in _packageImport.allMatches(source)) found[1]!,
+  ]).contains(spacePackage);
+}
+
+final _packageImport = RegExp(
+  r"""^\s*(?:import|export)\s+["']package:([a-z0-9_]+)/""",
+  multiLine: true,
+);
+
 /// The runner files that switch on Flutter GPU, which 3D draws with, by
 /// their path in the launcher, and what they say then. The web needs nothing.
 final _gpuSwitches = {
