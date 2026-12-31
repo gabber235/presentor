@@ -690,12 +690,21 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       _isLeftOut ||
       error != null && identical(error, _told) ||
       _now.isFlat && _hasLayers ||
+      _isDone && !isDrawing;
+
+  bool get _isDone =>
       error == null &&
-          _canShow &&
-          _scene!.isReady &&
-          !_owes &&
-          identical(_drawn, _now) &&
-          !_isSettling;
+      _canShow &&
+      _scene!.isReady &&
+      !_owes &&
+      identical(_drawn, _now) &&
+      !_isSettling;
+
+  /// Whether the card still works on the last picture of an export. The next
+  /// one waits for it: a queue of them would hold up everything else that is
+  /// asked of the card, such as the page a solid shows.
+  bool get isDrawing => _isDrawing;
+  bool _isDrawing = false;
 
   /// Whether what the space draws around its solids is on the slide as it is
   /// now. It may have to load first, also while the solids lie flat.
@@ -714,6 +723,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         ? "the graphics card to get ready"
         : !scene.isReady
         ? scene.waitsFor
+        : _isDone
+        ? "the graphics card to finish"
         : "its light to settle, ${max(0, _unsettled)} and ${scene.toMirror} "
               "pictures to go";
     return '$what in the space "${space.name}"';
@@ -921,8 +932,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   bool get _isTurn => switch (_screen.use) {
     _ when _drawn == null => true,
     DrawnFor.audience => _refresh++ % Pace.shared.step.every == 0,
+    _ when _isDrawing => false,
     DrawnFor.still || DrawnFor.glance => true,
-    DrawnFor.film => !isReady || _drawnAt != _frameTime,
+    DrawnFor.film => !_isDone || _drawnAt != _frameTime,
   };
 
   Duration get _frameTime => SchedulerBinding.instance.currentFrameTimeStamp;
@@ -970,6 +982,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (!_canShow && error == null) return;
     _asDrawn = now;
     scene.present(this, ratio);
+    if (_screen.isLive) return whenCardIsDone(pace.done);
+    _isDrawing = true;
+    whenCardIsDone((_) => _isDrawing = false);
   }
 
   bool _isWarming = false;
