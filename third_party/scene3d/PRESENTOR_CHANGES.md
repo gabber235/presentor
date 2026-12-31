@@ -19,6 +19,7 @@ The settings of `LightTuning` start at the values of the original, except where 
 - `statesExternalBytes` and `gpuTextureBytes` may be called from outside, for textures an app makes itself.
 - `ReflectionProbeComponent.discardCapture`: a probe can start over, so that a picture does not depend on the ones before it.
 - `Scene.warmUp` takes `betweenSlices`: what to wait for between two slices, such as until nothing on the slide moves.
+- `Scene.warmUp`, always (`scene.dart`, `frame_transients.dart`): a slice waits until the card has drawn the one before. The original goes on after a sixtieth of a second, so a card that takes longer never catches up, and the warm-up only ends after a thousand slices.
 
 ## A calmer and cheaper picture
 

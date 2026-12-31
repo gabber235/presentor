@@ -224,6 +224,21 @@ GpuSubmissionTracker _rendererTracker() {
   return tracker;
 }
 
+/// Completes once the GPU has finished everything submitted so far.
+Future<void> awaitSubmissions() {
+  final until = rendererSubmissions.latestSubmission;
+  final finished = Completer<void>();
+  void check() {
+    if (rendererSubmissions.completedThrough < until) return;
+    rendererSubmissions.removeCompletionListener(check);
+    if (!finished.isCompleted) finished.complete();
+  }
+
+  rendererSubmissions.addCompletionListener(check);
+  check();
+  return finished.future;
+}
+
 /// A marker for an upload that submits on its own (a texture overwrite),
 /// for [uploadHasLanded]. The renderer's next submission completes only
 /// after everything queued before it, so its completion shows the upload

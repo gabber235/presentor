@@ -3040,8 +3040,13 @@ base class Scene implements SceneGraph {
       // building. A view paced by GPU backpressure re-presents its last image
       // and resolves no pipelines, so it proves nothing.
       for (var slice = 0; slice < 1000; slice++) {
-        // Each slice compiles pipelines after a yield, so rendezvous again.
-        if (slice > 0) await awaitRasterThread();
+        // Each slice compiles pipelines after a yield, so rendezvous again. A
+        // slice on top of one the GPU still draws is paced and proves nothing,
+        // yet adds work, so a slow GPU would never catch up.
+        if (slice > 0) {
+          await awaitRasterThread();
+          await awaitSubmissions();
+        }
         if (_disposed) return;
         final paced = _pacedFrameCount;
         final held = withUnreadyPipelinesHeld(
