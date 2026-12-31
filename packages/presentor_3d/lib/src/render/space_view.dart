@@ -274,6 +274,19 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     return found;
   }
 
+  static final _all = <RenderSpace>[];
+
+  /// The view of [space] with the values of [signals], or null while there is
+  /// none.
+  static RenderSpace? showing(Space space, Signals signals) {
+    for (final view in _all) {
+      if (identical(view.space, space) && identical(view.signals, signals)) {
+        return view;
+      }
+    }
+    return null;
+  }
+
   /// Where the values of all signals are.
   Signals get signals => _signals;
   Signals _signals;
@@ -417,12 +430,16 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
+    _all.add(this);
+    SchedulerBinding.instance.addTimingsCallback(Pace.shared.took);
     _joinClock();
     _changed();
   }
 
   @override
   void detach() {
+    _all.remove(this);
+    SchedulerBinding.instance.removeTimingsCallback(Pace.shared.took);
     _forgetSignals();
     _leaveClock();
     _moment = null;
@@ -565,6 +582,13 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   /// From where the space is seen now.
   Sight get sight => _now.view;
+
+  /// What [shot] shows as things stand now.
+  Sight sightOf(Shot shot) =>
+      shot.resolve(size, (solid) => _around(stanceOf(solid)));
+
+  /// How everything in the space stands now.
+  Iterable<Stance> get stances => _now.stances.values;
 
   /// How [solid] stands now, or null when it is not there.
   Stance? stanceOf(Solid solid) => _now.stances[solid];
@@ -830,6 +854,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       !_screen.isLive ||
       _refresh++ % Pace.shared.step.every == 0;
 
+  int get _frame =>
+      SchedulerBinding.instance.platformDispatcher.frameData.frameNumber;
+
   double get _dotsPerPixel =>
       _screen.ratio * getTransformTo(null).getMaxScaleOnAxis();
 
@@ -854,7 +881,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
           refreshes: _screen.refreshes,
           dots: size.width * size.height * ratio * ratio,
         )
-        ..asked(isBehind: isCardBehind);
+        ..asked(frame: _frame, isBehind: isCardBehind);
       ratio *= pace.step.dots;
     }
     _bring(scene, now, ratio);

@@ -1,4 +1,5 @@
 import "dart:math";
+import "dart:ui" show FramePhase, FrameTiming;
 
 import "package:scene3d/src/render/frame_transients.dart";
 
@@ -43,6 +44,16 @@ class Pace {
   static const _looksAt = 12;
   static const _tooMany = 3;
 
+  /// The frames with a picture of the solids that [took] has not told of yet.
+  final _pictures = <int>{};
+  static const _mostPictures = 300;
+
+  /// Of the last pictures, whether the screen had to wait for them.
+  final _late = <bool>[];
+  static const _looksBackAt = 36;
+  FrameTiming? _before;
+  bool _wasLong = false;
+
   /// What is drawn now.
   PaceStep get step => isLive ? _steps[_at] : (every: 1, dots: _finest);
 
@@ -56,28 +67,64 @@ class Pace {
     _dots = dots;
     _steps = _stepsFor(rate);
     _first = 0;
-    _behind.clear();
+    _forget();
     final fits = _steps.indexWhere(
       (it) => dots * it.dots * it.dots / _expected <= it.every / rate,
     );
     _at = fits < 0 ? _steps.length - 1 : fits;
   }
 
-  /// One picture was asked for: whether the card was [isBehind] by then.
-  void asked({required bool isBehind}) {
-    _behind.add(isBehind);
-    if (_behind.length > _looksAt) _behind.removeAt(0);
-    if (_behind.where((it) => it).length < _tooMany) return;
-    _behind.clear();
+  /// One picture was asked for in [frame]: whether the card was [isBehind] by
+  /// then.
+  void asked({required int frame, required bool isBehind}) {
+    _pictures.add(frame);
+    if (_pictures.length > _mostPictures) _pictures.remove(_pictures.first);
+    _look(_behind, isBehind, _looksAt);
+  }
+
+  /// What [frames] took. Where the engine itself waits for the card, no
+  /// pictures pile up for [asked] to see: the frame then takes longer than a
+  /// refresh, and the screen misses one right after it or after the frame that
+  /// had to wait for it. A frame that only took long, or a refresh missed for
+  /// another reason, says nothing of the card.
+  void took(List<FrameTiming> frames) {
+    final refresh = Duration.microsecondsPerSecond / _refreshes;
+    for (final frame in frames) {
+      final before = _before;
+      if (before != null && frame.frameNumber <= before.frameNumber) continue;
+      _before = frame;
+      if (before == null) continue;
+      final wasLong = _wasLong;
+      _wasLong = before.rasterDuration.inMicroseconds > refresh;
+      if (!_pictures.remove(before.frameNumber)) continue;
+      final hasMissed = frame._start - before._start > refresh * 1.5;
+      _look(_late, hasMissed && (wasLong || _wasLong), _looksBackAt);
+    }
+  }
+
+  /// Adds [isBad] to the last [most] looks of [seen], and takes a cheaper step
+  /// once too many of them are.
+  void _look(List<bool> seen, bool isBad, int most) {
+    seen.add(isBad);
+    if (seen.length > most) seen.removeAt(0);
+    if (seen.where((it) => it).length < _tooMany) return;
+    _forget();
     if (_at == _steps.length - 1) return;
     _first = ++_at;
+  }
+
+  /// What was seen of another step says nothing of the one of now.
+  void _forget() {
+    _behind.clear();
+    _late.clear();
+    _pictures.clear();
   }
 
   /// Everything has come to rest after a move, so the next one may be finer.
   void rest() {
     if (_behind.length < _looksAt || _behind.contains(true)) return;
-    if (_at == _first) return;
-    _behind.clear();
+    if (_at == _first || _late.contains(true)) return;
+    _forget();
     _at--;
   }
 
@@ -110,6 +157,10 @@ class Pace {
     }
     return steps;
   }
+}
+
+extension on FrameTiming {
+  int get _start => timestampInMicroseconds(FramePhase.vsyncStart);
 }
 
 /// Whether the card is behind with the pictures it was given: it always works
