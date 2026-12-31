@@ -175,10 +175,10 @@ class PathKind extends KnobKind<PathEdits> {
       for (final MapEntry(:key, :value) in all.entries)
         "$key": switch (value) {
           final Map<Object?, Object?> one => LegEdit.fromJson(one),
-          _ => throw FormatException("$key is no change of a shot"),
+          _ => throw FormatException("Can't read the change of $key"),
         },
     }),
-    _ => throw const FormatException("It has no changes of shots"),
+    _ => throw const FormatException("Can't read the camera changes"),
   };
 
   @override
@@ -189,7 +189,7 @@ class PathKind extends KnobKind<PathEdits> {
 
   @override
   String show(PathEdits value) => value.byName.isEmpty
-      ? "As in the code"
+      ? "Talk default"
       : "Changed: ${value.byName.keys.join(", ")}";
 
   @override
@@ -270,7 +270,7 @@ class PathControl extends StatelessWidget {
     final shot = edit.part(
       (edits) => edits.of(name),
       (edits, of) => edits.having(name, of),
-      label: at == 0 ? "Where it starts" : name,
+      label: at == 0 ? "Start" : name,
     );
     Widget line(
       String label,
@@ -317,8 +317,8 @@ class PathControl extends StatelessWidget {
             spacing: 6,
             children: [
               if (at > 0) ...[
-                KnobControl(time("Begins", isStart: true), beside: true),
-                KnobControl(time("Takes", isStart: false), beside: true),
+                KnobControl(time("Starts at", isStart: true), beside: true),
+                KnobControl(time("Lasts", isStart: false), beside: true),
               ],
               line("Turn", (it) => -it.turn, (to) => {"turn": -to}, _turn),
               line("Tilt", (it) => it.tilt, (to) => {"tilt": to}, _turn),

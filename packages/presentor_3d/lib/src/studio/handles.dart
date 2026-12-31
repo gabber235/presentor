@@ -276,7 +276,7 @@ class ShotHandle extends StatelessWidget {
           if (look.at(enginePoint(x, y, z)) case final at?)
             KnobGrip(
               key: const ValueKey("aim"),
-              edit.called("Looks at"),
+              edit.called("Look at"),
               icon: Icons.filter_center_focus_rounded,
               at: (shot) => switch (shot.middle) {
                 (final x, final y, final z) =>

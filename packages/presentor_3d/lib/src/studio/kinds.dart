@@ -14,7 +14,7 @@ Map<String, double> _numbersIn(Object saved, Iterable<String> names) {
     };
     if (numbers.length == names.length) return numbers;
   }
-  throw FormatException("It has no ${names.join(", ")}");
+  throw FormatException("Missing ${names.join(", ")}");
 }
 
 String _short(double value) =>
@@ -267,7 +267,7 @@ class LightKind extends KnobKind<Light> {
       for (final (label, read, write)
           in <(String, Color Function(Light), Light Function(Light, Color))>[
             (
-              "Colour",
+              "Color",
               (it) => it.sunColor,
               (it, color) => it.copyWith(sunColor: color),
             ),

@@ -173,7 +173,7 @@ class _PathMapState extends State<PathMap> {
         ),
         KnobGrip(
           key: const ValueKey("ahead"),
-          widget.edit.called("Looks to"),
+          widget.edit.called("Look at"),
           anchor: Alignment.center,
           at: (_) => eye + way * max(reach, 26),
           move: (edits, to) {
