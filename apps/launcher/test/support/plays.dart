@@ -30,6 +30,7 @@ void testPlays(
   String id,
   Deck deck, {
   Future<void> Function(WidgetTester tester)? onStage,
+  Timeout? timeout,
 }) {
   testWidgets("plays every slide of $id and bundles its images", (
     tester,
@@ -85,5 +86,5 @@ void testPlays(
       isEmpty,
       reason: "Every image $id shows should be bundled with the launcher",
     );
-  });
+  }, timeout: timeout);
 }

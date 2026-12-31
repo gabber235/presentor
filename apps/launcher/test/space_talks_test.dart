@@ -5,25 +5,20 @@ library;
 
 import "dart:ui" as ui;
 
-import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_test/presentor_test.dart";
 
 import "support/plays.dart";
 import "support/talk_lists.dart";
 
+/// More colours than a slide shows without its scene: a shade over the page has
+/// some 500, and the plainest scene has over 2000.
+const _coloursOfScene = 1000;
+
 extension on WidgetTester {
   /// How many colours the slide shows now.
   Future<int> get coloursShown async => (await runAsync(() async {
-    final canvas = firstRenderObject<RenderRepaintBoundary>(
-      find.descendant(
-        of: find.byType(Presentation),
-        matching: find.byType(RepaintBoundary),
-      ),
-    );
-    final image = await canvas.toImage(pixelRatio: .25);
+    final image = await captureImage(element(find.byType(Presentation)));
     final dots = await image.toByteData(
       format: ui.ImageByteFormat.rawStraightRgba,
     );
@@ -37,15 +32,23 @@ void main() {
     testPlays(
       id,
       deck,
+      // Without a graphics card it takes minutes until the first scene is
+      // ready.
+      timeout: const Timeout(Duration(minutes: 60)),
       onStage: (tester) async {
-        await tester.waitUntilReady(
+        final wait = ReadyWait(
           tester.renderObject(find.byType(Presentation)),
+          limit: 20.minutes,
         );
-        expect(
-          await tester.coloursShown,
-          greaterThan(200),
-          reason: "$id should show its scene, not an empty slide",
-        );
+        while (await tester.coloursShown < _coloursOfScene) {
+          expect(
+            wait.goesOn(),
+            isTrue,
+            reason: "$id should show its scene, not an empty slide",
+          );
+          await tester.runAsync(() => Future<void>.delayed(100.ms));
+          await tester.pump(16.ms);
+        }
       },
     );
   }
