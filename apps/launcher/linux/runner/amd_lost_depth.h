@@ -7,17 +7,26 @@
 #include <fstream>
 #include <string>
 
-// Workaround for AMD's OpenGL driver (radeonsi, seen with Mesa 25.2 to 26.3 on
-// a Navi 10 card): now and then blocks of 8 by 8 dots lose the depth of a 3D
-// picture, and what lies behind shows through. It happens when the driver
-// starts a new command buffer in the middle of a depth pass. AMD_DEBUG=nohyperz
-// keeps depth out of the packed form that gets lost.
+// Workaround for blocks of depth that get lost on AMD cards on Linux.
 //
-// Remove this file, and its include and call in my_application.cc, once the
-// oldest Mesa that talks run on keeps the depth of a pass that goes on in the
-// next command buffer. To test that Mesa, start a talk with 3D with AMD_DEBUG
-// set to nothing and film the same moments several times: every film has to
-// come out the same.
+// Seen on a Radeon RX 5700 XT (Navi 10, driver radeonsi) with Mesa 25.2.8,
+// 26.2.7, 26.3.0 and 26.3.3: about one picture in 60 of a 3D scene has blocks
+// of 8 by 8 dots where a surface is missing and what lies behind shows through.
+// With AMD_DEBUG=nohyperz, which has the driver keep depth unpacked, no picture
+// had one. Older cards and older Mesa were not tried.
+//
+// Not proven: that a command buffer which ends in the middle of a depth pass
+// loses the packed depth, and whether Mesa, the kernel or the card does it.
+//
+// To see whether this can go, take the oldest Mesa that talks have to run on by
+// then, on a Navi 10 card. Start the example talk "A Light on the Water" with
+// AMD_DEBUG= set to nothing, which switches this off, and film its seconds 43
+// to 46, the second plane, at least ten times. Every film has to be the same,
+// without a missing block. Then these go together: this file, its include and
+// the call of KeepDepthOnAmdCards in my_application.cc, and in Presentor itself
+// also their template in space_runner_files.dart, their line in
+// folder_template.dart, their check in space_checks.dart, the same files of the
+// example of presentor_3d and amd_lost_depth_test.dart.
 
 // Whether a card below the folder drm is made by AMD.
 inline bool HasAmdCard(const std::string& drm) {

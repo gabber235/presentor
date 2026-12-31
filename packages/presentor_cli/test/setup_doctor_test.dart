@@ -263,6 +263,27 @@ void main() {
         );
       });
 
+      test("should keep blocks of depth on an AMD card", () {
+        makeFolder();
+        useSpace();
+        syncRunnerFiles(TalksFolder.read(root.path));
+        write(
+          linux,
+          read(linux).replaceFirst("  KeepDepthOnAmdCards();\n", ""),
+        );
+        final finding = spaceFindings().single;
+        expect(
+          finding.level,
+          DoctorLevel.warning,
+          reason: "the talk has 3D, with a fault on some cards",
+        );
+        expect(
+          finding.fix,
+          allOf(contains("amd_lost_depth.h"), contains("KeepDepthOnAmdCards")),
+          reason: "a presenter with a runner of their own copies both by hand",
+        );
+      });
+
       test("is not asked about in a folder without one", () {
         makeFolder();
         expect(

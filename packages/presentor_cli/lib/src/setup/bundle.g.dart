@@ -583,7 +583,7 @@ A talk can keep its timings in a studio file, `talks/<talk>/studio.db`, which `p
 ### Building the launcher
 
 - The studio and films need `ffmpeg` with `ffprobe` on the path.
-- Once a talk draws in 3D, the launcher has to switch on Flutter GPU on Linux, macOS and Windows. `presentor upgrade` writes the runner files that do, and takes the lines out again when no talk does any more; where you changed one yourself it leaves `<file>.presentor-new` next to it. A folder with only flat talks keeps the runners it has.
+- Once a talk draws in 3D, the launcher has to switch on Flutter GPU on Linux, macOS and Windows. `presentor upgrade` writes the runner files that do, and takes the lines out again when no talk does any more; where you changed one yourself it leaves `<file>.presentor-new` next to it. Copy the Flutter GPU lines from it, and on Linux also `#include "amd_lost_depth.h"` and `KeepDepthOnAmdCards();` as the first line of `my_application_new`: without them blocks of a 3D picture can fall away on an AMD card. A folder with only flat talks keeps the runners it has.
 
 Then run `flutter analyze` and `flutter test` in every talk and `presentor deck lint <talk>`, and search the folder for `waitForInput`: no call should be left.
 ''',

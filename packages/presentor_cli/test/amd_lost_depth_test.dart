@@ -114,4 +114,28 @@ int main(int argc, char** argv) {
       );
     }
   });
+
+  test("every runner of this repository that draws 3D has the same file", () {
+    String bare(String text) =>
+        text.split("\n").skipWhile((line) => line.startsWith("//")).join("\n");
+    for (final folder in ["apps/launcher", "packages/presentor_3d/example"]) {
+      String read(String path) =>
+          File(p.join("..", "..", folder, path)).readAsStringSync();
+      expect(
+        bare(read(_header)),
+        bare(spaceRunnerFiles[_header]!),
+        reason: "$folder should say and do what the template does",
+      );
+      expect(
+        read(linuxRunner),
+        allOf(
+          contains('#include "amd_lost_depth.h"'),
+          contains(
+            "MyApplication* my_application_new() {\n  KeepDepthOnAmdCards();",
+          ),
+        ),
+        reason: "$folder should use it before the display opens",
+      );
+    }
+  });
 }
