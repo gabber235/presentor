@@ -5,6 +5,7 @@ import "package:presentor_3d/presentor_3d.dart";
 
 import "day.dart";
 import "knee.dart";
+import "small_circles.dart";
 import "space.dart";
 import "stage.dart";
 
@@ -215,7 +216,12 @@ class _DialPaint extends CustomPainter {
           ], true),
           Paint()..color = const Color(0xffd66028),
         );
-        arc(_r * .56, 0, 360, Color(mirrorsSky ? 0xff747c88 : 0xff464a4e), 4);
+        canvas.drawLargeRing(
+          _middle,
+          _r * .56 - 2,
+          Color(mirrorsSky ? 0xff747c88 : 0xff464a4e),
+          4,
+        );
       case Dial.leftFuel || Dial.rightFuel:
         for (var i = 0; i < 9; i++) {
           final big = i % 4 == 0;

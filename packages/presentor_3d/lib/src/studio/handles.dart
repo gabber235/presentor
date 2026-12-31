@@ -395,8 +395,12 @@ class LightHandle extends StatelessWidget {
       children: [
         if (isChosen)
           HandleLines([
-            Path()..addOval(Rect.fromCircle(center: middle, radius: level)),
-            Path()..addPolygon([middle, at(edit.value)], false),
+            // One path with the line: Flutter 3.50 draws a large circle by
+            // itself wrong on AMD cards on Linux (flutter/flutter#196997). It
+            // can stay one path when Flutter 3.52 has put that right.
+            Path()
+              ..addOval(Rect.fromCircle(center: middle, radius: level))
+              ..addPolygon([middle, at(edit.value)], false),
           ]),
         KnobGrip(
           key: const ValueKey("sun"),

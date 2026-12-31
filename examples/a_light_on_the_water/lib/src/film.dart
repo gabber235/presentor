@@ -10,6 +10,7 @@ import "hull.dart";
 import "knee.dart";
 import "livery.dart";
 import "propeller.dart";
+import "small_circles.dart";
 import "space.dart";
 import "stage.dart";
 
@@ -19,17 +20,19 @@ final _edge = BoxActor(
   "edge",
   Place.fill,
   (context) => ConsumerBuilder(
-    builder: (context, ref) => DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(0, -40 / 540),
-          radius: 1240 / 1080,
-          colors: [
-            const Color(0x00040814),
-            const Color(0x00040814),
-            Color.fromRGBO(4, 8, 20, .40 - .26 * ref.watch(moment).dawn),
-          ],
-          stops: const [0, .45, 1],
+    builder: (context, ref) => Enlarged(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: const Alignment(0, -40 / 540),
+            radius: 1240 / 1080,
+            colors: [
+              const Color(0x00040814),
+              const Color(0x00040814),
+              Color.fromRGBO(4, 8, 20, .40 - .26 * ref.watch(moment).dawn),
+            ],
+            stops: const [0, .45, 1],
+          ),
         ),
       ),
     ),
