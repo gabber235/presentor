@@ -4,6 +4,7 @@ import "dart:math";
 import "dart:typed_data";
 
 import "package:material_ui/material_ui.dart";
+import "package:presentor/presentor.dart";
 import "package:presentor_test/src/deck/contact_sheet.dart";
 import "package:presentor_test/src/deck/deck_session.dart";
 import "package:presentor_test/src/moment.dart";
@@ -152,9 +153,10 @@ extension DeckShoot on DeckSession {
           items.add(item);
           if (!work.claim(item)) continue;
           dir.createSync(recursive: true);
+          final shown = request.hasDepth ? await _alone(slide, theme) : take;
           for (final (count, moment) in frames) {
             work.check();
-            await _drawFrame(take, moment, dir, count);
+            await _drawFrame(shown, moment, dir, count);
           }
           work.finish(item, "");
         }
@@ -166,6 +168,20 @@ extension DeckShoot on DeckSession {
     }
   }
 
+  /// A take of [slide] that shows the frames of one stage as those of a film
+  /// and knows nothing of what was drawn before, so that its light is the same
+  /// whoever draws the stage.
+  Future<Take> _alone(int slide, Brightness theme) async {
+    await tester.pumpWidget(const SizedBox());
+    return tester.take(
+      deck,
+      slide,
+      brightness: theme,
+      playthrough: play,
+      use: DrawnFor.film,
+    );
+  }
+
   Future<void> _drawFrame(
     Take take,
     Moment moment,
@@ -173,8 +189,10 @@ extension DeckShoot on DeckSession {
     int count,
   ) async {
     final file = File("${dir.path}/f${"$count".padLeft(5, "0")}.png");
-    if (file.existsSync()) return;
+    final isThere = file.existsSync();
+    if (isThere && !request.hasDepth) return;
     await take.seek(stage: moment.stage, time: moment.time);
+    if (isThere) return tester.waitUntilReady(take.canvas);
     final png = await take.png(scale: request.scale);
     // An interrupted run leaves no half frame for a resumed one to keep.
     file.replaceWithBytes(png);

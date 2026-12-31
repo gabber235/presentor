@@ -62,6 +62,47 @@ class _BrokenSlide extends Slide {
   }
 }
 
+/// Has something on it that cannot show what it should.
+class _UndrawnSlide extends Slide {
+  const _UndrawnSlide();
+
+  @override
+  String get id => "_UndrawnSlide";
+
+  @override
+  Widget build(BuildContext context) => const _Undrawn();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {});
+  }
+}
+
+class _Undrawn extends LeafRenderObjectWidget {
+  const _Undrawn();
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderUndrawn();
+}
+
+class _RenderUndrawn extends RenderBox implements GettingReady {
+  @override
+  bool get isReady => true;
+
+  @override
+  String get waitsFor => "nothing";
+
+  @override
+  Object? get error => "There is no graphics card.";
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+}
+
 /// Hosts a platform view, like a slide with a web page.
 class _WebSlide extends Slide {
   const _WebSlide();
@@ -413,19 +454,29 @@ void main() {
     tester,
   ) async {
     final handout = await tester.renderHandout(
-      _deck(const [_TextSlide("intro"), _BrokenSlide(), _WebSlide()]),
+      _deck(const [
+        _TextSlide("intro"),
+        _BrokenSlide(),
+        _WebSlide(),
+        _UndrawnSlide(),
+      ]),
     );
 
     expect(
       handout.placeholders,
-      equals([1, 2]),
+      equals([1, 2, 3]),
       reason:
-          "A slide that cannot build and one with a web view cannot be "
-          "captured, and the handout should name both",
+          "A slide that cannot build, one with a web view and one that "
+          "cannot be drawn have no picture, and the handout should name them",
     );
     expect(
       handout.pageNames,
-      equals(["slide_01_1.png", "slide_02_1.png", "slide_03_1.png"]),
+      equals([
+        "slide_01_1.png",
+        "slide_02_1.png",
+        "slide_03_1.png",
+        "slide_04_1.png",
+      ]),
       reason: "A slide that cannot be captured gets one placeholder page",
     );
     expect(

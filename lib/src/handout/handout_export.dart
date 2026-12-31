@@ -35,7 +35,8 @@ extension HandoutNames on Deck {
 /// [ClosingSlide], which shows it already, or the deck turns it off with
 /// [Deck.credit]. A slide that hosts a native view, such as a
 /// web view, cannot be drawn into an image, and neither can a slide that
-/// fails to build; each gets one page that says so instead, listed in the
+/// fails to build or never gets ready ([ReadyWait]); each gets one page that
+/// says so instead, listed in the
 /// [SavedHandout].
 ///
 /// The slide being rendered must be on screen to be drawn: [builder] places
@@ -355,11 +356,15 @@ class _PageCaptureState extends State<_PageCapture> {
     try {
       await _loadImages();
       if (!mounted) return;
+      final wait = ReadyWait(boundary);
       do {
         await WidgetsBinding.instance.endOfFrame;
         if (!mounted) return;
-      } while (!boundary.isAllReady);
+      } while (wait.goesOn());
       image = await boundary.toImage(pixelRatio: widget.pixelRatio);
+    } on NotReady {
+      _captured = false;
+      return _showPlaceholder();
     } on Object catch (error, stack) {
       if (mounted) widget.onFailed(error, stack);
       return;

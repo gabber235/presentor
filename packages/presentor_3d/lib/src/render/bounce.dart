@@ -56,11 +56,13 @@ class Bounce {
   /// back may move, and what stands still may change its colours, without the
   /// others being gone through again. With a [room] what is further outside it
   /// than it is across stays out, as no light gets from there to here. While it
-  /// [waits] no rays are shot for this picture.
+  /// [waits] no rays are shot for this picture. Where it [isExact] they meet
+  /// everything right where it is, however little it moves.
   void follow(
     List<(Shape shape, Matrix4 toSpace)> solids, {
     (Vector3 from, Vector3 to)? room,
     bool waits = false,
+    bool isExact = false,
   }) {
     _light.waits = waits;
     if (listEquals(solids, _last)) return _settle();
@@ -83,7 +85,9 @@ class Bounce {
               : _Sides.outside,
         ),
     ]);
-    _stand([for (final (form, toSpace) in parts) (form.corners, toSpace)]);
+    _stand([
+      for (final (form, toSpace) in parts) (form.corners, toSpace),
+    ], tolerance: isExact ? 0 : _slight);
   }
 
   void _color(List<(Surface, _Sides)> surfaces) {
@@ -111,7 +115,7 @@ class Bounce {
   /// it would have all rays shot again in every picture.
   static const _slight = .03;
 
-  void _stand(List<_Form> forms, {double tolerance = _slight}) {
+  void _stand(List<_Form> forms, {required double tolerance}) {
     final before = _forms;
     _waiting = null;
     if (forms.length != before.length ||

@@ -29,9 +29,14 @@ class Take {
     this.slide,
     this.brightness,
     this.playthrough,
+    this.use,
   );
 
   final WidgetTester _tester;
+
+  /// What the moments are shown for: each by itself, or as the frames of a
+  /// film one after the other.
+  final DrawnFor use;
 
   /// The deck the slide belongs to.
   final Deck deck;
@@ -150,7 +155,9 @@ class Take {
         time: _time,
         playthrough: playthrough,
         brightness: brightness,
+        use: use,
       ),
+      duration: use == DrawnFor.film ? 1.frames : null,
     );
     // The slide shows its stage from the first frame.
     _tester.takeOverflow();
@@ -169,7 +176,8 @@ extension DeckStills on Deck {
   /// [buildSlide] shows it, drawn [brightness], with live content
   /// ([LiveOnly]) replaced by its placeholder and the secrets of a deck
   /// with [Deck.secrets] hidden ([Secret]), inside a [RepaintBoundary]
-  /// keyed [stillKey]. With [fit], the canvas is scaled to fit the view.
+  /// keyed [stillKey]. With [fit], the canvas is scaled to fit the view. [use]
+  /// says whether it is a picture by itself or a frame of a film.
   Widget still(
     int slide, {
     required Brightness brightness,
@@ -179,6 +187,7 @@ extension DeckStills on Deck {
     Playthrough? playthrough,
     ValueChanged<int>? onSettled,
     bool fit = false,
+    DrawnFor use = DrawnFor.still,
   }) {
     final content = LiveMode(
       enabled: false,
@@ -200,7 +209,10 @@ extension DeckStills on Deck {
       theme: themeFor(brightness),
       home: RepaintBoundary(
         key: stillKey,
-        child: fit ? FittedBox(child: content) : content,
+        child: DrawingFor(
+          use,
+          child: fit ? FittedBox(child: content) : content,
+        ),
       ),
     );
   }
@@ -291,21 +303,22 @@ extension StillTester on WidgetTester {
 
 /// Waits for what takes a while to show.
 extension ReadyTester on WidgetTester {
-  /// Shows frames until everything in [slide] is ready ([GettingReady]), at
-  /// most for [limit].
+  /// Shows frames until everything in [slide] is ready ([GettingReady]).
+  /// Throws a [NotReady] once it has come no further for [limit], or when
+  /// something in it cannot show what it should.
   Future<void> waitUntilReady(
     RenderObject slide, {
     Duration limit = const Duration(seconds: 90),
   }) async {
-    final since = Stopwatch()..start();
-    while (!slide.isAllReady) {
-      if (since.elapsed > limit) {
-        throw StateError(
-          "The slide is not ready after ${since.elapsed.inSeconds} seconds",
-        );
+    final wait = ReadyWait(slide, limit: limit);
+    try {
+      while (wait.goesOn()) {
+        await runAsync(() => Future<void>.delayed(1.ms));
+        await pump();
       }
-      await runAsync(() => Future<void>.delayed(1.ms));
-      await pump();
+    } on NotReady {
+      takeException();
+      rethrow;
     }
   }
 }
@@ -319,13 +332,15 @@ extension DeckTakes on WidgetTester {
   ///
   /// Takes of the same deck with equal overrides start from one play of it
   /// ([Playthrough.shared]), so the deck is played through only once. A
-  /// [playthrough] given here replaces that play and [overrides].
+  /// [playthrough] given here replaces that play and [overrides]. With [use]
+  /// the moments are drawn as the frames of a film.
   Future<Take> take(
     Deck deck,
     int slide, {
     Brightness brightness = Brightness.light,
     Overrides? overrides,
     Playthrough? playthrough,
+    DrawnFor use = DrawnFor.still,
   }) async {
     view
       ..physicalSize = deck.canvasSize
@@ -341,6 +356,7 @@ extension DeckTakes on WidgetTester {
             deck.slides,
             overrides: deck.playedOverrides.merge(overrides ?? Overrides.none),
           ),
+      use,
     );
     await take.seek(stage: 0);
     return take;

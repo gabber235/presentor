@@ -45,7 +45,7 @@ extension DeckHandout on DeckSession {
       [
         "${deck.title}: ${pages.length} pages, one per break point",
         if (missing.isNotEmpty)
-          "placeholder pages (live content or a slide that failed to build): "
+          "placeholder pages (live content, or a slide that cannot be drawn): "
               "slides ${missing.join(", ")}",
         pdf.path,
       ].join("\n"),

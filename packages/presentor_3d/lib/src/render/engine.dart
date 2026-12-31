@@ -6,6 +6,23 @@ import "package:flutter_scene/scene.dart";
 import "package:scene_core/gpu.dart" show resolveShaderBundleKey;
 import "package:scene_core/src/gpu/gpu.dart" as gpu;
 
+/// Thrown where nothing with depth can be drawn: the app or the test runs
+/// without Flutter GPU. Trying again does not help.
+class NoDepth implements Exception {
+  /// Creates the exception for what Flutter says of it.
+  const NoDepth(this.reason);
+
+  /// What Flutter says.
+  final String reason;
+
+  @override
+  String toString() =>
+      "3D needs Impeller and Flutter GPU, and they are not both on here. "
+      "The launcher of a talks folder switches them on (presentor doctor "
+      "checks it); a test needs flutter test --enable-impeller "
+      "--enable-flutter-gpu. Flutter says: $reason";
+}
+
 /// What every space shares: the engine's own resources and the few shaders
 /// of this package, loaded once for the whole app.
 class Engine {
@@ -26,6 +43,11 @@ class Engine {
 
   static Future<Engine> _load() async {
     FlutterScene.ensureInitialized();
+    try {
+      gpu.gpuContext;
+    } on Object catch (error) {
+      throw NoDepth("$error");
+    }
     _tune();
     final parts = await (
       Scene.initializeStaticResources(),

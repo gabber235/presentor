@@ -8,19 +8,33 @@ import "package:material_ui/material_ui.dart" show Colors;
 import "package:presentor/presentor.dart";
 import "package:presentor_test/presentor_test.dart";
 
-/// A picture that is red for its first frames and then green.
+/// A picture that is red for its first [frames] and then green, or stays red
+/// and says that it is [broken].
 class _Slow extends LeafRenderObjectWidget {
-  const _Slow();
+  const _Slow({this.frames = 12, this.broken});
+
+  final int frames;
+  final String? broken;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderSlow();
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSlow(frames, broken);
 }
 
 class _RenderSlow extends RenderBox implements GettingReady {
-  int _left = 12;
+  _RenderSlow(this._left, this._broken);
+
+  int _left;
+  final String? _broken;
 
   @override
   bool get isReady => _left == 0;
+
+  @override
+  String get waitsFor => "$_left more frames";
+
+  @override
+  Object? get error => isReady ? _broken : null;
 
   @override
   bool get sizedByParent => true;
@@ -32,7 +46,7 @@ class _RenderSlow extends RenderBox implements GettingReady {
   void paint(PaintingContext context, Offset offset) {
     context.canvas.drawRect(
       offset & size,
-      Paint()..color = isReady ? Colors.green : Colors.red,
+      Paint()..color = isReady && _broken == null ? Colors.green : Colors.red,
     );
     if (isReady) return;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
@@ -43,13 +57,15 @@ class _RenderSlow extends RenderBox implements GettingReady {
 }
 
 class _SlowSlide extends Slide {
-  const _SlowSlide();
+  const _SlowSlide([this.picture = const _Slow()]);
+
+  final Widget picture;
 
   @override
   String get id => "slow";
 
   @override
-  Widget build(BuildContext context) => const _Slow();
+  Widget build(BuildContext context) => picture;
 
   @override
   Iterable<Script> script(AnimationRef ref) sync* {
@@ -76,5 +92,71 @@ void main() {
       for (final part in [Colors.green.r, Colors.green.g, Colors.green.b])
         (part * 255).round(),
     ], reason: "The picture is taken after the last frame of getting ready");
+  });
+
+  testWidgets("a still of something broken fails and says why", (tester) async {
+    final take = await tester.take(
+      Deck(
+        title: "Test",
+        slides: const [_SlowSlide(_Slow(broken: "There is no paint."))],
+      ),
+      0,
+    );
+    await expectLater(
+      take.image(scale: .1),
+      throwsA(
+        isA<NotReady>().having(
+          (error) => "$error",
+          "message",
+          contains("There is no paint."),
+        ),
+      ),
+      reason: "A picture of the notice should not pass for the slide",
+    );
+  });
+
+  testWidgets("a wait ends when nothing comes nearer, not when it is long", (
+    tester,
+  ) async {
+    await tester.pumpWidget(const _Slow(frames: 9999));
+    final slide = tester.renderObject(find.byType(_Slow));
+    final wait = ReadyWait(slide, limit: 60.ms);
+    for (var frame = 0; frame < 8; frame++) {
+      await tester.runAsync(() => Future<void>.delayed(20.ms));
+      await tester.pump();
+      expect(wait.goesOn(), isTrue, reason: "Frame $frame came nearer");
+    }
+    await tester.runAsync(() => Future<void>.delayed(100.ms));
+    expect(
+      wait.goesOn,
+      throwsA(
+        isA<NotReady>().having(
+          (error) => error.reason,
+          "reason",
+          contains("more frames"),
+        ),
+      ),
+      reason: "It should say what it was waiting for",
+    );
+  });
+
+  testWidgets("what a slide is drawn for follows what shows it", (
+    tester,
+  ) async {
+    late DrawnFor use;
+    final look = Builder(
+      builder: (context) {
+        use = DrawnFor.of(context);
+        return const SizedBox();
+      },
+    );
+    await tester.pumpWidget(look);
+    expect(use, DrawnFor.audience, reason: "Somebody looks at a talk");
+    await tester.pumpWidget(LiveMode(enabled: false, child: look));
+    expect(use, DrawnFor.still, reason: "Without live content it is a still");
+    await tester.pumpWidget(
+      DrawingFor(DrawnFor.film, child: LiveMode(enabled: false, child: look)),
+    );
+    expect(use, DrawnFor.film, reason: "An export can say what it makes");
   });
 }

@@ -156,6 +156,10 @@ class SlideThumbnail extends StatefulWidget {
 class _SlideThumbnailState extends State<SlideThumbnail> {
   final _boundary = GlobalKey();
   Timer? _settle;
+
+  /// Looks again whether the slide is ready, which it may never paint.
+  Timer? _readyCheck;
+  ReadyWait? _readyWait;
   var _building = false;
   var _failed = false;
 
@@ -211,6 +215,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
 
   void _stopBuilding() {
     _settle?.cancel();
+    _readyCheck?.cancel();
     if (!_building) return;
     _building = false;
     widget.stills.release(_slide);
@@ -309,6 +314,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
     if (!mounted || !_building) return;
     _onImage = onImage;
     _imageWidth = maxWidth;
+    _readyWait = null;
     _takeImageIfClean();
   }
 
@@ -329,7 +335,21 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
       });
       return;
     }
-    if (!boundary.isClean || !boundary.isAllReady) return;
+    if (!boundary.isClean) return;
+    final wait = _readyWait ??= ReadyWait(boundary);
+    try {
+      if (wait.goesOn()) {
+        _readyCheck?.cancel();
+        _readyCheck = Timer(1.seconds, _takeImageIfClean);
+        return;
+      }
+    } on NotReady {
+      setState(() {
+        _stopBuilding();
+        _failed = true;
+      });
+      return;
+    }
     _onImage = null;
     final pixelRatio =
         min(shown.width, _imageWidth) *

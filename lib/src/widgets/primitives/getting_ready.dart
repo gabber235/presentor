@@ -8,20 +8,95 @@ import "package:flutter/rendering.dart";
 ///
 /// Such an object keeps asking for frames until it is ready. One that cannot
 /// get ready says so on the slide and counts as ready, so nothing waits for
-/// ever.
+/// ever, and gives its [error], so an export does not take it for the slide.
 abstract interface class GettingReady {
-  /// Whether it shows now what it should.
+  /// Whether it shows now what it should, or that it cannot.
   bool get isReady;
+
+  /// What it waits for while it is not ready, in words that follow "waiting
+  /// for". They change as it comes nearer, so that whoever waits can tell
+  /// something slow from something that hangs.
+  String get waitsFor;
+
+  /// Why it cannot show what it should, or null.
+  Object? get error;
 }
 
 /// Looks for what still has to get ready.
 extension ReadyTree on RenderObject {
   /// Whether this and everything in it shows what it should
   /// ([GettingReady.isReady]).
-  bool get isAllReady {
-    if (this case GettingReady(isReady: false)) return false;
-    var ready = true;
-    visitChildren((child) => ready = ready && child.isAllReady);
-    return ready;
+  bool get isAllReady => readyWait == null;
+
+  /// What the first thing in it that is not ready waits for
+  /// ([GettingReady.waitsFor]), or null when everything is ready.
+  String? get readyWait {
+    if (this case GettingReady(isReady: false, :final waitsFor)) {
+      return waitsFor;
+    }
+    String? found;
+    visitChildren((child) => found ??= child.readyWait);
+    return found;
   }
+
+  /// Why this or something in it cannot show what it should
+  /// ([GettingReady.error]), or null.
+  Object? get readyError {
+    if (this case GettingReady(:final error?)) return error;
+    Object? found;
+    visitChildren((child) => found ??= child.readyError);
+    return found;
+  }
+}
+
+/// Waits with patience until everything in [slide] is ready ([GettingReady]),
+/// for whoever takes a still of it.
+///
+/// ```dart
+/// final wait = ReadyWait(boundary);
+/// while (wait.goesOn()) {
+///   await WidgetsBinding.instance.endOfFrame;
+/// }
+/// ```
+class ReadyWait {
+  /// Waits for [slide] from now on.
+  ReadyWait(this.slide, {this.limit = const Duration(seconds: 90)});
+
+  /// What has to get ready.
+  final RenderObject slide;
+
+  /// How long it may wait for the same thing
+  /// ([GettingReady.waitsFor]) before it counts as stuck.
+  final Duration limit;
+
+  final _since = Stopwatch()..start();
+  String? _last;
+
+  /// Whether something is still not ready, so the still has to wait.
+  ///
+  /// Throws a [NotReady] when the still will never be right: something cannot
+  /// show what it should, or came no further for [limit].
+  bool goesOn() {
+    final now = slide.readyWait;
+    if (now == null) {
+      if (slide.readyError case final error?) throw NotReady("$error");
+      return false;
+    }
+    if (now != _last) _since.reset();
+    _last = now;
+    if (_since.elapsed <= limit) return true;
+    throw NotReady("For ${limit.inSeconds} seconds it has waited for $now.");
+  }
+}
+
+/// Why a slide cannot be made into a still ([ReadyWait]).
+class NotReady implements Exception {
+  /// Creates the exception that says [reason], a sentence.
+  const NotReady(this.reason);
+
+  /// What is in the way.
+  final String reason;
+
+  @override
+  String toString() => "The slide cannot be drawn: $reason";
 }

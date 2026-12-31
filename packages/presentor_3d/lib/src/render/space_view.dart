@@ -83,7 +83,7 @@ class _SpacePicture extends LeafRenderObjectWidget {
   static SpaceScreen _screenOf(BuildContext context) => (
     ratio: MediaQuery.devicePixelRatioOf(context),
     refreshes: View.of(context).display.refreshRate,
-    isLive: LiveMode.of(context),
+    use: DrawnFor.of(context),
   );
 
   @override
@@ -96,9 +96,14 @@ class _SpacePicture extends LeafRenderObjectWidget {
 }
 
 /// The screen a space is on: the dots of a pixel where nothing is scaled, how
-/// often a second it refreshes, and whether an audience looks at it now, which
-/// it does not at a still or a film.
-typedef SpaceScreen = ({double ratio, double refreshes, bool isLive});
+/// often a second it refreshes, and what its pictures are for.
+typedef SpaceScreen = ({double ratio, double refreshes, DrawnFor use});
+
+/// Whether an audience looks at a screen now, so pictures have to be in time.
+extension LiveScreen on SpaceScreen {
+  /// Whether it does.
+  bool get isLive => use == DrawnFor.audience;
+}
 
 /// A point of a solid as the picture that shows has it.
 class Projected {
@@ -650,13 +655,30 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   bool get isWarm => _isWarm;
   bool _isWarm = false;
 
+  /// Whether the light still has to settle after a jump before the picture can
+  /// be taken for a still or a film.
+  bool get _isSettling =>
+      _unsettled > 0 || _settlesMirror && (_scene?.isMirroring ?? false);
+
+  /// Whether the mirrors of a room settle with the rest after a jump, instead
+  /// of a little with every picture as they do in a move.
+  bool get _settlesMirror => _screen.use != DrawnFor.film || _isAnew;
+  bool _isAnew = true;
+
+  /// Whether a picture is still to come for something that changed.
+  bool _owes = false;
+
+  /// When the picture that shows was drawn, by the clock of the frames.
+  Duration? _drawnAt;
+
   /// Whether all there is to see now can be drawn: once the solids show they
   /// go on with the pages they have, and before that every page has to be as
-  /// it is on the slide.
+  /// it is on the slide. For an export it always has to be.
   bool get _canShow {
     final scene = _scene;
     if (scene == null || !_isWarm) return false;
-    return _drawn == null ? scene.isReady : scene.isThere;
+    final mayBeOld = _drawn != null && _screen.isLive;
+    return mayBeOld ? scene.isThere : scene.isReady;
   }
 
   /// Whether the picture shows everything as it stands now, with its light at
@@ -668,21 +690,35 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       error == null &&
           _canShow &&
           _scene!.isReady &&
+          !_owes &&
           identical(_drawn, _now) &&
-          _unsettled <= 0 &&
-          !_scene!.isMirroring;
+          !_isSettling;
+
+  @override
+  String get waitsFor {
+    final scene = _scene;
+    final what = scene == null
+        ? "what it loads"
+        : !_isWarm && scene.isReady
+        ? "the graphics card to get ready"
+        : !scene.isReady
+        ? scene.waitsFor
+        : "its light to settle, ${max(0, _unsettled)} and ${scene.toMirror} "
+              "pictures to go";
+    return '$what in the space "${space.name}"';
+  }
 
   /// Why the solids cannot be shown, or null.
+  @override
   Object? get error => _error ?? _scene?.error;
 
   Future<void> _wake() async {
     if (_waking || _scene != null || _error != null || !attached) return;
     _waking = true;
     try {
-      final (engine, _) = await (
-        Engine.load(),
-        space.loads?.call() ?? Future<void>.value(),
-      ).wait;
+      final loads = space.loads?.call()?..ignore();
+      final engine = await Engine.load();
+      await loads;
       if (!attached) return;
       _scene = SpaceScene(engine, pageChanged);
       _error = null;
@@ -706,6 +742,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   /// A page or a model has something new to show.
   void pageChanged() {
+    _owes = true;
     if (_asked) return;
     _asked = true;
     SchedulerBinding.instance
@@ -747,9 +784,11 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   void _paintError(Canvas canvas, Offset offset) {
     _told = error;
     _notice
-      ..text = const TextSpan(
-        text: "This part did not load. Click to try again.",
-        style: TextStyle(color: Color(0xffffffff), fontSize: 26),
+      ..text = TextSpan(
+        text: error is NoDepth
+            ? "This app cannot draw 3D: Flutter GPU is not on."
+            : "This part did not load. Click to try again.",
+        style: const TextStyle(color: Color(0xffffffff), fontSize: 26),
       )
       ..layout(maxWidth: size.width - 48);
     final box = _noticeBox;
@@ -778,7 +817,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   @override
   bool hitTestSelf(Offset position) =>
-      error != null && _noticeBox.contains(position);
+      error != null && error is! NoDepth && _noticeBox.contains(position);
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
@@ -849,10 +888,18 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   int _refresh = 0;
 
   /// Whether a new picture comes at this refresh of the screen.
-  bool get _isTurn =>
-      _drawn == null ||
-      !_screen.isLive ||
-      _refresh++ % Pace.shared.step.every == 0;
+  ///
+  /// The light goes on from picture to picture. So a film gets one for each of
+  /// its frames and as many more as that frame needs to settle, never one for
+  /// a frame of Flutter that something else asked for.
+  bool get _isTurn => switch (_screen.use) {
+    _ when _drawn == null => true,
+    DrawnFor.audience => _refresh++ % Pace.shared.step.every == 0,
+    DrawnFor.still => true,
+    DrawnFor.film => !isReady || _drawnAt != _frameTime,
+  };
+
+  Duration get _frameTime => SchedulerBinding.instance.currentFrameTimeStamp;
 
   int get _frame =>
       SchedulerBinding.instance.platformDispatcher.frameData.frameNumber;
@@ -867,6 +914,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         light ?? now.light,
         (solid) => _views.containsKey(solid) ? pictureOf(solid) : null,
         isMoving: _screen.isLive && _drawn != null,
+        takesTurns: _drawn != null && (_screen.isLive || !_settlesMirror),
+        isExact: !_screen.isLive,
         dotsPerUnit: ratio * size.height / now.view.height,
         page: size,
         within: space.within,
@@ -884,9 +933,15 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         ..asked(frame: _frame, isBehind: isCardBehind);
       ratio *= pace.step.dots;
     }
+    final standsAlone =
+        _screen.use == DrawnFor.still && !identical(now, _drawn);
+    if (standsAlone || now.isFarFrom(_drawn)) {
+      _unsettled = _settling;
+      _isAnew = true;
+    }
     _bring(scene, now, ratio);
+    _owes = true;
     if (!_canShow && error == null) return;
-    if (now.isFarFrom(_drawn)) _unsettled = _settling;
     _asDrawn = now;
     scene.present(this, ratio);
   }
@@ -945,8 +1000,11 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _scene?.hasDrawn();
     onDrawn?.call();
     _drawn = _asDrawn;
+    _drawnAt = _frameTime;
+    _owes = false;
     _unsettled--;
     _rest++;
+    if (!_isSettling) _isAnew = false;
     _picture = gpu.gpuHost.textureToImage(texture) as ui.Image;
   }
 

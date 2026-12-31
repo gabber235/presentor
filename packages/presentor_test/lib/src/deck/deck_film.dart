@@ -63,6 +63,9 @@ extension DeckFilm on DeckSession {
         : File(request.libraryFile!).parent.path,
   );
 
+  RenderRepaintBoundary get _boundary =>
+      tester.renderObject<RenderRepaintBoundary>(find.byKey(_filmKey));
+
   /// Draws the frames from [skip] until [stop] and joins them into a film
   /// without sound in the folder the workers share, or returns `null` when
   /// another worker leads.
@@ -160,9 +163,7 @@ extension DeckFilm on DeckSession {
           await play(count);
           continue;
         }
-        final boundary = tester.renderObject<RenderRepaintBoundary>(
-          find.byKey(_filmKey),
-        );
+        final boundary = _boundary;
         await tester.waitUntilReady(boundary);
         await really(() async {
           final encoding = encoder ??= await FilmEncoder.start(
@@ -240,11 +241,9 @@ extension DeckFilm on DeckSession {
       ..physicalSize = deck.canvasSize
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final drawn = await _drawFilm(
-      skip: skip,
-      stop: stop,
-      positionAt: (count) => film.positionAt(at(count)),
-      draw: (count) => withClock(
+    final hasDepth = request.hasDepth;
+    Future<void> show(int count) async {
+      await withClock(
         Clock.fixed(film.resolved.take.manifest.started),
         () => tester.pumpWidget(
           MaterialApp(
@@ -252,11 +251,29 @@ extension DeckFilm on DeckSession {
             theme: film.deck.themeFor(theme),
             home: RepaintBoundary(
               key: _filmKey,
-              child: film.pictureAt(at(count)),
+              child: DrawingFor(
+                DrawnFor.film,
+                child: film.pictureAt(at(count)),
+              ),
             ),
           ),
+          duration: hasDepth ? filmFrameTime(1, request.fps) : null,
         ),
-      ),
+      );
+      if (hasDepth) await tester.waitUntilReady(_boundary);
+    }
+
+    if (hasDepth) await show(0);
+    final drawn = await _drawFilm(
+      skip: skip,
+      stop: stop,
+      positionAt: (count) => film.positionAt(at(count)),
+      play: hasDepth
+          ? (count) async {
+              if (count + 1 < stop) await show(count + 1);
+            }
+          : null,
+      draw: hasDepth ? null : show,
     );
     if (drawn == null) return null;
     if (mix.isNotEmpty) {
@@ -296,6 +313,10 @@ extension DeckFilm on DeckSession {
   /// stretches it claims ([FilmStretches]), since drawing a frame takes far
   /// longer than playing it. The one that leads plays all of it, joins the
   /// stretches and mixes the sound.
+  ///
+  /// Light in a drawing with depth goes on from picture to picture, so every
+  /// frame of the talk gets ready before the next one plays, also those that
+  /// are not in the film or that another worker draws.
   ///
   /// The film starts on the deck's first frame and stops on the frame before
   /// the deck starts over, so a player that loops it makes the same cut the
@@ -340,7 +361,10 @@ extension DeckFilm on DeckSession {
             theme: looping.themeFor(theme),
             home: RepaintBoundary(
               key: key,
-              child: Builder(builder: looping.build),
+              child: DrawingFor(
+                DrawnFor.film,
+                child: Builder(builder: looping.build),
+              ),
             ),
           ),
         );
@@ -354,6 +378,7 @@ extension DeckFilm on DeckSession {
         // frame is still empty; the film starts on the one after it, at the
         // same moment of the deck.
         await tester.pump();
+        await tester.waitUntilReady(_boundary);
       });
       final presentor = listening!;
       final filmed = tester
@@ -370,6 +395,7 @@ extension DeckFilm on DeckSession {
       Future<void> play(int count) => withClock(Clock.fixed(today), () async {
         for (var talk = count * each; talk < (count + 1) * each; talk++) {
           await tester.pump((talk + 1).frames - talk.frames);
+          await tester.waitUntilReady(_boundary);
         }
       });
 

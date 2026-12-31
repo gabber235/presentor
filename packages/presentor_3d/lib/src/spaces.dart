@@ -57,7 +57,8 @@ class _PreparationState extends State<_Preparation> {
   void initState() {
     super.initState();
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (mounted && LiveMode.of(context)) unawaited(_prepare());
+      if (!mounted || DrawnFor.of(context) != DrawnFor.audience) return;
+      unawaited(_prepare());
     });
   }
 

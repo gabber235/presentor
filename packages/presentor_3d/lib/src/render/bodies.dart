@@ -103,7 +103,9 @@ class SpaceScene {
 
   /// Brings every solid, the camera and the light to where they are now. While
   /// it [isMoving] a page is drawn anew only when it changes or is far too
-  /// coarse, as that may take longer than a frame.
+  /// coarse, as that may take longer than a frame. While it [takesTurns] the
+  /// heavy parts of the light come one at a time over the pictures. Where it
+  /// [isExact] the light follows even what cannot be seen.
   /// [dotsPerUnit] is how many dots of the screen one unit of the engine
   /// covers in the middle of the picture.
   void follow(
@@ -115,6 +117,8 @@ class SpaceScene {
     required ui.Size page,
     ((double, double, double), (double, double, double))? within,
     bool isMoving = false,
+    bool takesTurns = false,
+    bool isExact = false,
   }) {
     if (within == null) {
       _reach(page);
@@ -156,7 +160,8 @@ class SpaceScene {
               (stance.shape, _sink * stance.toSpace as Matrix4),
         ],
         room: _roomBox,
-        waits: _mirror(light, stances, takesTurns: isMoving),
+        waits: _mirror(light, stances, takesTurns: takesTurns),
+        isExact: isExact,
       );
     }
     _light(
@@ -370,6 +375,16 @@ class SpaceScene {
 
   /// Whether every page has a picture and every model is there.
   bool get isThere => _pages.every((page) => page.source != null) && _hasModels;
+
+  /// What [isReady] waits for.
+  String get waitsFor {
+    if (!_hasModels) return "a model to load";
+    final pages = _pages.where((page) => !page.isFresh).length;
+    return "$pages ${pages == 1 ? "page" : "pages"} to be drawn";
+  }
+
+  /// How many pictures a room still needs until it mirrors itself as it is.
+  int get toMirror => _toMirror;
 
   bool get _hasModels => _bodies.entries.every(
     (it) => _expected.contains(it.key) || !it.value.isLoading,
