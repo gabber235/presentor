@@ -153,7 +153,7 @@ class _ShotKnob extends Knob<Shot> {
 
 class _LightKnob extends Knob<Light> {
   _LightKnob(this.space, super.name, super.fallback, {super.label})
-    : super(kind: const LightKind());
+    : super(kind: LightKind(fallback));
 
   final Space space;
 

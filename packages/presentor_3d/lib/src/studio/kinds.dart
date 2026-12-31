@@ -161,12 +161,30 @@ class SpotKind extends KnobKind<Spot> {
   }
 }
 
-/// The light in a space, as a knob holds it.
+/// The light in a space, as a knob holds it: its numbers, and the colours that
+/// are not those of the light in the code. A colour is saved in 255 steps,
+/// which the light of a sky does not fit in, so one that nobody changed stays
+/// with the code.
 class LightKind extends KnobKind<Light> {
-  /// Creates the kind.
-  const LightKind();
+  /// Creates the kind of lights like [code].
+  const LightKind(this.code);
+
+  /// The light in the code.
+  final Light code;
 
   static const _color = ColorKind();
+
+  static const _colors = <String, Color Function(Light light)>{
+    "color": _sunColor,
+    "zenith": _zenith,
+    "horizon": _horizon,
+    "ground": _ground,
+  };
+
+  static Color _sunColor(Light light) => light.sunColor;
+  static Color _zenith(Light light) => light.sky.zenith;
+  static Color _horizon(Light light) => light.sky.horizon;
+  static Color _ground(Light light) => light.sky.ground;
 
   @override
   Light load(Object saved) {
@@ -179,8 +197,12 @@ class LightKind extends KnobKind<Light> {
       "film",
       "flat",
     ]);
-    Color color(String name) =>
-        _color.load((saved as Map)[name] as Object? ?? "");
+    Color color(String name) {
+      final own = _colors[name]!(code);
+      final Object? kept = (saved as Map)[name];
+      return kept == null || kept == _color.save(own) ? own : _color.load(kept);
+    }
+
     return Light(
       power: max(0, numbers["power"]!),
       sky: Sky(
@@ -207,10 +229,8 @@ class LightKind extends KnobKind<Light> {
     "film": value.film,
     "flat": value.flat,
     "power": value.power,
-    "color": _color.save(value.sunColor),
-    "zenith": _color.save(value.sky.zenith),
-    "horizon": _color.save(value.sky.horizon),
-    "ground": _color.save(value.sky.ground),
+    for (final MapEntry(key: name, value: of) in _colors.entries)
+      if (of(value) != of(code)) name: _color.save(of(value)),
   };
 
   @override
