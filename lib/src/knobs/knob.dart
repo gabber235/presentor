@@ -250,6 +250,9 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit) =>
       kind.handle(context, _in(edit));
 
+  @override
+  KnobTrack? trackOf(SignalReader read, KnobEdit<KnobValues> edit) => null;
+
   KnobEdit<T> _in(KnobEdit<KnobValues> edit) => KnobEdit(
     label: label,
     spoken: label == edit.label ? edit.spoken : "${edit.spoken}, $label",

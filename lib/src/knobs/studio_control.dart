@@ -27,6 +27,80 @@ abstract interface class StudioControl {
   /// for nothing. It fills the slide, or the [KnobSpace] that names one of
   /// [knobs], and is measured in its units.
   Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit);
+
+  /// What there is to drag on the timeline to change the knobs there, or null
+  /// for nothing. It is worked out from the slide shown, whose signals [read]
+  /// gives.
+  KnobTrack? trackOf(SignalReader read, KnobEdit<KnobValues> edit);
+}
+
+/// From when to when something goes on, in the seconds of a [KnobTrack].
+@immutable
+class KnobSpan {
+  /// Goes on from [start] to [end].
+  const KnobSpan(this.start, this.end);
+
+  /// The second at which it begins.
+  final double start;
+
+  /// The second at which it has ended.
+  final double end;
+
+  @override
+  bool operator ==(Object other) =>
+      other is KnobSpan && other.start == start && other.end == end;
+
+  @override
+  int get hashCode => Object.hash(start, end);
+
+  @override
+  String toString() => "$start to $end";
+}
+
+/// What a control has on the timeline in Studio: a row of blocks, each to
+/// drag to another time and to stretch at both ends.
+///
+/// ```dart
+/// StudioPanel(
+///   title: "Rain",
+///   knobs: [rain],
+///   builder: (context, edit) => KnobControl(edit.of(rain)),
+///   track: (read, edit) => KnobTrack(
+///     clock: seconds,
+///     spans: [
+///       edit.of(rain).part(
+///         (rain) => KnobSpan(rain.from, rain.until),
+///         (rain, span) => Rain(span.start, span.end),
+///         label: "Rain",
+///       ),
+///     ],
+///   ),
+/// )
+/// ```
+class KnobTrack {
+  /// Creates a track with a block for each of [spans].
+  const KnobTrack({
+    required this.clock,
+    required this.spans,
+    this.chosen,
+    this.looksAt,
+  });
+
+  /// The seconds in which the spans are told, such as those of the story. They
+  /// can run as they like: Studio puts a block where the talk is while the
+  /// clock is in it.
+  final Signal<double> clock;
+
+  /// A block each, called as its label says.
+  final List<KnobEdit<KnobSpan>> spans;
+
+  /// Which of [spans] the slide shows and changes now, or null. Its block
+  /// stands out.
+  final int? chosen;
+
+  /// The second at which there is most to see of one of [spans], where a
+  /// click on its block goes, or null for its end.
+  final double Function(int span)? looksAt;
 }
 
 /// A panel of the talk's own in Studio, as a [PresenterPanel] is one in the
@@ -64,6 +138,9 @@ abstract interface class StudioControl {
 /// - [KnobGrip]: something to drag, on the slide or in the panel, and
 ///   [KnobKeys]: the arrow keys for something drawn by the talk.
 ///
+/// A [ConsumerBuilder] in the panel watches the signals of the slide that is
+/// shown, as one on the slide does, so a panel can follow the playhead.
+///
 /// The slide then follows live, a drag is one step to undo, what changed is
 /// marked and can go back to the code, and it is saved, without anything
 /// else to do. A widget drawn from nothing gets the same by calling
@@ -76,6 +153,7 @@ class StudioPanel implements StudioControl {
     required this.builder,
     this.knobs = const [],
     this.handle,
+    this.track,
   });
 
   /// The words over the panel.
@@ -95,6 +173,11 @@ class StudioPanel implements StudioControl {
   final Widget? Function(BuildContext context, KnobEdit<KnobValues> edit)?
   handle;
 
+  /// What there is to drag on the timeline, or null for the track of the first
+  /// of the knobs that has one.
+  final KnobTrack? Function(SignalReader read, KnobEdit<KnobValues> edit)?
+  track;
+
   @override
   String get label => title;
 
@@ -108,6 +191,12 @@ class StudioPanel implements StudioControl {
   @override
   Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit) =>
       handle?.call(context, edit);
+
+  @override
+  KnobTrack? trackOf(SignalReader read, KnobEdit<KnobValues> edit) =>
+      track == null
+      ? knobs.map((knob) => knob.trackOf(read, edit)).nonNulls.firstOrNull
+      : track!(read, edit);
 }
 
 /// The name of a value with [child], what changes it: with a mark and a way

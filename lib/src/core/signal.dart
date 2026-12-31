@@ -1109,6 +1109,26 @@ class Signals {
     return signalData(signal).value;
   }
 
+  /// Whether what [signal] shows is worked out from [other] at this moment,
+  /// also through signals in between. A signal that does not read [other]
+  /// now, such as a light that is of the day only by day, does not follow it.
+  bool isFollowing(Signal signal, Signal other) {
+    final seen = <Signal>{};
+    bool reads(Signal at) {
+      if (at == other) return true;
+      if (!seen.add(at)) return false;
+      if (_topLayer(at) case final layer?) {
+        return layer._dependencies.any(reads);
+      }
+      return switch (signalData(at)) {
+        ReactiveSignalData(:final dependencies) => dependencies.any(reads),
+        _ => false,
+      };
+    }
+
+    return signal != other && reads(signal);
+  }
+
   /// Creates a subscription to changes in a signal's value.
   /// Returns a [SignalSubscription] that can be used to cancel the subscription.
   ///

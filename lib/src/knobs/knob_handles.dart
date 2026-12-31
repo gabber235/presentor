@@ -472,7 +472,10 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
     final dot = _dotAt(at, unit, slide);
     final reach =
         area ?? Rect.fromCircle(center: dot, radius: _reach / 2 * unit);
-    final named = widget.shape == BoxShape.circle && strong;
+    // One with a picture says what it is, and often has others beside it.
+    final named =
+        widget.shape == BoxShape.circle &&
+        (_hovered || _taken != null || isActive && widget.icon == null);
     final below = area == null && widget.anchor.y > 0;
     return KnobGrips(
       children: [
@@ -523,8 +526,12 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
         ),
         if (named)
           Positioned(
-            left: area == null ? dot.dx : at.dx,
-            top: at.dy,
+            left: switch (area) {
+              _? => at.dx,
+              null when widget.icon != null => dot.dx - _radius * unit,
+              null => dot.dx,
+            },
+            top: widget.icon == null ? at.dy : dot.dy - (_radius + 2) * unit,
             child: IgnorePointer(
               child: FractionalTranslation(
                 translation: Offset(0, below ? 0 : -1),
@@ -533,7 +540,9 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
                   alignment: below ? Alignment.topLeft : Alignment.bottomLeft,
                   child: _GripName(
                     edit.label,
-                    left: area == null ? _radius + 3.5 : 0,
+                    left: area == null && widget.icon == null
+                        ? _radius + 3.5
+                        : 0,
                   ),
                 ),
               ),

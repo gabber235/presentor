@@ -1,3 +1,4 @@
+import "package:flutter/scheduler.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -74,6 +75,7 @@ class ConsumerStatefulElement extends StatefulElement
 
   Map<Signal, SignalSubscription> _subscriptions = {};
   Map<Signal, SignalSubscription>? _previousSubscriptions;
+  bool _isWaiting = false;
 
   @override
   ConsumerStatefulWidget get widget => super.widget as ConsumerStatefulWidget;
@@ -124,13 +126,33 @@ class ConsumerStatefulElement extends StatefulElement
     if (!_subscriptions.containsKey(signal)) {
       _subscriptions[signal] =
           _reuseSubscription(signals, signal) ??
-          signals.listen(signal, (_, _) {
-            if (!mounted) return;
-            markNeedsBuild();
-          });
+          signals.listen(
+            signal,
+            _isBeside ? (_, _) => _followBeside() : (_, _) => _follow(),
+          );
     }
 
     return signals.read(signal);
+  }
+
+  bool get _isBeside =>
+      getInheritedWidgetOfExactType<PresentationData>()?.isBeside ?? false;
+
+  void _follow() {
+    if (mounted) markNeedsBuild();
+  }
+
+  void _followBeside() {
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      return _follow();
+    }
+    if (_isWaiting) return;
+    _isWaiting = true;
+    scheduler.addPostFrameCallback((_) {
+      _isWaiting = false;
+      _follow();
+    });
   }
 
   SignalSubscription? _reuseSubscription(Signals signals, Signal signal) {

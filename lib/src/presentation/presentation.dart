@@ -329,6 +329,7 @@ class PresentationData extends InheritedWidget {
     required this.presentor,
     required this.signals,
     this.talkTiming,
+    this.isBeside = false,
     super.key,
   });
 
@@ -341,10 +342,16 @@ class PresentationData extends InheritedWidget {
   /// The plan and rehearsals of the talk, when there are any.
   final TalkTiming? talkTiming;
 
+  /// Whether the widgets below it stand beside the slides that are shown, such
+  /// as the controls of Studio. A slide can then change its signals while they
+  /// may not be built any more in that frame, and they follow in the next.
+  final bool isBeside;
+
   @override
   bool updateShouldNotify(covariant PresentationData oldWidget) {
     return presentor != oldWidget.presentor ||
         signals != oldWidget.signals ||
+        isBeside != oldWidget.isBeside ||
         talkTiming != oldWidget.talkTiming;
   }
 }

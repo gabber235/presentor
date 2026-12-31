@@ -17,5 +17,6 @@ export "src/animation/animator.dart"
         Waiting;
 export "src/animation/playthrough.dart" show PlaythroughEngine;
 export "src/core/signal.dart" show KnobSignals;
+export "src/knobs/knob_edit.dart" show HoldsEdit;
 export "src/knobs/knob_handles.dart" show KnobHandles, SlideOverlay;
 export "src/knobs/studio_control.dart" show ControlGuard;
