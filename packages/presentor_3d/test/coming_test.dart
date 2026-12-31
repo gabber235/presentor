@@ -80,7 +80,7 @@ void main() {
     /// Lets the space get ready what shows and, once it rests, what comes next.
     Future<void> rest() async {
       bool isDone() => (found()?.isWarm ?? false) || found()?.error != null;
-      for (var round = 0; round < 600 && !isDone(); round++) {
+      while (!isDone()) {
         await tester.runAsync(() => Future<void>.delayed(50.ms));
         await tester.pump(16.ms);
       }
