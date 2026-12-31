@@ -5,6 +5,20 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor_test/src/film_encoder.dart";
 import "package:presentor_test/src/shared_work.dart";
 
+final _dart =
+    "${Platform.environment["FLUTTER_ROOT"]}/bin/cache/dart-sdk/bin/dart";
+
+/// Where a script finds the packages of this one.
+String get _packages {
+  for (var folder = Directory.current; ; folder = folder.parent) {
+    final file = File("${folder.path}/.dart_tool/package_config.json");
+    if (file.existsSync()) return file.path;
+    if (folder.path == folder.parent.path) {
+      throw StateError("The packages are not there yet: flutter pub get");
+    }
+  }
+}
+
 void main() {
   late Directory folder;
   setUp(() => folder = Directory.systemTemp.createTempSync("shared_work"));
@@ -85,9 +99,7 @@ void main() {
   alive.closeSync();
 }
 """);
-    final dart =
-        "${Platform.environment["FLUTTER_ROOT"]}/bin/cache/dart-sdk/bin/dart";
-    final worker = await Process.start(dart, [script.path]);
+    final worker = await Process.start(_dart, [script.path]);
     await worker.stdout
         .transform(utf8.decoder)
         .firstWhere((text) => text.contains("ready"));
@@ -102,6 +114,63 @@ void main() {
       throwsStateError,
       reason: "nobody will finish the item of a worker that is gone",
     );
+  });
+
+  test("a note that a dead worker never finished is not read", () {
+    final lead = join(0)..note(7);
+    File("${folder.path}/.1.12-3.part.progress").createSync();
+    expect(lead.progress, 7, reason: "Only notes in their place count");
+  });
+
+  test("how far a run is can be read while a worker writes it", () async {
+    final script = File("${folder.path}/writer.dart")
+      ..writeAsStringSync("""
+import "dart:io";
+import "package:presentor_test/src/shared_work.dart";
+void main() {
+  final work = SharedWork(Directory("${folder.path}/run"), 1);
+  print("ready");
+  final since = Stopwatch()..start();
+  for (var count = 1000; since.elapsed < const Duration(seconds: 6); count++) {
+    work..note(count)..finish("a", "\$count");
+  }
+  work.note(9999999);
+}
+""");
+    Directory("${folder.path}/run").createSync();
+    final lead = SharedWork(Directory("${folder.path}/run"), 0);
+    addTearDown(lead.close);
+    lead.note(0);
+    final writer = await Process.start(_dart, [
+      "--packages=$_packages",
+      script.path,
+    ]);
+    final wrong = writer.stderr.transform(utf8.decoder).join();
+    await writer.stdout
+        .transform(utf8.decoder)
+        .firstWhere((text) => text.contains("ready"));
+
+    var last = 0;
+    var reads = 0;
+    while (last < 9999999) {
+      final progress = lead.progress;
+      expect(
+        progress,
+        greaterThanOrEqualTo(last),
+        reason: "read $reads should see all of what the worker noted, once",
+      );
+      last = progress;
+      if (lead.result("a") case final done?) {
+        expect(
+          int.tryParse(done),
+          isNotNull,
+          reason: "a result should never be read while it is half written",
+        );
+      }
+      reads++;
+      if (reads % 100 == 0) await Future<void>.delayed(Duration.zero);
+    }
+    expect(await writer.exitCode, 0, reason: await wrong);
   });
 
   test("the stretches of a film hold each of its frames once", () {

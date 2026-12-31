@@ -1,5 +1,6 @@
 import "dart:io";
 
+import "package:path/path.dart" as p;
 import "package:presentor_timing/host.dart";
 
 /// One run of the deck tool shared by several testers, each a process of its
@@ -35,6 +36,9 @@ class SharedWork {
 
   File _file(String name) => File("${folder.path}/$name");
 
+  /// Runs [body] while no other worker is in here. Every file the workers
+  /// share is read and written so: some systems do not let a file be replaced
+  /// while another worker reads it.
   T _exclusive<T>(T Function() body) {
     final lock = _file("dispatch.lock").openSync(mode: FileMode.append);
     try {
@@ -46,14 +50,16 @@ class SharedWork {
   }
 
   /// Stops work as soon as another worker has reported an error.
-  void check() {
+  void check() => _exclusive(_check);
+
+  void _check() {
     if (_failure case final failure?) throw StateError(failure);
   }
 
   /// Publishes an owner atomically. An interrupted writer leaves only a
   /// private temporary file, so a later worker can still claim the item.
   bool claim(String item) => _exclusive(() {
-    check();
+    _check();
     if (_file("$item.claim").existsSync()) return false;
     _place("$item.claim", "$worker");
     return true;
@@ -64,7 +70,8 @@ class SharedWork {
       items.every((item) => _file("$item.claim").existsSync());
 
   /// Gives [item], which this worker claimed, its [result].
-  void finish(String item, String result) => _place("$item.done", result);
+  void finish(String item, String result) =>
+      _exclusive(() => _place("$item.done", result));
 
   /// Tells the other workers that this one failed with [error], so they stop.
   /// The first failure is the one that counts.
@@ -76,8 +83,8 @@ class SharedWork {
   ///
   /// Throws a [StateError] when a worker failed, or when the one that
   /// claimed the item is gone.
-  String? result(String item) {
-    check();
+  String? result(String item) => _exclusive(() {
+    _check();
     final done = _file("$item.done");
     if (done.existsSync()) return done.readAsStringSync();
     final claim = _file("$item.claim");
@@ -87,17 +94,24 @@ class SharedWork {
     if (owner == worker || _lives(owner)) return null;
     if (done.existsSync()) return done.readAsStringSync();
     throw StateError("Worker $owner stopped before it finished $item");
-  }
+  });
 
   /// Notes how much of the run this worker did, for [progress].
-  void note(int amount) => _place("$worker.progress", "$amount");
+  void note(int amount) =>
+      _exclusive(() => _place("$worker.progress", "$amount"));
 
   /// The sum of what every worker noted.
-  int get progress => folder
-      .listSync()
-      .whereType<File>()
-      .where((file) => file.path.endsWith(".progress"))
-      .fold(0, (sum, file) => sum + int.parse(file.readAsStringSync()));
+  int get progress => _exclusive(
+    () => folder
+        .listSync()
+        .whereType<File>()
+        .where((file) => _isNote.hasMatch(p.basename(file.path)))
+        .fold(0, (sum, file) => sum + int.parse(file.readAsStringSync())),
+  );
+
+  /// A note in its place. One that is still being written, or that a worker
+  /// left when it died, has a name of its own with the same ending.
+  static final _isNote = RegExp(r"^\d+\.progress$");
 
   /// Leaves the run.
   void close() => _alive.closeSync();

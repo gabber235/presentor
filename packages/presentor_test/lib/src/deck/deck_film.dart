@@ -28,7 +28,7 @@ extension DeckFilm on DeckSession {
     try {
       File(
         "${out.path}/${FilmProgress.file}",
-      ).writeAsStringSync(jsonEncode(progress.toJson()));
+      ).replaceWithString(jsonEncode(progress.toJson()));
     } on FileSystemException {
       return;
     }
