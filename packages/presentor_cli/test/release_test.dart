@@ -59,6 +59,28 @@ void main() {
     );
   });
 
+  test("only what needs our copy of the engine stays private", () {
+    List<String> privateIn(String folder) => [
+      for (final package in Directory(
+        "$_repository/$folder",
+      ).listSync().whereType<Directory>())
+        if (!_mayBePublished(package))
+          package.uri.pathSegments.reversed.skip(1).first,
+    ];
+    expect(privateIn("packages"), [
+      "presentor_3d",
+    ], reason: "any other package without a release would be forgotten");
+    expect(
+      Directory("$_repository/third_party")
+          .listSync()
+          .whereType<Directory>()
+          .where(_mayBePublished)
+          .map((package) => package.path),
+      isEmpty,
+      reason: "a changed copy should never go out under the original's name",
+    );
+  });
+
   test("the tag of every released package publishes that package", () {
     final workflow =
         loadYaml(

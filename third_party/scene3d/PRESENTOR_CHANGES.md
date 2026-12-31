@@ -2,7 +2,7 @@
 
 This folder is [scene3d](https://pub.dev/packages/scene3d) 0.25.0, the engine under [flutter_scene](https://pub.dev/packages/flutter_scene) 0.25.1, with the changes below. The original keeps its MIT license in [LICENSE](LICENSE), and its own bundled works stay listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The changes are under the same license.
 
-The root `pubspec.yaml` puts this copy in place of the published package. That reaches this repository only: a folder that gets Presentor from pub.dev has to name the copy itself.
+The root `pubspec.yaml` puts this copy in place of the published package. That reaches this repository only: a folder that gets Presentor from pub.dev has to name the copy itself. `publish_to: none` keeps the copy from going to pub.dev under the name of the original.
 
 The settings of `LightTuning` start at the values of the original, except where a point below says it always holds.
 

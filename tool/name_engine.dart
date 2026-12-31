@@ -13,10 +13,20 @@ import "dart:io";
 /// all three are written to `third_party/` as `<name>`, `<name>_world` and
 /// `<name>_core`, `presentor_3d` is pointed at them, and the old copy goes.
 /// Licenses, authors, notices and changelogs stay as they are. It publishes
-/// nothing.
+/// nothing: the copies stay private (`publish_to: none`) until someone takes
+/// that line out.
+///
+/// The copies are made and looked over in a folder of their own first, so a
+/// name that is taken or a copy that is not whole changes nothing.
 void main(List<String> arguments) {
   if (arguments case [final name] when _isName.hasMatch(name)) {
-    return _Naming(name).run();
+    try {
+      return _Naming(name).run();
+    } on _Refusal catch (refusal) {
+      stderr.writeln(refusal.reason);
+      exitCode = 1;
+      return;
+    }
   }
   stderr.writeln("Usage: dart run tool/name_engine.dart <name in snake_case>");
   exitCode = 64;
@@ -31,6 +41,13 @@ final _line = RegExp(
 
 /// What an app does not need of the engine.
 const _left = {"test", "skills", "screenshots", "build", ".dart_tool"};
+
+/// Why no names are given.
+class _Refusal implements Exception {
+  const _Refusal(this.reason);
+
+  final String reason;
+}
 
 class _Naming {
   _Naming(String name)
@@ -55,9 +72,20 @@ class _Naming {
   }();
 
   void run() {
-    for (final MapEntry(key: old, value: name) in names.entries) {
-      _copy(old, _roots[old]!, Directory("third_party/$name"));
-      stdout.writeln("third_party/$name from $old");
+    _checkNames();
+    final staged = Directory("third_party").createTempSync(".naming_");
+    try {
+      for (final MapEntry(key: old, value: name) in names.entries) {
+        final copy = Directory("${staged.path}/$name");
+        _copy(old, _roots[old]!, copy);
+        _checkCopy(old, copy);
+      }
+      for (final MapEntry(key: old, value: name) in names.entries) {
+        Directory("${staged.path}/$name").renameSync("third_party/$name");
+        stdout.writeln("third_party/$name from $old");
+      }
+    } finally {
+      staged.deleteSync(recursive: true);
     }
     Directory("third_party/scene3d").deleteSync(recursive: true);
     // The folders of the platforms link to the pub cache, which others share.
@@ -79,6 +107,49 @@ class _Naming {
       ),
     );
   }
+
+  void _checkNames() {
+    for (final MapEntry(key: old, value: name) in names.entries) {
+      if (_roots[old] == null) {
+        throw _Refusal("There is no $old here. Run flutter pub get first.");
+      }
+      if (_roots.containsKey(name)) {
+        throw _Refusal("There already is a package called $name.");
+      }
+      if (Directory("third_party/$name").existsSync()) {
+        throw _Refusal("third_party/$name is there already.");
+      }
+    }
+  }
+
+  /// Refuses the [copy] of [old] when something of the original is missing.
+  void _checkCopy(String old, Directory copy) {
+    final name = names[old]!;
+    String? read(String path) {
+      final file = File("${copy.path}/$path");
+      return file.existsSync() ? file.readAsStringSync() : null;
+    }
+
+    final pubspec = read("pubspec.yaml") ?? "";
+    if (!pubspec.contains(RegExp("^name: $name\$", multiLine: true))) {
+      throw _Refusal("The copy of $old did not get the name $name.");
+    }
+    if (!pubspec.contains(_private)) {
+      throw _Refusal("The copy of $old could be published.");
+    }
+    for (final notice in ["LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+      final original = File("${_roots[old]!.path}/$notice");
+      if (!original.existsSync()) {
+        if (notice == "LICENSE") throw _Refusal("$old has no license.");
+        continue;
+      }
+      if (read(notice) != original.readAsStringSync()) {
+        throw _Refusal("The copy of $old lost its $notice.");
+      }
+    }
+  }
+
+  static final _private = RegExp(r"^publish_to: none\b", multiLine: true);
 
   void _copy(String old, Directory from, Directory to) {
     for (final entry in from.listSync(recursive: true, followLinks: false)) {
@@ -121,9 +192,15 @@ class _Naming {
       )
       .replaceAll("shared/scene3d/", "shared/${names["scene3d"]}/");
 
-  /// [pubspec] of the copy of [old]. Its pages show where it comes from.
+  /// [pubspec] of the copy of [old], private. Its pages show where it comes
+  /// from.
   String _own(String pubspec, String old) => pubspec
       .replaceFirst("resolution: workspace\n", "")
+      .replaceAll(RegExp("^publish_to:.*\n", multiLine: true), "")
+      .replaceFirstMapped(
+        RegExp("^version: .*\n", multiLine: true),
+        (it) => "${it[0]}publish_to: none\n",
+      )
       .replaceFirst(
         RegExp("^description: .*", multiLine: true),
         "description: A copy of $old with the changes Presentor needs. Use the "
