@@ -1,5 +1,6 @@
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
 
 import "room.dart";
@@ -51,6 +52,30 @@ void main() {
       reason: "The red wall should show in the ball",
     );
   });
+
+  testWidgets("a still shows nothing of what the mirrors showed before", (
+    tester,
+  ) async {
+    List<Actor> cast(Light light) =>
+        room("again", light, things: [ball.at(const Spot(0, 40))]);
+    const day = Light(turn: 30, tilt: 30, sun: 2);
+    final alone = Stage(tester, cast(day));
+    await alone.show();
+    final after = Stage(tester, cast(const Light(sun: 0, power: .5)));
+    await after.start();
+    await after.warm();
+    for (var frame = 0; frame < 4; frame++) {
+      await after.step();
+    }
+    final space = after.signals.read(Cast.onStage).actors.first as Space;
+    after.signals.set(space.light, day);
+    await after.settle();
+    expect(
+      after.dots,
+      orderedEquals(alone.dots),
+      reason: "The room should mirror itself anew for every still",
+    );
+  }, timeout: const Timeout(Duration(minutes: 20)));
 
   testWidgets("what is behind the solids waits for what it loads", (
     tester,

@@ -211,6 +211,13 @@ class ReflectionProbeComponent extends Component {
     _capturePending = false;
   }
 
+  /// Forgets what was captured, also the faces of a time-sliced capture that
+  /// is under way, so the next frame captures all six faces as the first did.
+  void discardCapture() {
+    internalClearCapture();
+    internalTimeSliceFaceIndex = 0;
+  }
+
   /// Drops references to captured environment textures and marks the probe for
   /// recapture (called when capture targets are disposed or resized so the
   /// renderer never samples released GPU textures).
