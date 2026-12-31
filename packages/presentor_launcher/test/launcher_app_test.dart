@@ -997,6 +997,39 @@ void main() {
       );
     });
 
+    testWidgets("shows a cover while a drawing waits for the talk to open", (
+      tester,
+    ) async {
+      const deck = Deck(title: "Heavy deck", slides: [_HeavySlide()]);
+      await tester.pumpLauncher(decks: const [deck, _second]);
+      await tester.pump();
+      await tester.settleThumbnails();
+      // The row, the stage and the filmstrip each build the slide in turn.
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.pump(16.ms);
+      }
+      expect(_HeavySlide.starts, 0, reason: "Nobody opened the talk");
+      expect(
+        find.byType(_Heavy),
+        findsNothing,
+        reason: "The cover takes the place of the slide",
+      );
+      expect(
+        tester.stageLabels,
+        hasLength(2),
+        reason: "The stages can be picked all the same",
+      );
+
+      await tester.pressKey(LogicalKeyboardKey.enter);
+      await tester.pump(1.seconds);
+      expect(
+        _HeavySlide.starts,
+        greaterThan(0),
+        reason: "The talk is open now",
+      );
+      await tester.settleThumbnails();
+    });
+
     testWidgets("shows the slide at a given stage", (tester) async {
       await tester.pumpThumbnail(_staged, slide: 1, stage: 0, live: true);
       await tester.pump();
@@ -1080,4 +1113,58 @@ void main() {
       await tester.settleThumbnails();
     });
   });
+}
+
+/// A drawing that starts something costly when it first shows, except for a
+/// list of talks.
+class _Heavy extends LeafRenderObjectWidget {
+  const _Heavy();
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHeavy(DrawnFor.of(context));
+}
+
+class _RenderHeavy extends RenderBox implements GettingReady {
+  _RenderHeavy(this._use);
+
+  final DrawnFor _use;
+
+  @override
+  bool get isReady => true;
+
+  @override
+  String get waitsFor => "nothing";
+
+  @override
+  Object? get error => _use == DrawnFor.glance ? "It is left out." : null;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_use != DrawnFor.glance) _HeavySlide.starts++;
+  }
+}
+
+class _HeavySlide extends Slide {
+  const _HeavySlide();
+
+  static int starts = 0;
+
+  @override
+  String get id => "heavy";
+
+  @override
+  Widget build(BuildContext context) => const _Heavy();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {});
+  }
 }

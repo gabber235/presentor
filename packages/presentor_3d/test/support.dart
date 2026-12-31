@@ -10,7 +10,7 @@ import "package:presentor_3d/src/render/space_view.dart";
 
 /// A slide of 640 by 360 on which actors stand, for looking at pixels.
 class Stage {
-  Stage(this.tester, List<Actor> actors) {
+  Stage(this.tester, List<Actor> actors, {this.use = DrawnFor.still}) {
     signals.set(Cast.onStage, Cast(actors));
     for (final actor in actors) {
       signals.set(actor.presence, 1.0);
@@ -20,6 +20,9 @@ class Stage {
   static const size = Size(640, 360);
 
   final WidgetTester tester;
+
+  /// What its pictures are for.
+  final DrawnFor use;
   final signals = Signals();
   final _key = GlobalKey();
   late ByteData _dots;
@@ -62,7 +65,10 @@ class Stage {
         child: PresentationData(
           presentor: Presentor(signals: signals, slides: [_Bare()]),
           signals: signals,
-          child: const LiveMode(enabled: false, child: World()),
+          child: LiveMode(
+            enabled: false,
+            child: DrawingFor(use, child: const World()),
+          ),
         ),
       ),
     ),

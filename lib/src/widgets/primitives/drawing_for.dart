@@ -17,7 +17,12 @@ enum DrawnFor {
   film,
 
   /// A picture that stands by itself, drawn in full.
-  still;
+  still,
+
+  /// A small picture in a list of talks that nobody opened yet. A drawing that
+  /// has to load much or needs the graphics card does not begin for it, and
+  /// says so with its error, so that the list shows a cover instead.
+  glance;
 
   /// What the pictures at [context] are for.
   static DrawnFor of(BuildContext context) =>

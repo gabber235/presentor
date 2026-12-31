@@ -687,6 +687,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// rest.
   @override
   bool get isReady =>
+      _isLeftOut ||
       error != null && identical(error, _told) ||
       _now.isFlat && _hasLayers ||
       error == null &&
@@ -720,10 +721,18 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   /// Why the solids cannot be shown, or null.
   @override
-  Object? get error => _error ?? _scene?.error;
+  Object? get error =>
+      _error ??
+      _scene?.error ??
+      (_isLeftOut ? "Solids only show once the talk is open." : null);
+
+  /// Whether nobody opened the talk, so that what needs the card stays away.
+  bool get _isLeftOut =>
+      _screen.use == DrawnFor.glance && !(_now.isFlat && _hasLayers);
 
   Future<void> _wake() async {
     if (_waking || _scene != null || _error != null || !attached) return;
+    if (_screen.use == DrawnFor.glance) return;
     _waking = true;
     try {
       final loads = space.loads?.call()?..ignore();
@@ -830,7 +839,10 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   @override
   bool hitTestSelf(Offset position) =>
-      error != null && error is! NoDepth && _noticeBox.contains(position);
+      error != null &&
+      error is! NoDepth &&
+      !_isLeftOut &&
+      _noticeBox.contains(position);
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
@@ -846,7 +858,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _paintSolids(context.canvas, offset);
     _paintLayer(_seen.front, context.canvas, offset);
     if (_scene != null) _layered = _seen;
-    if (error != null) _paintError(context.canvas, offset);
+    if (error != null && !_isLeftOut) _paintError(context.canvas, offset);
   }
 
   /// Draws a new picture when there is a turn for one.
@@ -909,7 +921,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   bool get _isTurn => switch (_screen.use) {
     _ when _drawn == null => true,
     DrawnFor.audience => _refresh++ % Pace.shared.step.every == 0,
-    DrawnFor.still => true,
+    DrawnFor.still || DrawnFor.glance => true,
     DrawnFor.film => !isReady || _drawnAt != _frameTime,
   };
 

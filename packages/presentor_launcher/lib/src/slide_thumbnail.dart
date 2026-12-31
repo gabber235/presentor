@@ -122,7 +122,8 @@ class SlideStills extends ChangeNotifier {
 /// the same slide, this one shows the still, or a blank slide until the still
 /// is ready. A slide that hosts a native view (a web view or a video) is
 /// never rendered here; it and any slide that fails to build or capture show
-/// a cover with the deck title instead.
+/// a cover with the deck title instead. So does one that leaves something out
+/// for a list of talks ([DrawnFor.glance]).
 class SlideThumbnail extends StatefulWidget {
   /// Creates a thumbnail of [slide] of [deck].
   const SlideThumbnail({
@@ -162,6 +163,10 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
   ReadyWait? _readyWait;
   var _building = false;
   var _failed = false;
+
+  /// Whether the cover hides the slide, which is only built still to learn how
+  /// many stages it has.
+  var _isCovered = false;
 
   /// Receives the next image of the boundary, while one is asked for.
   ValueChanged<ui.Image>? _onImage;
@@ -206,7 +211,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
     if (!widget.live && (hasStill || widget.stage != null)) return;
     if (!widget.stills.claim(_slide)) return;
     _building = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _rejectNativeViews());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _coverWhatIsMissing());
     _settle = Timer(
       _settleTime,
       () => hasStill ? _captureStages() : _capture(_storeStill),
@@ -272,6 +277,10 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
   void _onSettled(int? stageCount) {
     if (stageCount != null) widget.stills.recordStageCount(_slide, stageCount);
     if (!mounted) return;
+    if (_isCovered) {
+      if (stageCount != null) _showCover();
+      return;
+    }
     if (_frozen == null) {
       final settleTimePassed = !(_settle?.isActive ?? true);
       if (stageCount != null && settleTimePassed && _onImage == null) {
@@ -291,14 +300,21 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
       ..scheduleFrame();
   }
 
-  void _rejectNativeViews() {
+  /// Shows the cover instead of a slide that never shows here as it is.
+  void _coverWhatIsMissing() {
     final slide = _boundary.currentContext;
-    if (!mounted || slide is! Element || !slide.hostsNativeView) return;
-    setState(() {
-      _stopBuilding();
-      _failed = true;
-    });
+    if (!mounted || slide is! Element) return;
+    if (slide.hostsNativeView) return _showCover();
+    if (slide.findRenderObject()?.readyError == null) return;
+    if (widget.stills.stageCount(_slide) != null) return _showCover();
+    _settle?.cancel();
+    setState(() => _isCovered = true);
   }
+
+  void _showCover() => setState(() {
+    _stopBuilding();
+    _failed = true;
+  });
 
   /// Asks for the image once the slide has settled. It is taken as soon as
   /// the boundary holds a freshly painted layer, which may be much later for
@@ -329,11 +345,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
     final boundary = _boundary.currentContext?.findRenderObject();
     final shown = context.size;
     if (boundary is! _RenderStillBoundary || shown == null) {
-      setState(() {
-        _stopBuilding();
-        _failed = true;
-      });
-      return;
+      return _showCover();
     }
     if (!boundary.isClean) return;
     final wait = _readyWait ??= ReadyWait(boundary);
@@ -344,11 +356,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
         return;
       }
     } on NotReady {
-      setState(() {
-        _stopBuilding();
-        _failed = true;
-      });
-      return;
+      return _showCover();
     }
     _onImage = null;
     final pixelRatio =
@@ -360,11 +368,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
       if (!mounted) return image.dispose();
       onImage(image);
     } on Exception {
-      if (!mounted) return;
-      setState(() {
-        _stopBuilding();
-        _failed = true;
-      });
+      if (mounted) _showCover();
     }
   }
 
@@ -398,6 +402,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
                   ),
                 ),
               ),
+              if (_isCovered) _Cover(deck: widget.deck, slide: widget.slide),
               if (_frozen case final frozen?)
                 RawImage(image: frozen, fit: BoxFit.fill),
             ],
