@@ -1,30 +1,73 @@
 import "dart:math";
 
 import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart" hide steps;
 import "package:presentor_3d/presentor_3d.dart";
 
 import "curve.dart";
+import "day.dart";
 import "dials.dart";
 import "hull.dart";
+import "knee.dart";
 import "space.dart";
 import "stage.dart";
 
-const _frame = Surface(Color(0xff687270), rough: .40);
+const _frame = Surface(
+  Color(0xff687270),
+  rough: .40,
+  grain: Grain(size: 6, depth: .04, patches: 90, uneven: .22),
+);
 const _bare = Surface(Color(0xffa8a8a4), rough: .30, metal: 1);
 const _screw = Surface(Color(0xff969692), rough: .28, metal: 1);
+
+/// The small ones in the panel, blackened so that they do not shine.
+const _blackened = Surface(Color(0xff7c766c), rough: .24, metal: 1);
 const _gasket = Surface(Color(0xff1a1b1c), rough: .62);
-const _leather = Surface(Color(0xff222223), rough: .50);
-const _panel = Surface(Color(0xff2e3234), rough: .50);
+const _leather = Surface(
+  Color(0xff222223),
+  rough: .50,
+  grain: Grain(size: 1.9, depth: .12, patches: 75, uneven: .28),
+);
+const _panel = Surface(
+  Color(0xff2e3234),
+  rough: .50,
+  grain: Grain(size: 5, depth: .05, patches: 90, uneven: .22),
+);
 const _black = Surface(Color(0xff18191b), rough: .36);
-const _knob = Surface(Color(0xff141416), rough: .34);
-const _grips = Surface(Color(0xff9a7c58), rough: .34, metal: 1);
+
+/// Black with a coat of clear lacquer, which mirrors the lamps.
+const _knob = Surface(Color(0xff141416), rough: .10);
+
+/// Polished, but dark with age.
+const _grips = Surface(Color(0xffecd6b0), rough: .12, metal: 1);
+const _caps = Surface(Color(0xffa0917a), rough: .16, metal: 1);
+const _gripsInShade = Surface(Color(0xff4a443a), rough: .12, metal: 1);
+const _capsInShade = Surface(Color(0xff302d28), rough: .16, metal: 1);
+
+/// The primer that shows where hands and boots have been.
+const _primer = Surface(
+  Color(0xff7a5a44),
+  rough: .42,
+  grain: Grain(size: 1.2, depth: .12, patches: 6, uneven: .5),
+);
 const _red = Surface(Color(0xff961a14), rough: .38);
 const _white = Surface(Color(0xffe2e0d6), rough: .5);
-const _glass = Surface(Color(0xff0a0c0e), rough: .08);
-const _lining = Surface(Color(0xff5c6c4e), rough: .46);
+const _glass = Surface(Color(0xff0a0c0e), rough: .2);
+const _lining = Surface(
+  Color(0xff5c6c4e),
+  rough: .46,
+  grain: Grain(size: 6, depth: .06, patches: 90, uneven: .25),
+);
+
+/// The same paint where nothing may shine in the eyes of the pilot.
+const _shade = Surface(
+  Color(0xff262c22),
+  rough: .62,
+  grain: Grain(size: 6, depth: .06, patches: 90, uneven: .25),
+);
 const _tubes = Surface(Color(0xff687656), rough: .38);
 const _floor = Surface(Color(0xff2e3030), rough: .55);
-const _brass = Surface(Color(0xffceb076), rough: .35, metal: 1);
+const _brass = Surface(Color(0xffe2b660), rough: .24, metal: 1);
 
 /// Where the eyes of the pilot are, more or less, for what is turned to them.
 const _pilot = V3(0, -1.0, .9);
@@ -62,7 +105,12 @@ Shape _sheet(
 );
 
 /// Screws with a slot, each turned its own way.
-List<Shape> _screws(List<(V3 at, V3 out)> places, double size, int seed) {
+List<Shape> _screws(
+  List<(V3 at, V3 out)> places,
+  double size,
+  int seed, [
+  Surface surface = _screw,
+]) {
   final random = Random(seed);
   return [
     for (final (at, out) in places)
@@ -76,7 +124,7 @@ List<Shape> _screws(List<(V3 at, V3 out)> places, double size, int seed) {
               (size * 600, 2.2),
               (0, 2.3),
             ],
-            surface: _screw,
+            surface: surface,
             sides: 24,
           ),
           Shape.box(
@@ -87,6 +135,31 @@ List<Shape> _screws(List<(V3 at, V3 out)> places, double size, int seed) {
           ).at(Spot(0, 0, z: 2.1, turn: random.nextDouble() * 180)),
         ]).at(Spot.facing(x, y, z, out: spot(out))),
   ];
+}
+
+/// A spot of about [size] where the paint has worn off.
+Shape _worn(V3 at, V3 out, double size, int seed) {
+  final random = Random(seed);
+  final waves = [
+    for (final (i, high) in const [.24, .16, .13, .10, .08].indexed)
+      (i + 2, high, random.nextDouble() * 2 * pi),
+  ];
+  final (x, y, z) = spot(at);
+  return Shape.outline(
+    Path()..addPolygon([
+      for (final a in steps(0, 2 * pi, 49).take(48))
+        if (size *
+                500 *
+                (1 +
+                    waves
+                        .map((it) => it.$2 * sin(it.$1 * a + it.$3))
+                        .reduce((a, b) => a + b))
+            case final reach)
+          Offset(reach * 1.5 * cos(a), reach * sin(a)),
+    ], true),
+    .3,
+    surface: _primer,
+  ).at(Spot.facing(x, y, z, out: spot(out)));
 }
 
 /// The rail under the canopy, from the front to behind the pilot.
@@ -104,7 +177,20 @@ double _wallAt(int side, double y, double z) {
       min(low + (top - low) * share * share, wideAt(ahead - y, z) - .007);
 }
 
-List<Shape> _wall(int side) {
+/// [x], or less where the hull is too narrow for what is as thick as a tube.
+double _inside(double x, double y, double z) =>
+    min(x, wideAt(ahead - y, z + .016) - .020);
+
+/// How far the leather goes to the side, which is never out of the window.
+double _under(double x, double y, double z) {
+  final behind = ahead - y;
+  if (behind < opens) return x;
+  final widest = wideAt(behind, min(z, canopyAt(behind, 0).z)) - .012;
+  return x.clamp(-widest, widest);
+}
+
+/// One side of the cabin, with [high] over the rail for the hands.
+List<Shape> _wall(int side, Surface high) {
   final random = Random(6 + side);
   final dents = [
     for (var i = 0; i < 6; i++)
@@ -121,25 +207,29 @@ List<Shape> _wall(int side) {
   final rib = [for (var i = 0; i < 5; i++) -.44 - .245 * i];
   final rivets = [
     for (final y in rib)
-      for (var z = .06; z < .64; z += .034)
+      for (var z = .06; z < .58; z += .034)
         for (final aside in const [-.021, .021]) (y + aside, z),
     for (var y = -.38; y > -1.6; y -= .034)
       for (final up in const [-.019, .019]) (y, .33 + up),
   ];
   return [
-    _sheet([
-      for (final high in [...steps(1, 0, 12), ...steps(-.02, -.55, 14)])
-        [
-          for (final y in steps(-.30, -1.7, 70))
-            if (.58 + high * (high > 0 ? canopyAt(ahead - y, 0).z - .58 : 1)
-                case final z)
-              V3(_wallAt(side, y, z) + side * .0008 * dented(y, z), y, z),
-        ],
-    ], _lining),
+    for (final (highs, surface) in [
+      (steps(1, 0, 12), high),
+      (steps(0, -.55, 15), _lining),
+    ])
+      _sheet([
+        for (final high in highs)
+          [
+            for (final y in steps(-.30, -1.7, 70))
+              if (.58 + high * (high > 0 ? canopyAt(ahead - y, 0).z - .58 : 1)
+                  case final z)
+                V3(_wallAt(side, y, z) + side * .0008 * dented(y, z), y, z),
+          ],
+      ], surface),
     for (final y in rib)
       _rail(
         [
-          for (final z in steps(.03, .66, 24))
+          for (final z in steps(.03, .585, 22))
             V3(_wallAt(side, y, z) - side * .006, y, z),
         ],
         .030,
@@ -176,7 +266,7 @@ List<Shape> _wall(int side) {
     tubeOf(
       [
         for (final y in steps(-.36, -1.6, 12))
-          V3(side * .478, y, .600 + .03 * (y + 1)),
+          V3(side * _inside(.478, y, .600), y, .600 + .03 * (y + 1)),
       ],
       const [.0125],
       _tubes,
@@ -184,7 +274,7 @@ List<Shape> _wall(int side) {
     tubeOf(
       [
         for (final y in steps(-.40, -1.02, 8))
-          V3(side * .474, y, .598 - .52 * (-.40 - y) / .62),
+          V3(side * _inside(.474, y, .598), y, .598 - .52 * (-.40 - y) / .62),
       ],
       const [.0100],
       _tubes,
@@ -194,7 +284,7 @@ List<Shape> _wall(int side) {
         [
           for (final y in steps(-.36, -1.6, 41))
             V3(
-              side * (.462 - .003 * i),
+              side * (_inside(.478, y, .574) - .016 - .003 * i),
               y,
               .574 -
                   .009 * i +
@@ -212,7 +302,7 @@ List<Shape> _wall(int side) {
             for (final a in steps(0, 2 * pi, 25))
               spot(
                 V3(
-                  side * .472 + .021 * cos(a),
+                  side * (_inside(.478, y, .592) - .008) + .021 * cos(a),
                   y + wide,
                   .584 + .03 * (y + 1) + .024 * sin(a),
                 ),
@@ -222,7 +312,7 @@ List<Shape> _wall(int side) {
   ];
 }
 
-final _room = Shape.group([
+Shape _roomWith(Surface high) => Shape.group([
   boxOf(const V3(-.5, -1.7, -.02), const V3(.5, -.3, .03), _floor),
   _sheet([
     for (final z in [
@@ -254,7 +344,16 @@ final _room = Shape.group([
       .0042,
       3 + side,
     ),
-    ..._wall(side),
+    for (final (i, size) in const [(4, .017), (10, .013), (16, .008)])
+      _worn(
+        _sill(side)[i] +
+            V3(side * .5, 0, .87).unit * .0132 +
+            V3(0, .004 * side - .002, 0),
+        V3(side * .5, 0, .87),
+        size,
+        i + side,
+      ),
+    ..._wall(side, high),
   ],
   for (final x in const [-.30, -.10]) ...[
     tubeOf(
@@ -267,7 +366,15 @@ final _room = Shape.group([
 ]);
 
 /// The walls and the floor around the pilot.
-final room = Solid("cabin", plane, (read) => _room, space: night);
+final room = Solid(
+  "cabin",
+  plane,
+  (read) => read(moment).isDay ? _byDay : _byNight,
+  space: around,
+);
+
+final _byDay = _roomWith(_lining);
+final _byNight = _roomWith(_shade);
 
 final _throttle = Shape.group([
   boxOf(
@@ -292,7 +399,7 @@ final _throttle = Shape.group([
 ]);
 
 /// What the left hand reaches for.
-final throttle = Solid("throttle", plane, (read) => _throttle, space: night);
+final throttle = Solid("throttle", plane, (read) => _throttle, space: around);
 
 /// A box on the panel that comes [from] so far ahead of its front to [to],
 /// with rounded edges towards the pilot.
@@ -353,11 +460,15 @@ List<Shape> _ring(double x, double z) {
         ],
         .0034,
         (x.abs() * 1000 + z * 10).toInt(),
+        _blackened,
       ),
   ];
 }
 
 /// One radio, with the middle of its front at the height [z].
+const _radiosAt = [.575, .515, .455];
+const _knobsAt = [.092, .213];
+
 List<Shape> _radio(double z, int seed) => [
   _onPanel(
     (.07, .235),
@@ -375,45 +486,24 @@ List<Shape> _radio(double z, int seed) => [
     dark,
     edge: .0008,
   ),
-  _onPanel((.112, .192), (z - .009, z + .013), .0118, .0134, _glass),
+  _onPanel(
+    (.112, .192),
+    (z - .009, z + .013),
+    .0110,
+    .0144,
+    _glass,
+    edge: .0024,
+  ),
   for (var k = 0; k < 5; k++)
     _onPanel(
       (.116 + k * .0155, .1275 + k * .0155),
       (z - .0205, z - .0140),
       .011,
       .0165,
-      _knob,
+      _black,
       edge: .0010,
     ),
-  for (final x in const [.092, .213]) ...[
-    Shape.skin(
-      [
-        for (final (radius, high) in const [
-          (12.8, 0.0),
-          (12.8, 2.0),
-          (11.2, 2.2),
-          (10.4, 12.5),
-        ])
-          [
-            for (var i = 0; i < 96; i++)
-              if (high > 2.1 && high < 14 ? 1 + .035 * _grip(i) : 1.0
-                  case final wide)
-                (
-                  radius * wide * cos(pi * i / 48),
-                  radius * wide * sin(pi * i / 48),
-                  high,
-                ),
-          ],
-      ],
-      surface: _grips,
-      isAround: true,
-      crease: 25,
-    ).at(Spot(x * 1000, 417, z: z * 1000, tilt: 90)),
-    turnedAt(V3(x, -.417, z), _toPilot, const [
-      (.0104, .0122),
-      (.0092, .0145),
-      (0, .0148),
-    ], _knob),
+  for (final x in _knobsAt)
     _onPanel(
       (x - .0008, x + .0008),
       (z + .002, z + .0095),
@@ -421,13 +511,13 @@ List<Shape> _radio(double z, int seed) => [
       .0270,
       _white,
     ),
-  ],
   ..._screws(
     [
       for (final x in const [.0765, .2285]) (V3(x, -.417, z + .021), _toPilot),
     ],
     .0022,
     seed,
+    _blackened,
   ),
 ];
 
@@ -440,7 +530,12 @@ final _board = Shape.group([
     for (final z in steps(.68, .26, 30))
       [
         for (final x in steps(-.5, .5, 60))
-          V3(x * (1 - .06 * max((.40 - z) / .14, 0)), panelAt(x), z),
+          if (wideAt(ahead - panelAt(x), z) - .006 case final widest)
+            V3(
+              (x * (1 - .06 * max((.40 - z) / .14, 0))).clamp(-widest, widest),
+              panelAt(x),
+              z,
+            ),
       ],
   ], _panel),
   _rail(
@@ -452,7 +547,7 @@ final _board = Shape.group([
     facing: _toPilot,
   ),
   for (final (x, z, _) in faces) ..._ring(x, z),
-  for (final (i, z) in const [.575, .515, .455].indexed) ..._radio(z, i),
+  for (final (i, z) in _radiosAt.indexed) ..._radio(z, i),
   _rail(
     [for (final x in steps(-.335, .335, 40)) V3(x, panelAt(x) - .0015, .365)],
     .034,
@@ -524,11 +619,65 @@ final _board = Shape.group([
     ],
     .0048,
     30,
+    _blackened,
   ),
+  for (final side in const [-1, 1])
+    _worn(
+      V3(side * .414, panelAt(.42) - .0002, .634),
+      _toPilot,
+      .030,
+      5 + side,
+    ),
 ]);
 
 /// The panel with everything on it but the faces of the dials.
-final board = Solid("panel", plane, (read) => _board, space: night);
+final board = Solid("panel", plane, (read) => _board, space: around);
+
+/// The knobs of the radios. By day they are dark, for the hood keeps the sky
+/// out of them, and the mirror of a whole cabin does not see that.
+final knobs = Solid(
+  "knobs",
+  plane,
+  (read) => read(moment).isDay ? _knobsByDay : _knobsByNight,
+  space: around,
+);
+
+final _knobsByNight = _knobsOf(_grips, _caps);
+final _knobsByDay = _knobsOf(_gripsInShade, _capsInShade);
+
+Shape _knobsOf(Surface grips, Surface caps) => Shape.group([
+  for (final z in _radiosAt)
+    for (final x in _knobsAt) ...[
+      Shape.skin(
+        [
+          for (final (radius, high) in const [
+            (12.8, 0.0),
+            (12.8, 2.0),
+            (11.2, 2.2),
+            (10.4, 12.5),
+          ])
+            [
+              for (var i = 0; i < 96; i++)
+                if (high > 2.1 && high < 14 ? 1 + .035 * _grip(i) : 1.0
+                    case final wide)
+                  (
+                    radius * wide * cos(pi * i / 48),
+                    radius * wide * sin(pi * i / 48),
+                    high,
+                  ),
+            ],
+        ],
+        surface: grips,
+        isAround: true,
+        crease: 60,
+      ).at(Spot(x * 1000, 417, z: z * 1000, tilt: 90)),
+      turnedAt(V3(x, -.417, z), _toPilot, const [
+        (.0104, .0122),
+        (.0092, .0145),
+        (0, .0148),
+      ], caps),
+    ],
+]);
 
 /// The padded roof over the panel.
 final _coaming = () {
@@ -590,14 +739,15 @@ final _coaming = () {
                     .map((it) => sin(x * it.$1 + at * it.$2 + it.$3))
                     .reduce((a, b) => a + b)
             case final soft)
-          V3(
-            x * half,
-            a + .05 * x * x * (1 - near) - soft * roll * 2,
-            b -
-                near * (topAt(opens) - between(x * half, skin)) -
-                (1 - near) * .10 * pow(x.abs(), 3.2) +
-                soft,
-          ),
+          if ((
+                a + .05 * x * x * (1 - near) - soft * roll * 2,
+                b -
+                    near * (topAt(opens) - between(x * half, skin)) -
+                    (1 - near) * .10 * pow(x.abs(), 3.2) +
+                    soft,
+              )
+              case (final y, final z))
+            V3(_under(x * half, y, z), y, z),
     ];
   }
 
@@ -611,22 +761,32 @@ final _coaming = () {
       const [.0016],
       _leather,
     ),
-    _rail(
-      [
-        for (final t in steps(.03, .97, 25))
-          canopyAt(opens, t) - const V3(0, 0, .004),
-      ],
-      .045,
-      .016,
-      dark,
-      corner: .004,
-      facing: V3.up,
-    ),
   ]);
 }();
 
+/// What keeps the light of the lamps off the window, as long as they burn.
+final hood = Solid(
+  "hood",
+  plane,
+  (read) => _hood,
+  follows: since(0, plane, until: 42),
+  space: around,
+);
+
+final _hood = _rail(
+  [
+    for (final t in steps(.03, .97, 25))
+      canopyAt(opens, t) - const V3(0, 0, .004),
+  ],
+  .045,
+  .016,
+  dark,
+  corner: .004,
+  facing: V3.up,
+);
+
 /// The dark leather over the panel, which keeps its light off the window.
-final coaming = Solid("coaming", plane, (read) => _coaming, space: night);
+final coaming = Solid("coaming", plane, (read) => _coaming, space: around);
 
 final _posts = () {
   V3 inwards(V3 at) => (_pilot - at).unit;
@@ -645,7 +805,7 @@ final _posts = () {
       towards: V3(0, hoop.first.y, .8),
     ),
     for (final t in const [.255, .745])
-      if ([for (final s in steps(2.50, 3.14, 70)) canopyAt(s, t)]
+      if ([for (final s in steps(2.53, 3.14, 70)) canopyAt(s, t)]
           case final post) ...[
         _rail(post, .046, .022, _frame, corner: .004, towards: _pilot),
         _rail(
@@ -698,7 +858,7 @@ final _posts = () {
 }();
 
 /// The frame that holds the glass.
-final posts = Solid("posts", plane, (read) => _posts, space: night);
+final posts = Solid("posts", plane, (read) => _posts, space: around);
 
 final _finder = () {
   final foot = finder - finderOut * .03;
@@ -762,6 +922,25 @@ final _finder = () {
       _black,
       sides: 96,
     ),
+    if (spot(finder) case (final x, final y, final z))
+      Shape.skin(
+        [
+          for (final (radius, high) in const [
+            (52.2, 7.4),
+            (51.6, 6.6),
+            (51.2, 2.0),
+            (50.8, -2.6),
+          ])
+            [
+              for (var i = 0; i < 720; i++)
+                if (radius - (high > 7 ? 0 : .2 * (1 + cos(pi * i / 3)))
+                    case final wide)
+                  (wide * cos(pi * i / 360), wide * sin(pi * i / 360), high),
+            ],
+        ],
+        surface: _knob,
+        isAround: true,
+      ).at(Spot.facing(x, y, z, out: spot(finderOut))),
     ..._screws(
       [
         for (final a in const [45, 135, 225, 315])
@@ -780,10 +959,35 @@ final _finder = () {
   ]);
 }();
 
-/// The housing of the direction finder, on its own little mount.
-final finderPod = Solid("finder pod", plane, (read) => _finder, space: night);
+/// The glass over the direction finder. All it does is mirror a little: the
+/// sky by day, and next to nothing at night.
+final finderGlass = Solid(
+  "finder glass",
+  () {
+    final (x, y, z) = spot(finder + finderOut * .0068);
+    return Spot.facing(plane.x + x, plane.y + y, z, out: spot(finderOut));
+  }(),
+  (read) => read(moment).isDay ? _glassByDay : _glassByNight,
+  space: around,
+);
 
-final _needle = () {
+final _glassByDay = _glassOver(.17);
+final _glassByNight = _glassOver(.047);
+
+Shape _glassOver(double much) => Shape.outline(
+  Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: 51.6)),
+  .3,
+  surface: Surface(
+    Color.from(alpha: much, red: .83, green: .89, blue: 1),
+    rough: .05,
+    metal: 1,
+  ),
+);
+
+/// The housing of the direction finder, on its own little mount.
+final finderPod = Solid("finder pod", plane, (read) => _finder, space: around);
+
+final _arrow = () {
   const half = [
     (0.0, 44.5),
     (5.2, 31.5),
@@ -798,46 +1002,84 @@ final _needle = () {
     (4.2, -38.5),
     (0.0, -36.0),
   ];
-  return Shape.group([
-    Shape.outline(
-      Path()..addPolygon([
-        for (final (x, y) in half) Offset(x, -y),
-        for (final (x, y) in half.reversed.skip(1)) Offset(-x, -y),
-      ], true),
-      2.2,
-      edge: .8,
-      surface: _brass,
-    ),
-    Shape.turned(const [
-      (5.0, -4),
-      (7.2, .8),
-      (7.3, 1.8),
-      (7.0, 2.8),
-      (6.0, 3.6),
-      (4.6, 4.0),
-      (3.4, 3.9),
-      (0, 3.2),
-    ], surface: _brass),
-  ]);
+  return Path()..addPolygon([
+    for (final (x, y) in half) Offset(x, -y),
+    for (final (x, y) in half.reversed.skip(1)) Offset(-x, -y),
+  ], true);
 }();
 
-/// The needle of the direction finder, which points at nothing yet.
+final _needle = Shape.group([
+  Shape.outline(_arrow, 2.2, edge: .8, surface: _brass),
+  Shape.turned(const [
+    (5.0, -4),
+    (7.2, .8),
+    (7.3, 1.8),
+    (7.0, 2.8),
+    (6.0, 3.6),
+    (4.6, 4.0),
+    (3.4, 3.9),
+    (0, 3.2),
+  ], surface: _brass),
+]);
+
+/// The shadow of the needle, painted, for it is finer than the shadows of a
+/// whole cabin are.
+class _NeedleShadow extends CustomPainter {
+  const _NeedleShadow();
+
+  static const across = 110.0;
+
+  @override
+  bool shouldRepaint(_NeedleShadow old) => false;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas
+    ..translate(size.width / 2, size.height / 2)
+    ..scale(size.width / across)
+    ..drawPath(
+      _arrow,
+      Paint()
+        ..color = const Color(0x94060a12)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, .7),
+    );
+}
+
+/// The needle of the direction finder, which points at nothing until there is
+/// a beacon.
 final needle = Solid(
   "needle",
   () {
     final (x, y, z) = spot(finder + finderOut * .0002);
-    return Spot.facing(
-      plane.x + x,
-      plane.y + y,
-      z,
-      out: spot(finderOut),
-    ).copyWith(roll: 0);
+    return Spot.facing(plane.x + x, plane.y + y, z, out: spot(finderOut));
   }(),
-  (read) => _pointing,
-  space: night,
+  (read) => const Shape.group([]),
+  space: around,
+  parts: [
+    Solid(
+      "needle shadow",
+      outOfSight,
+      (read) => const Shape.sheet(
+        _NeedleShadow.across,
+        _NeedleShadow.across,
+        surface: Surface(Color(0x00ffffff), rough: .9),
+      ),
+      follows: Signal.derived(
+        (signals) => signals.read(moment).needleShade,
+        initialValue: outOfSight,
+      ),
+      page: (context) => const CustomPaint(painter: _NeedleShadow()),
+    ),
+    Solid(
+      "pointer",
+      const Spot(0, 0),
+      (read) => _needle,
+      follows: Signal.derived(
+        (signals) => Spot(0, 0, turn: signals.read(moment).needleTurn),
+        initialValue: const Spot(0, 0, turn: 128),
+      ),
+    ),
+  ],
 );
-
-final _pointing = _needle.at(const Spot(0, 0, turn: 128));
 
 /// The warmth of the little lamps.
 const _warm = Color(0xffffd1a2);
@@ -864,4 +1106,10 @@ final _lamps = Shape.group([
 ]);
 
 /// The lamp over each dial, and the light under the leather.
-final lamps = Solid("lamps", plane, (read) => _lamps, space: night);
+final lamps = Solid(
+  "lamps",
+  plane,
+  (read) => _lamps,
+  follows: since(0, plane, until: 42),
+  space: around,
+);

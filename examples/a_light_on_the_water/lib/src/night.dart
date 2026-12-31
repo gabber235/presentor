@@ -31,9 +31,10 @@ const _ragGoes = Move(9, 3);
 const nightLight = Light(
   power: .148,
   sun: .1565,
-  tilt: 37.2,
+  tilt: 53,
   turn: 178.6,
   sunColor: Color(0xff8bb1ff),
+  soft: 12,
   sky: Sky(
     zenith: Color(0xff7a95d2),
     horizon: Color(0xff93ace6),
@@ -66,7 +67,7 @@ Hour _hour(double clear, double low) => Hour(
 
 const _lampTint = V3(1, .90, .72);
 
-extension on Viewpoint {
+extension ViewpointLens on Viewpoint {
   /// The lens of the camera as it hangs in the plane.
   Lens get lens {
     V3 way((double, double, double) it) => V3(it.$1, -it.$2, it.$3);
@@ -89,19 +90,16 @@ extension Night on Moment {
     return (sin(clock * 23) * .10 * much, 0, sin(clock * 31) * .13 * much);
   }
 
-  /// Draws the sea, the light far away on it, the sky and the propeller.
-  void outside(Canvas canvas, Viewpoint view) {
+  /// Draws the dark sea, the light far away on it, the sky and the propeller
+  /// for a camera that stands as [inside] in the plane.
+  void darkSea(Canvas canvas, Lens inside) {
     final stance = atNight;
-    final inside = view.lens;
     final lens = inside.outside(stance);
     final far = stance.place;
-    canvas
-      ..save()
-      ..scale(view.size.width / 1920, view.size.height / 1080);
     Stock.ready!.ocean.draw(
       canvas,
       lens,
-      _hour(this(_comesClear), lowAt(now)),
+      _hour(this(_comesClear), Flight(now).low),
       seconds: clock,
       lamp: Lamp(
         V3(far.x - 1010, far.y + 5200, 26),
@@ -114,7 +112,6 @@ extension Night on Moment {
     );
     canvas
       ..stars(lens, opened: this(_opens), seconds: clock)
-      ..propeller(inside, clock * 41)
-      ..restore();
+      ..propeller(inside, clock * 41);
   }
 }

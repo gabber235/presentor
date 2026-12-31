@@ -106,7 +106,7 @@ class Story {
 /// One moment of the film.
 @immutable
 class Moment {
-  const Moment(this.now, this.clock);
+  const Moment(this.now, this.clock, this.passed);
 
   /// The second the story is at. It stops while the film waits.
   final double now;
@@ -114,12 +114,18 @@ class Moment {
   /// Seconds since the first click, which never stop.
   final double clock;
 
+  /// Seconds since the one plane set out alone, which never stop either.
+  final double passed;
+
   double call(Move move) => move.at(now);
 
   @override
   bool operator ==(Object other) =>
-      other is Moment && other.now == now && other.clock == clock;
+      other is Moment &&
+      other.now == now &&
+      other.clock == clock &&
+      other.passed == passed;
 
   @override
-  int get hashCode => Object.hash(now, clock);
+  int get hashCode => Object.hash(now, clock, passed);
 }

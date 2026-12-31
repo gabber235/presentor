@@ -94,6 +94,32 @@ class Stance {
 
   V3 wayInside(V3 world) =>
       V3(world.dot(right), world.dot(ahead), world.dot(up));
+
+  /// This stance as something has it that stands in [other].
+  Stance within(Stance other) => Stance(
+    other.inside(place),
+    right: other.wayInside(right),
+    ahead: other.wayInside(ahead),
+    up: other.wayInside(up),
+    size: size / other.size,
+  );
+
+  /// The other way round: how what it stands in stands in this.
+  Stance get inverse => const Stance(V3.zero).within(this);
+
+  /// Where a solid stands that stands so in the plane.
+  Spot get onSlide {
+    final (x, y, z) = spot(place);
+    return Spot(
+      plane.x + x,
+      plane.y + y,
+      z: z,
+      turn: atan2(ahead.x, ahead.y) * 180 / pi,
+      tilt: asin(ahead.z.clamp(-1.0, 1.0)) * 180 / pi,
+      roll: -atan2(right.z, up.z) * 180 / pi,
+      scale: size,
+    );
+  }
 }
 
 /// The one lens of the film: a place, a direction and a focal length in

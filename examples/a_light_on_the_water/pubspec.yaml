@@ -33,3 +33,8 @@ flutter:
     - shaders/ocean.frag
   assets:
     - assets/
+  fonts:
+    - family: ChartSerif
+      fonts:
+        - asset: fonts/ChartSerif/ChartSerif-Italic.ttf
+          style: italic

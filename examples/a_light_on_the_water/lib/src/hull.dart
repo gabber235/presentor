@@ -1,18 +1,20 @@
 import "dart:math";
 
 import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart" hide steps;
 import "package:presentor_3d/presentor_3d.dart";
 
 import "curve.dart";
+import "livery.dart";
 import "space.dart";
-import "stage.dart";
 
-/// The paint of the plane, at half its light: at night what is outside keeps
-/// back, so that the eye stays with the dials.
-const cream = Surface(Color(0xffa29b89), rough: .38);
-const accent = Surface(Color(0xff94361c), rough: .38);
-const steel = Surface(Color(0xff969898), rough: .34, metal: 1);
+const _faded = Grain(size: 40, depth: .015, patches: 420, uneven: .07);
+
+/// The paint of the plane.
+const cream = Surface(Color(0xffded4bc), rough: .38, grain: _faded);
+const steel = Surface(Color(0xffa8aaac), rough: .34, metal: 1);
 const dark = Surface(Color(0xff0e0e0f), rough: .7);
+const _rubber = Surface(Color(0xff18191b), rough: .75);
 
 /// The nose is this far ahead of the middle of the plane.
 const ahead = 2.2;
@@ -31,6 +33,8 @@ final _top = Ruler(const [
   (3.8, .72),
   (4.74, .654),
   (5.1, .633),
+  (7.0, .55),
+  (7.62, .50),
 ]);
 final _bottom = Ruler(const [
   (0.05, -.24),
@@ -41,6 +45,8 @@ final _bottom = Ruler(const [
   (2.6, -.51),
   (3.68, -.33),
   (6.1, .05),
+  (7.16, .225),
+  (7.62, .44),
 ]);
 final _half = Ruler(const [
   (0.05, .33),
@@ -51,6 +57,8 @@ final _half = Ruler(const [
   (3.8, .53),
   (4.7, .43),
   (6.1, .235),
+  (7.16, .10),
+  (7.62, .03),
 ]);
 final _roundTop = Ruler(const [
   (0, 2.3),
@@ -58,12 +66,14 @@ final _roundTop = Ruler(const [
   (2.5, 3.0),
   (3.8, 2.8),
   (4.8, 2.2),
+  (7.6, 2.0),
 ]);
 final _roundBottom = Ruler(const [
   (0, 2.4),
   (1.0, 3.2),
   (3.0, 3.4),
   (5.0, 2.6),
+  (7.6, 2.0),
 ]);
 
 final _canopyTop = Ruler(const [
@@ -103,6 +113,8 @@ final _canopyHigh = Ruler(const [
 ]);
 
 double topAt(double s) => _top.at(s);
+
+double bottomAt(double s) => _bottom.at(s);
 
 /// The skin of the hull [s] behind the nose, all around, in [count] steps.
 List<V3> ringAt(double s, int count) {
@@ -145,7 +157,8 @@ double wideAt(double s, double z) {
   final n = _roundTop.at(s);
   final up = ((z - middle) / (top - middle)).clamp(0.0, 1.0);
   final skin = half * pow(1 - pow(up, n), 1 / n);
-  if (s < 2.5 || s > 4.74) return skin;
+  // Ahead of the cabin the deck goes over the top of the sides.
+  if (s < opens - .012 || s > 4.74) return skin;
   final sill = _canopyBase.at(max(s, 2.54));
   if (z > sill + 1e-6) return skin;
   final low = _canopyLow.at(max(s, 2.54));
@@ -159,7 +172,7 @@ List<V3> _sidesAt(double s) {
   final bottom = _bottom.at(s);
   final half = _half.at(s);
   final middle = bottom + (top - bottom) * .46;
-  final rim = _canopyBase.at(max(s, 2.54));
+  final rim = _rimAt(s);
   final n = 2 / _roundBottom.at(s);
   final up = steps(middle, rim, 10);
   return [
@@ -175,194 +188,242 @@ List<V3> _sidesAt(double s) {
   ];
 }
 
-/// The side of the hull lies flat on a page of three metres and a half.
-const _sidePage = Size(3000, 1100);
-const _sideScale = 1.5;
-final _onSide = Print.from(
-  Spot.facing(
-    0,
-    -(ahead - (_sideFrom + _sidePage.width * _sideScale / 2000)) * 1000,
-    (_sideTop - _sidePage.height * _sideScale / 2000) * 1000,
-    out: const (-1, 0, 0),
-  ).copyWith(scale: _sideScale),
-  _sidePage,
-);
-const _sideFrom = -.45;
-const _sideTop = .92;
+/// How high the sides go: to the canopy, and behind it to the back.
+double _rimAt(double s) {
+  if (s <= 4.4) return _canopyBase.at(max(s, 2.54));
+  final own = _bottom.at(s) + (_top.at(s) - _bottom.at(s)) * .90;
+  final share = ((s - 4.4) / .5).clamp(0.0, 1.0);
+  return _canopyBase.at(min(s, 4.74)) * (1 - share) + own * share;
+}
 
-Shape _painted(List<List<V3>> rows, {bool isAround = true}) => Shape.skin(
+/// How high the back is [x] to the side.
+double backAt(double s, double x) {
+  final edge = _rimAt(s);
+  final across = (x.abs() / wideAt(s, edge)).clamp(0.0, 1.0);
+  return edge +
+      (max(_top.at(s), edge + .02) - edge) * pow(sqrt(1 - across * across), .8);
+}
+
+/// The back between the sides, from right to left.
+List<V3> _backRow(double s, {double wide = 1, double lift = 0}) {
+  final half = wideAt(s, _rimAt(s));
+  return [
+    for (final a in steps(0, pi, 25))
+      if (cos(a) * half * wide case final x)
+        V3(x, ahead - s, backAt(s, x) + lift),
+  ];
+}
+
+Shape skinOf(
+  List<List<V3>> rows,
+  Surface surface, {
+  bool isAround = false,
+  bool hasEnds = false,
+  double crease = Shape.usualCrease,
+  Print? print,
+}) => Shape.skin(
   [
     for (final row in rows) [for (final at in row) spot(at)],
   ],
-  surface: cream,
+  surface: surface,
   isAround: isAround,
-  print: _onSide,
+  hasEnds: hasEnds,
+  crease: crease,
+  print: print,
 );
 
-final _hull = Shape.group([
-  _painted([
-    for (final s in [
-      ...const [.05, .07, .10, .15, .22, .31, .42, .55],
-      ...steps(.7, opens, 24),
-    ])
-      ringAt(s, 72),
-  ]),
-  _painted([
-    for (final s in steps(opens - .012, _shuts, 40)) _sidesAt(s),
-  ], isAround: false),
-  for (final side in const [-1, 1])
-    _painted([
-      for (final (y, fat) in const [
-        (.75, .05),
-        (.68, .12),
-        (.45, .17),
-        (.1, .19),
-        (-.4, .16),
-        (-.9, .1),
-        (-1.35, .03),
+/// The side of the plane, on three drawings.
+final frontSheet = Sheet.side(-.45, 3.95, -.62, .95);
+final backSheet = Sheet.side(3.85, 7.75, -.62, .95);
+final finSheet = Sheet.side(5.1, 7.7, .35, 2.2);
+
+final _front = Shape.group([
+  skinOf(
+    [
+      for (final s in [
+        ...const [.05, .07, .10, .15, .22, .31, .42, .55],
+        ...steps(.7, opens, 24),
       ])
-        [
-          for (var i = 0; i < 24; i++)
-            V3(
-              side * (.50 + (.05 + fat * .75) * cos(pi * i / 12)),
-              y,
-              -.385 + fat * .72 * sin(pi * i / 12),
-            ),
-        ],
-    ]),
+        ringAt(s, 72),
+    ],
+    cream,
+    isAround: true,
+    print: frontSheet.print,
+  ),
+  skinOf(
+    [for (final s in steps(opens - .012, _shuts, 40)) _sidesAt(s)],
+    cream,
+    print: frontSheet.print,
+  ),
+  for (final side in const [-1, 1])
+    skinOf(
+      [
+        for (final (y, fat) in const [
+          (.75, .05),
+          (.68, .12),
+          (.45, .17),
+          (.1, .19),
+          (-.4, .16),
+          (-.9, .1),
+          (-1.35, .03),
+        ])
+          [
+            for (var i = 0; i < 24; i++)
+              V3(
+                side * (.50 + (.05 + fat * .75) * cos(pi * i / 12)),
+                y,
+                -.385 + fat * .72 * sin(pi * i / 12),
+              ),
+          ],
+      ],
+      cream,
+      isAround: true,
+      print: frontSheet.print,
+    ),
 ]);
 
-/// The nose and the sides, in their paint.
-final hull = Solid(
-  "hull",
-  plane,
-  (read) => _hull,
-  space: night,
-  page: (context) => const CustomPaint(painter: _SidePaint()),
+final _tailFrom = [
+  ...steps(_shuts, 4.65, 9),
+  ...steps(4.8, 7.45, 22),
+  7.55,
+  7.62,
+];
+
+final _rear = Shape.group([
+  skinOf(
+    [for (final s in _tailFrom) _sidesAt(s)],
+    cream,
+    print: backSheet.print,
+  ),
+  skinOf(
+    [for (final s in _tailFrom) _backRow(s)],
+    cream,
+    print: backSheet.print,
+  ),
+]);
+
+/// The section of a tail surface, half as many points as the wing has.
+final _thin = _sectionOf(21, .09, 0);
+
+/// Rings of the tail: where each stands, its front, its back and how thick.
+Shape _fin() => skinOf(
+  [
+    for (final (z, lead, trail, fat) in const [
+      (.52, 5.25, 7.55, .5),
+      (.66, 5.72, 7.53, .72),
+      (.80, 6.15, 7.52, .9),
+      (.97, 6.37, 7.50, 1.0),
+      (1.3, 6.45, 7.465, 1.0),
+      (1.65, 6.535, 7.42, 1.0),
+      (1.93, 6.60, 7.385, .95),
+      (2.03, 6.64, 7.35, .7),
+      (2.085, 6.72, 7.24, .3),
+    ])
+      [
+        for (final (back, high) in _thin)
+          if (trail - lead case final chord)
+            V3(high * min(chord, 1.1) * fat, ahead - lead - back * chord, z),
+      ],
+  ],
+  cream,
+  isAround: true,
+  hasEnds: true,
+  print: finSheet.print,
 );
 
-class _SidePaint extends CustomPainter {
-  const _SidePaint();
+Sheet tailSheet(int side) => Sheet.above(0, 1.75, 6.15, 7.65, side);
 
-  @override
-  bool shouldRepaint(_SidePaint old) => false;
+Shape _tailplane(int side) => skinOf(
+  [
+    for (final (x, lead, trail, fat) in const [
+      (.03, 6.24, 7.55, 1.0),
+      (.4, 6.29, 7.52, 1.0),
+      (.8, 6.35, 7.47, 1.0),
+      (1.2, 6.42, 7.41, 1.0),
+      (1.5, 6.49, 7.36, .95),
+      (1.64, 6.58, 7.31, .7),
+      (1.70, 6.72, 7.22, .3),
+    ])
+      [
+        for (final (back, high) in _thin)
+          if (trail - lead case final chord)
+            V3(
+              side * x,
+              ahead - lead - back * chord,
+              .42 + high * chord * fat * .9,
+            ),
+      ],
+  ],
+  cream,
+  isAround: true,
+  hasEnds: true,
+  print: tailSheet(side).print,
+);
 
-  static Path _band(Ruler upper, Ruler lower) {
-    Offset at(Ruler ruler, double s) => Offset(s, -ruler.at(s));
-    final along = steps(-.45, 5, 200);
-    return Path()..addPolygon([
-      for (final s in along) at(upper, s),
-      for (final s in along.reversed) at(lower, s),
-    ], true);
-  }
-
-  static final _waist = Ruler(const [
-    (-.45, .10),
-    (.6, .14),
-    (2.2, .33),
-    (3.0, .40),
-    (3.8, .33),
-    (5.6, .36),
-  ]);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas
-      ..drawColor(cream.color, BlendMode.src)
-      ..scale(1000 / _sideScale)
-      ..translate(-_sideFrom, _sideTop);
-    void fill(Path path, Color color) =>
-        canvas.drawPath(path, Paint()..color = color);
-    fill(
-      _band(Ruler(const [(-.45, 2.2), (2.5, 2.2), (5.2, .8)]), _waist),
-      accent.color,
-    );
-    fill(
-      _band(
-        _waist,
-        Ruler(const [
-          (-.45, -.07),
-          (.6, -.03),
-          (2.2, .16),
-          (3.0, .23),
-          (3.8, .19),
-          (5.6, .24),
-        ]),
-      ),
-      const Color(0xff142030),
-    );
-    fill(
-      _band(
-        Ruler(const [
-          (-.45, -.11),
-          (.6, -.07),
-          (2.2, .12),
-          (3.0, .19),
-          (3.8, .15),
-          (5.6, .205),
-        ]),
-        Ruler(const [
-          (-.45, -.14),
-          (.6, -.10),
-          (2.2, .09),
-          (3.0, .16),
-          (3.8, .12),
-          (5.6, .18),
-        ]),
-      ),
-      accent.color,
-    );
-    fill(
-      Path()..addPolygon(const [
-        Offset(0, -.55),
-        Offset(.2, -.29),
-        Offset(1.0, -.405),
-        Offset(2.60, -.68),
-        Offset(2.60, -.9),
-        Offset(0, -.9),
-      ], true),
-      const Color(0xff202226),
-    );
-    void seam(List<Offset> points) => canvas.drawPath(
-      Path()..addPolygon(points, false),
-      Paint()
-        ..color = const Color(0x8c000000)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = .0035,
-    );
-    final rivet = Paint()..color = const Color(0x5a000000);
-    void rivets(Offset a, Offset b) {
-      final count = (b - a).distance ~/ .032;
-      for (var i = 0; i <= count; i++) {
-        canvas.drawCircle(Offset.lerp(a, b, i / count)!, .0036, rivet);
-      }
-    }
-
-    for (final s in const [.97, 1.8, 2.52, 3.92]) {
-      final top = -_top.at(s);
-      final bottom = -_bottom.at(s);
-      seam([Offset(s, top), Offset(s, bottom)]);
-      for (final shift in const [-.016, .016]) {
-        rivets(Offset(s + shift, top), Offset(s + shift, bottom));
-      }
-    }
-    for (final (a, b) in const [
-      (Offset(.3, -.02), Offset(.97, -.06)),
-      (Offset(1.0, .2), Offset(3.8, .05)),
-      (Offset(1.0, -.28), Offset(2.5, -.42)),
-    ]) {
-      seam([a, b]);
-      rivets(a + const Offset(0, .02), b + const Offset(0, .02));
-    }
-    seam(const [
-      Offset(.72, -.18),
-      Offset(.93, -.2),
-      Offset(.93, -.38),
-      Offset(.72, -.36),
-      Offset(.72, -.18),
-    ]);
-  }
-}
+/// The legs, the wheels and what holds the tail off the ground.
+final _gear = Shape.group([
+  for (final side in const [-1.0, 1.0]) ...[
+    skinOf(
+      [
+        for (final (x, z, wide) in const [
+          (.40, -.50, .30),
+          (.62, -.72, .24),
+          (.88, -.98, .19),
+          (1.10, -1.18, .15),
+        ])
+          [
+            for (final (a, b) in const [
+              (-.018, -.5),
+              (.018, -.5),
+              (.024, 0.0),
+              (.018, .5),
+              (-.018, .5),
+              (-.024, 0.0),
+            ])
+              V3(side * (x + a), .69 + b * wide, z + a),
+          ],
+      ],
+      cream,
+      isAround: true,
+      hasEnds: true,
+    ),
+    turnedAt(V3(side * 1.17, .70, -1.22), const V3(1, 0, 0), const [
+      (.12, -.085),
+      (.16, -.09),
+      (.2, -.088),
+      (.238, -.065),
+      (.25, 0),
+      (.238, .065),
+      (.2, .088),
+      (.16, .09),
+      (.12, .085),
+    ], _rubber),
+    turnedAt(V3(side * 1.17, .70, -1.22), V3(side, 0, 0), const [
+      (0, -.09),
+      (.10, -.09),
+      (.13, -.075),
+      (.13, .075),
+      (.10, .09),
+      (.055, .075),
+      (.045, .105),
+      (0, .105),
+    ], cream),
+  ],
+  tubeOf(
+    const [V3(0, -4.9, .19), V3(0, -5.25, .17), V3(0, -5.45, .10)],
+    const [.03, .024, .02],
+    steel,
+  ),
+  turnedAt(const V3(0, -5.55, .02), const V3(1, 0, 0), const [
+    (.03, -.03),
+    (.07, -.035),
+    (.095, 0),
+    (.07, .035),
+    (.03, .03),
+  ], _rubber),
+  for (final side in const [-.045, .045])
+    tubeOf([V3(side, -5.45, .10), V3(side, -5.55, .02)], const [.012], steel),
+]);
 
 /// A round thing on [at] that stands out [way], [profile] in metres around it.
 Shape turnedAt(
@@ -399,7 +460,7 @@ Shape boxOf(V3 low, V3 high, Surface surface, {double edge = 0}) => Shape.box(
   surface: surface,
 ).at(Spot((low.x + high.x) * 500, -(low.y + high.y) * 500, z: low.z * 1000));
 
-final _cowl = Shape.group([
+Shape _cowl(Coat coat) => Shape.group([
   for (final x in const [-.2, .2]) ...[
     turnedAt(V3(x, ahead - .045, .08), const V3(0, 1, 0), const [
       (.125, 0),
@@ -408,7 +469,7 @@ final _cowl = Shape.group([
       (.15, .022),
       (.155, 0),
       (.155, -.05),
-    ], accent),
+    ], coat.paint),
     turnedAt(V3(x, ahead - .045, .08), const V3(0, 1, 0), const [
       (.134, -.004),
       (0, -.002),
@@ -431,7 +492,7 @@ final _cowl = Shape.group([
       (.03, .33),
       (0, .345),
     ],
-    accent,
+    coat.paint,
     sides: 48,
   ),
   tubeOf(
@@ -446,16 +507,20 @@ final _cowl = Shape.group([
   ),
 ]);
 
-/// What sits on the nose.
-final cowl = Solid("cowl", plane, (read) => _cowl, space: night);
+/// The red light on top of the fin.
+Shape _beacon(Coat coat) => turnedAt(
+  const V3(0, ahead - 6.75, 2.12),
+  V3.up,
+  const [(0, -.05), (.05, -.05), (.055, 0), (.045, .05), (.02, .075), (0, .08)],
+  coat.paint,
+);
 
-/// The section of the wing: its share of the way back and its height.
-final _section = () {
-  const count = 31;
-  const camber = .02;
-  double thick(double x) =>
+/// The section of a wing of [thick] with a bow of [camber]: how far back and
+/// how high, from the back over the top to the front and below again.
+List<(double, double)> _sectionOf(int count, double thick, double camber) {
+  double half(double x) =>
       5 *
-      .125 *
+      thick *
       (.2969 * sqrt(x) -
           .126 * x -
           .3516 * x * x +
@@ -468,146 +533,60 @@ final _section = () {
     for (var i = 0; i < count; i++) (1 - cos(pi * i / (count - 1))) / 2,
   ];
   return [
-    for (final x in along.reversed) (x, bow(x) + thick(x)),
-    for (final x in along.sublist(1, count - 1)) (x, bow(x) - thick(x)),
+    for (final x in along.reversed) (x, bow(x) + half(x)),
+    for (final x in along.sublist(1, count - 1)) (x, bow(x) - half(x)),
   ];
-}();
+}
 
-const _wingPage = Size(2950, 925);
-const _wingScale = 2.0;
-const _wingFrom = .30;
-const _wingFront = 1.45;
+final _section = _sectionOf(31, .125, .02);
 
-Shape _wing(int side) => Shape.skin(
+const _wingRings = [
+  (.35, 1.55, 3.18, -.40, 1.0),
+  (.7, 1.55, 3.18, -.40, 1.0),
+  (1.05, 1.55, 3.18, -.40, 1.0),
+  (1.35, 1.55, 3.18, -.395, 1.0),
+  (1.7, 1.55, 3.18, -.355, 1.0),
+  (2.1, 1.55, 3.18, -.305, 1.0),
+  (2.55, 1.55, 3.18, -.25, 1.0),
+  (3.0, 1.55, 3.18, -.195, 1.0),
+  (3.33, 1.55, 3.18, -.155, 1.0),
+  (3.75, 1.57, 3.12, -.105, 1.0),
+  (4.2, 1.59, 3.06, -.05, 1.0),
+  (4.7, 1.615, 2.985, .012, .98),
+  (5.2, 1.64, 2.91, .072, .96),
+  (5.65, 1.66, 2.845, .127, .94),
+  (5.92, 1.68, 2.80, .155, .86),
+  (6.06, 1.73, 2.75, .165, .62),
+  (6.14, 1.84, 2.66, .165, .3),
+];
+
+/// A wing lies on two drawings that meet at the rib where it starts to taper.
+const _halves = [(0, 9), (8, 17)];
+
+Sheet wingSheet(int side, int half) => switch (half) {
+  0 => Sheet.above(.30, 3.40, 1.45, 3.30, side),
+  _ => Sheet.above(3.26, 6.20, 1.45, 3.30, side),
+};
+
+Shape _wing(int side, int half) => skinOf(
   [
-    for (final (x, lead, trail, z, fat) in const [
-      (.35, 1.55, 3.18, -.40, 1),
-      (.7, 1.55, 3.18, -.40, 1),
-      (1.05, 1.55, 3.18, -.40, 1),
-      (1.35, 1.55, 3.18, -.395, 1),
-      (1.7, 1.55, 3.18, -.355, 1),
-      (2.1, 1.55, 3.18, -.305, 1),
-      (2.55, 1.55, 3.18, -.25, 1),
-      (3.0, 1.55, 3.18, -.195, 1),
-      (3.33, 1.55, 3.18, -.155, 1),
-      (3.75, 1.57, 3.12, -.105, 1),
-      (4.2, 1.59, 3.06, -.05, 1),
-      (4.7, 1.615, 2.985, .012, .98),
-      (5.2, 1.64, 2.91, .072, .96),
-      (5.65, 1.66, 2.845, .127, .94),
-      (5.92, 1.68, 2.80, .155, .86),
-      (6.06, 1.73, 2.75, .165, .62),
-      (6.14, 1.84, 2.66, .165, .3),
-    ])
+    for (final (x, lead, trail, z, fat) in _wingRings.sublist(
+      _halves[half].$1,
+      _halves[half].$2,
+    ))
       [
         for (final (back, high) in _section)
           if (trail - lead case final chord)
-            spot(
-              V3(side * x, ahead - lead - back * chord, z + high * chord * fat),
-            ),
+            V3(side * x, ahead - lead - back * chord, z + high * chord * fat),
       ],
   ],
-  surface: cream,
+  cream,
   isAround: true,
   hasEnds: true,
-  print: Print.from(
-    Spot(
-      side * (_wingFrom * 1000 + _wingPage.width * _wingScale / 2),
-      -(ahead - _wingFront) * 1000 + _wingPage.height * _wingScale / 2,
-      roll: side < 0 ? 180 : 0,
-      scale: _wingScale,
-    ),
-    _wingPage,
-  ),
+  print: wingSheet(side, half).print,
 );
 
-final _wings = Shape.group([_wing(-1), _wing(1)]);
-
-/// Both wings, in their paint.
-final wings = Solid(
-  "wings",
-  plane,
-  (read) => _wings,
-  space: night,
-  page: (context) => const CustomPaint(painter: _WingPaint()),
-);
-
-class _WingPaint extends CustomPainter {
-  const _WingPaint();
-
-  @override
-  bool shouldRepaint(_WingPaint old) => false;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas
-      ..drawColor(cream.color, BlendMode.src)
-      ..scale(1000 / _wingScale)
-      ..translate(-_wingFrom, 1.5 - _wingFront);
-    void fill(List<Offset> points, Color color) => canvas.drawPath(
-      Path()..addPolygon(points, true),
-      Paint()..color = color,
-    );
-    fill(const [
-      Offset(4.45, -.1),
-      Offset(6.3, -.1),
-      Offset(6.3, 1.85),
-      Offset(4.75, 1.85),
-    ], accent.color);
-    fill(const [
-      Offset(4.28, -.1),
-      Offset(4.37, -.1),
-      Offset(4.67, 1.85),
-      Offset(4.58, 1.85),
-    ], const Color(0xff142030));
-    canvas.drawRRect(
-      RRect.fromLTRBR(.6, .16, 1.24, 1.30, const Radius.circular(.022)),
-      Paint()..color = const Color(0xff1f1f1f),
-    );
-    void line(Offset a, Offset b, double wide, double much) => canvas.drawLine(
-      a,
-      b,
-      Paint()
-        ..color = Color.from(alpha: much, red: 0, green: 0, blue: 0)
-        ..strokeWidth = wide,
-    );
-    final rivet = Paint()..color = const Color(0x46000000);
-    void rivets(Offset a, Offset b) {
-      final count = (b - a).distance ~/ .032;
-      for (var i = 0; i <= count; i++) {
-        canvas.drawCircle(Offset.lerp(a, b, i / count)!, .0036, rivet);
-      }
-    }
-
-    for (final x in const [.66, 1.33, 2.0, 2.66, 3.33, 4.0, 4.65, 5.3, 5.9]) {
-      final back = max(x - 3.33, 0) / 2.6;
-      final front = Offset(x, .05 + .12 * back);
-      final end = Offset(x, 1.32 - .24 * back);
-      line(front.translate(.013, 0), end.translate(.013, 0), .004, .45);
-      for (final shift in const [-.006, .006]) {
-        rivets(front.translate(shift, 0), end.translate(shift, 0));
-      }
-    }
-    for (final (a, b) in const [
-      (Offset(.4, .22), Offset(3.33, .22)),
-      (Offset(3.33, .22), Offset(5.95, .33)),
-      (Offset(.4, .75), Offset(3.33, .75)),
-      (Offset(3.33, .75), Offset(5.95, .72)),
-    ]) {
-      rivets(a, b);
-    }
-    line(const Offset(.4, 1.34), const Offset(3.33, 1.34), .018, .8);
-    line(const Offset(3.33, 1.34), const Offset(5.9, 1.05), .018, .8);
-    line(const Offset(3.33, 1.34), const Offset(3.33, 1.7), .010, .8);
-    for (var x = .5; x < 5.9; x += .083) {
-      final top = x < 3.33 ? 1.375 : 1.375 - .285 * (x - 3.33) / 2.57;
-      final end = 1.66 - max(x - 3.33, 0) * .135;
-      line(Offset(x, top), Offset(x, end), .013, .14);
-    }
-  }
-}
-
-final _struts = Shape.group([
+Shape _struts(Coat coat) => Shape.group([
   for (final side in const [-1.0, 1.0])
     ...() {
       V3 at(double x, double y, double z) => V3(side * x, y, z);
@@ -636,7 +615,7 @@ final _struts = Shape.group([
           (a, .13),
           (b + V3(side * .03, 0, -.02), .17),
         ])
-          _fairing(centre, way.unit, reach),
+          _fairing(centre, way.unit, reach, coat.paint),
         if (a.towards(b, .5) case final middle)
           tubeOf(
             [middle, V3(middle.x + side * .02, middle.y - .05, -.31)],
@@ -671,7 +650,7 @@ final _struts = Shape.group([
 ]);
 
 /// The smooth cap where a strut meets the hull or the wing.
-Shape _fairing(V3 centre, V3 way, double reach) {
+Shape _fairing(V3 centre, V3 way, double reach, Surface paint) {
   final side = way.cross(V3.up).unit;
   final up = side.cross(way);
   return Shape.skin(
@@ -686,10 +665,51 @@ Shape _fairing(V3 centre, V3 way, double reach) {
               spot(centre + V3(from.x, from.y * 1.25, from.z * .62)),
         ],
     ],
-    surface: accent,
+    surface: paint,
     isAround: true,
   );
 }
 
-/// What holds the wings up and what sprays below them.
-final struts = Solid("struts", plane, (read) => _struts, space: night);
+/// All that is painted of a plane in [coat], from its nose to its tail: solids
+/// that stand at [at], in [space] or as parts of another one. Their colours
+/// are as light as [light] says.
+List<Solid> paintedPlane(
+  String name,
+  Coat coat, {
+  required Spot at,
+  required Color Function(SignalReader read) light,
+  Space? space,
+}) {
+  Solid part(
+    String what,
+    Shape shape, [
+    Sheet? sheet,
+    void Function(Paintwork, Coat)? paint,
+  ]) => Solid(
+    "$name $what",
+    at,
+    (read) => shape.tinted(light(read)),
+    space: space,
+    page: sheet?.page((work) => paint!(work, coat)),
+  );
+
+  return [
+    part("hull", _front, frontSheet, paintSide),
+    part("cowl", _cowl(coat)),
+    part("back", _rear, backSheet, paintSide),
+    part("fin", _fin(), finSheet, paintFin),
+    part("beacon", _beacon(coat)),
+    for (final (side, which) in const [(-1, "left"), (1, "right")]) ...[
+      for (final half in const [0, 1])
+        part(
+          "$which wing $half",
+          _wing(side, half),
+          wingSheet(side, half),
+          paintWing,
+        ),
+      part("$which tailplane", _tailplane(side), tailSheet(side), paintTail),
+    ],
+    part("struts", _struts(coat)),
+    part("gear", _gear),
+  ];
+}

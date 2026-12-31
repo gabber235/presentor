@@ -2,47 +2,160 @@ import "dart:math";
 
 import "package:presentor_3d/presentor_3d.dart";
 
+import "chart.dart";
+import "flight.dart";
 import "pace.dart";
+import "paper.dart";
+import "score.dart";
 import "space.dart";
+
+const _degrees = pi / 180;
 
 /// A camera in the cabin at [eye]: [bearing] degrees to the right of ahead,
 /// [tilt] up from level, with a lens of [lens] degrees, looking at what is
 /// [far] metres away.
-Shot _inCabin(V3 eye, double bearing, double tilt, double lens, double far) {
-  final b = bearing * pi / 180;
-  final t = tilt * pi / 180;
-  (double, double, double) onSlide(V3 at) => switch (spot(at)) {
-    (final x, final y, final z) => (plane.x + x, plane.y + y, z),
-  };
-  return Shot.from(
-    onSlide(eye),
-    to: onSlide(eye + V3(sin(b) * cos(t), cos(b) * cos(t), sin(t)) * far),
+Shot _inCabin(V3 eye, double bearing, double tilt, double lens, double far) =>
+    _of(
+      eye +
+          along(bearing) * (cos(tilt * _degrees) * far) +
+          V3.up * (sin(tilt * _degrees) * far),
+      far,
+      bearing,
+      tilt,
+      lens,
+    );
+
+/// A camera [far] metres from [target], which is a place in the frame of the
+/// flight as the plane is, looking along [bearing] and [tilt] up from level.
+Shot _of(V3 target, double far, double bearing, double tilt, double lens) {
+  final (x, y, z) = spot(target);
+  return Shot.at(
+    plane.x + x,
+    plane.y + y,
+    z: z,
+    height: 2000 * far * tan(lens / 2 * _degrees),
+    turn: -bearing,
+    tilt: 90 + tilt,
     lens: lens,
   );
 }
 
-/// The one camera of the film. It is one path from the first picture to the
-/// last. What it sees changes on the way; the path does not know.
-final path = ShotPath(
-  _inCabin(const V3(-.085, -1.0, 1.05), -19.2, 5.7, 40, 1.6),
-  [
+/// What stands still while the camera goes over it, from the frame in which
+/// the camera is worked out at the second [now].
+Shot Function(V3, double, double, double, double) _over(double now) {
+  final frame = Flight(now).frame;
+  return (target, far, bearing, tilt, lens) =>
+      _of(frame.inside(target), far, bearing - arrival, tilt, lens);
+}
+
+/// The one camera of the film, as it is at the second [now]. It is one path
+/// from the first picture to the last. What it sees changes on the way; the
+/// path does not know.
+///
+/// The camera goes along with what flies, so what it goes to is worked out
+/// anew for every moment.
+ShotPath path(double now) {
+  final over = _over(now);
+  final (chart, leaves) = (
+    over(const V3(-1, -4, 0), 150, 345, -50, 38),
+    [
+      ShotLeg(49.4, 9.6, over(const V3(-7, -11.5, 0), 68, 345, -54, 38)),
+      // Beside the one that sets out, and behind.
+      ShotLeg(58.3, 5.5, _withHim(over, now, 30, 26, -33, 42)),
+      ShotLeg(60.9, 7.6, _withHim(over, now, 25, .4, -15, 40, above: 3.1)),
+      // Down to the chart, which turns out to be the paper on the knee.
+      ShotLeg(
+        68,
+        10.6,
+        over(
+          Paper.onSea.at(const V3(Paper.line + .03, lineStart + .005, 0)),
+          57,
+          course,
+          -84,
+          40,
+        ),
+      ),
+      ShotLeg(
+        73.8,
+        8.6,
+        _overPaper(over, const V3(.085, -1.13, 1.00), .5, -25.5, 57, .55),
+      ),
+      // At the needle.
+      ShotLeg(
+        87.9,
+        7.2,
+        _overPaper(over, const V3(.150, -.955, .905), 0, -8.5, 33, .49),
+      ),
+    ],
+  );
+  if (now >= setsOut) {
+    return ShotPath(chart, leaves, curve: const Settling());
+  }
+  return ShotPath(_still, [
     // At the light ahead.
-    ShotLeg(
-      3.2,
-      6.6,
-      _inCabin(const V3(-.05, -.985, 1.055), -13.5, 1.6, 38, 1.6),
-    ),
-    // At the fuel gauges.
-    ShotLeg(7.5, 5.6, _inCabin(const V3(.17, -.86, .84), 15.5, -31.5, 21, .58)),
-    // Over the side, and along the wing.
-    ShotLeg(11.6, 6.2, _inCabin(const V3(-.30, -.76, .92), -20, -33, 46, 1.4)),
-    ShotLeg(14.6, 5.4, _inCabin(const V3(-.34, -.79, .91), -33, -20, 50, 1.4)),
-    // At the one point of light.
-    ShotLeg(
-      16.6,
-      7.2,
-      _inCabin(const V3(-.07, -.94, 1.00), -11.5, .9, 32, 1.6),
-    ),
-  ],
-  curve: const Settling(),
-);
+    ..._cabin,
+    // Around the two of them.
+    ShotLeg(38.1, 10.2, _of(const V3(3.4, -3.2, .1), 25, 152, -19, 37)),
+    ShotLeg(44.2, 10, chart),
+    ...leaves,
+  ], curve: const Settling());
+}
+
+/// What [_inCabin] sees, as a camera over the sea that is on the paper.
+Shot _overPaper(
+  Shot Function(V3, double, double, double, double) over,
+  V3 eye,
+  double bearing,
+  double tilt,
+  double lens,
+  double far,
+) {
+  final (heading, slope) = (course + bearing, tilt - Paper.slope / _degrees);
+  final reach = far * paperScale;
+  return over(
+    Paper.onSea.at(Paper.table.inside(eye)) +
+        along(heading) * (cos(slope * _degrees) * reach) +
+        V3.up * (sin(slope * _degrees) * reach),
+    reach,
+    heading,
+    slope,
+    lens,
+  );
+}
+
+Shot _withHim(
+  Shot Function(V3, double, double, double, double) over,
+  double now,
+  double far,
+  double aside,
+  double tilt,
+  double lens, {
+  double above = 0,
+}) =>
+    over(Flight(now).alone + V3(0, 0, above), far, course + aside, tilt, lens);
+
+final _still = _inCabin(const V3(-.085, -1.0, 1.05), -19.2, 5.7, 40, 1.6);
+
+final _cabin = [
+  ShotLeg(
+    3.2,
+    6.6,
+    _inCabin(const V3(-.05, -.985, 1.055), -13.5, 1.6, 38, 1.6),
+  ),
+  // At the fuel gauges.
+  ShotLeg(7.5, 5.6, _inCabin(const V3(.17, -.86, .84), 15.5, -31.5, 21, .58)),
+  // Over the side, and along the wing.
+  ShotLeg(11.6, 6.2, _inCabin(const V3(-.30, -.76, .92), -20, -33, 46, 1.4)),
+  ShotLeg(14.6, 5.4, _inCabin(const V3(-.34, -.79, .91), -33, -20, 50, 1.4)),
+  // At the one point of light.
+  ShotLeg(16.6, 7.2, _inCabin(const V3(-.07, -.94, 1.00), -11.5, .9, 32, 1.6)),
+  // Up to the stars, and to the light again as the plane leans towards it.
+  ShotLeg(23.4, 7.6, _inCabin(const V3(-.02, -.96, 1.06), -9, 5.4, 45, 1.6)),
+  ShotLeg(29.6, 6.2, _inCabin(const V3(0, -.97, 1.05), -5.5, 1.5, 43, 1.8)),
+  // Out of the cabin, and over the wing.
+  ShotLeg(34.7, 4.4, _inCabin(const V3(-1.75, -1.7, 1.28), -3, -13, 47, 1.8)),
+  ShotLeg(36.3, 4.7, _inCabin(const V3(-2.75, -.50, .86), 4, -74, 42, .80)),
+];
+
+/// How much of the way to the one that sets out the camera has gone at [now].
+double followsAt(double now) => const Move(58.3, 5.5).at(now);

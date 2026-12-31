@@ -7,9 +7,12 @@ import "ocean.dart";
 
 /// What the film draws with besides its solids, read once.
 class Stock {
-  const Stock._(this.ocean);
+  const Stock._(this.ocean, this.graphite);
 
   final Ocean ocean;
+
+  /// What a pencil leaves on the paper, and smaller copies of it.
+  final List<ui.Image> graphite;
 
   /// The stock, or null until it is read.
   static Stock? ready;
@@ -27,7 +30,10 @@ class Stock {
     final [waves, grain] = await Future.wait([
       for (final name in ["waves", "paper"]) _picture(name),
     ]);
-    ready = Stock._(Ocean(await program, _wrapped(waves), _wrapped(grain)));
+    ready = Stock._(
+      Ocean(await program, _wrapped(waves), _wrapped(grain)),
+      await _smaller(await _picture("graphite")),
+    );
   }
 
   /// The tiles repeat, and a sampler does not, so a copy carries one dot of
@@ -46,6 +52,29 @@ class Stock {
       }
     }
     return recorder.endRecording().toImageSync(tile.width + 2, tile.width + 2);
+  }
+
+  /// [full] and four copies, each half the size of the one before.
+  static Future<List<ui.Image>> _smaller(ui.Image full) async {
+    final sizes = [full];
+    for (var i = 0; i < 4; i++) {
+      final from = sizes.last;
+      final size = Size(from.width / 2, from.height / 2);
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawImageRect(
+        from,
+        Offset.zero & Size(from.width * 1.0, from.height * 1.0),
+        Offset.zero & size,
+        Paint()..filterQuality = FilterQuality.low,
+      );
+      sizes.add(
+        await recorder.endRecording().toImage(
+          size.width.round(),
+          size.height.round(),
+        ),
+      );
+    }
+    return sizes;
   }
 
   static Future<ui.Image> _picture(String name) async {

@@ -3,6 +3,7 @@ import "dart:math";
 import "package:flutter/widgets.dart";
 import "package:presentor_3d/presentor_3d.dart";
 
+import "day.dart";
 import "space.dart";
 import "stage.dart";
 
@@ -49,30 +50,35 @@ const finderUp = V3(0, .60, .80);
 /// Its edge, which glows, lies under the ring.
 const finderReach = .0508;
 
-/// The warm light behind the marks of a dial that shines [much].
+/// The warm light behind the marks of a dial that shines [much], or the same
+/// dial by day, with its lamp out.
 Surface _lit(double much) => Surface(
-  const Color.from(alpha: 1, red: 1, green: .854306, blue: .682),
+  much == 0
+      ? const Color(0xffffffff)
+      : const Color.from(alpha: 1, red: 1, green: .854306, blue: .682),
   rough: .6,
   glow: much * 1.75,
 );
 
 Solid _face(String name, V3 at, V3 out, double reach, Dial dial) {
   final (x, y, z) = spot(at);
-  final round = Shape.outline(
+  Shape round(double much) => Shape.outline(
     Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: reach * 1000)),
     .4,
-    surface: _lit(switch (dial) {
-      Dial.finder => .07,
-      Dial.horizon => .24,
-      _ => .62,
-    }),
+    surface: _lit(much),
   );
+  final byNight = round(switch (dial) {
+    Dial.finder => .07,
+    Dial.horizon => .24,
+    _ => .62,
+  });
+  final byDay = round(0);
   final here = Spot.facing(x, y, z, out: spot(out));
   return Solid(
     name,
     here.copyWith(x: plane.x + x, y: plane.y + y),
-    (read) => round,
-    space: night,
+    (read) => read(moment).isDay ? byDay : byNight,
+    space: around,
     page: (context) => CustomPaint(painter: _DialPaint(dial)),
   );
 }

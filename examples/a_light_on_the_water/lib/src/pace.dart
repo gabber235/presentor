@@ -19,6 +19,13 @@ double settledFor(double t) {
   return pow(t, 4) * (5 + t * (-9 + t * (6 - 10 / 7 * t)));
 }
 
+/// How a hand reaches from one place to another: the least jerk there is.
+double reach(double t) {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  return t * t * t * (10 + t * (-15 + 6 * t));
+}
+
 /// [settle] as a curve.
 class Settling extends Curve {
   const Settling();
@@ -63,5 +70,80 @@ class Coast {
     return passed * place +
         (_speed - 1) * over * speed +
         _slowing * over * over * change;
+  }
+}
+
+/// [reach] as a curve.
+class Reaching extends Curve {
+  const Reaching();
+
+  @override
+  double transformInternal(double t) => reach(t);
+}
+
+/// The swing of a needle on a spring that turns to where it is pulled: the
+/// share of the way it still has to go, over the time since the pull began.
+class Swing {
+  /// Swings [often] radians a second and loses [damping] of what is critical.
+  /// The pull itself builds up over [builds] seconds.
+  Swing({
+    required double often,
+    required double damping,
+    required double builds,
+  }) {
+    var way = 1.0;
+    var speed = 0.0;
+    for (var i = 0; i < _length; i++) {
+      _left.add(way);
+      for (var k = 0; k < _fine; k++) {
+        final pull = 1 - settle((i + k / _fine) / _rate / builds);
+        final push = often * often * (pull - way) - 2 * damping * often * speed;
+        speed += push / _rate / _fine;
+        way += speed / _rate / _fine;
+      }
+    }
+  }
+
+  static const _rate = 120;
+  static const _fine = 8;
+  static const _length = 12 * _rate;
+  final _left = <double>[];
+
+  double left(double seconds) {
+    if (seconds <= 0) return 1;
+    final at = seconds * _rate;
+    if (at >= _length - 1) return 0;
+    final i = at.floor();
+    return _left[i] + (_left[i + 1] - _left[i]) * (at - i);
+  }
+}
+
+/// A stroke of a hand along a line, slower where the line asks for care.
+class Stroke {
+  /// From [start] to [end]. A piece takes [slower] times as long as it would
+  /// on an even line.
+  Stroke(this.start, this.end, double Function(double place) slower) {
+    var taken = 0.0;
+    for (var i = 0; i <= _parts; i++) {
+      _taken.add(taken);
+      taken += slower(start + (end - start) * (i + .5) / _parts);
+    }
+  }
+
+  static const _parts = 400;
+
+  final double start;
+  final double end;
+  final _taken = <double>[];
+
+  /// Where the hand is when it has done [t] of its time.
+  double at(double t) {
+    final wanted = t * _taken.last;
+    var i = 0;
+    while (i < _parts - 1 && _taken[i + 1] < wanted) {
+      i++;
+    }
+    final part = (wanted - _taken[i]) / (_taken[i + 1] - _taken[i]);
+    return start + (end - start) * (i + part.clamp(0.0, 1.0)) / _parts;
   }
 }
