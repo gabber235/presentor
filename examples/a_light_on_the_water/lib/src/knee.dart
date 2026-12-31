@@ -77,20 +77,20 @@ extension Knee on Moment {
 
   /// Draws what is outside. The sea lies far behind what the eye is on, so it
   /// is a little soft.
-  void outside(Canvas canvas, Lens lens) {
+  void outside(Canvas canvas, Lens lens, Daylight day) {
     if (this(_clears) == 0) return;
     final soft = 1.1 * this(_sitsDown) + 1.3 * this(_nears);
     canvas.saveLayer(
       null,
       Paint()..imageFilter = ImageFilter.blur(sigmaX: soft, sigmaY: soft),
     );
-    openSea(canvas, lens.outside(overSea));
+    openSea(canvas, lens.outside(overSea), day);
     canvas.restore();
   }
 
   /// Draws the rest of the chart around the paper, until it is gone, and the
   /// pencil line on it.
-  void onPaper(Canvas canvas, Lens lens) {
+  void onPaper(Canvas canvas, Lens lens, Daylight day) {
     final paper = _paper;
     final rest = 1 - this(_clears);
     if (rest > 0) {
@@ -114,7 +114,7 @@ extension Knee on Moment {
             Paint()..color = const Color(0xff000000).withValues(alpha: much),
           );
         }
-        sea(canvas, onSea);
+        sea(canvas, onSea, day);
         if (much < 1) canvas.restore();
         canvas.restore();
       }
@@ -216,11 +216,10 @@ extension Knee on Moment {
   }
 
   /// Where the shadow of the needle lies, from the needle.
-  Spot get needleShade {
-    if (!isOnKnee) return outOfSight;
-    final sun = sunInside;
+  Spot needleShade(Daylight day) {
+    final sun = sunInside(day);
     const deep = finderDepth * 1000 - .6;
-    final per = deep / sun.dot(finderOut);
+    final per = deep / max(sun.dot(finderOut), .2);
     final right = finderUp.cross(finderOut);
     return Spot(
       -sun.dot(right) * per,

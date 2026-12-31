@@ -3,6 +3,7 @@ import "package:presentor_3d/presentor_3d.dart";
 
 import "camera.dart";
 import "day.dart";
+import "directing.dart";
 import "flight.dart";
 import "knee.dart";
 import "night.dart";
@@ -124,12 +125,14 @@ final moment = Signal.derived(
 
 /// All that is around the plane the film stays with, seen by the one camera of
 /// the film. That plane stands still in it, and everything else moves.
-final around = Space(
+final Space around = Space(
   "around the plane",
   follows: Signal.derived(
     (signals) {
       final at = signals.read(moment);
-      final seen = path(at.now).at(at.now, held: at.clock);
+      final seen = path(
+        at.now,
+      ).edited(signals.read(camera)).at(at.now, held: at.clock);
       if (at.isOnKnee) return seen.relativeTo(at._seen(Paper.planeOnSea));
       if (at.isDay) return seen.relativeTo(at._seen(at.byDay));
       final (x, y, z) = at.shake;
@@ -139,35 +142,39 @@ final around = Space(
     debugLabel: "camera",
   ),
   shines: Signal.derived(
-    (signals) => signals.read(moment).light,
+    (signals) => signals.read(moment).light(signals.read),
     initialValue: nightLight,
     debugLabel: "light",
   ),
   loads: Stock.read,
   behind: (read) {
     final at = read(moment);
+    final day = Daylight(at.isDay ? read(morning) : Daylight.code.light);
+    final other = at.isDay ? read(otherPlane) : const Spot(0, 0);
+    final dark = at.isDay ? nightLight : read(night);
     return (canvas, view) {
       canvas
         ..save()
         ..scale(view.size.width / 1920, view.size.height / 1080);
       if (at.isOnKnee) {
-        at.outside(canvas, view.lens);
+        at.outside(canvas, view.lens, day);
       } else if (at.isDay) {
-        at.sea(canvas, view.lens.outside(at.byDay));
+        at.sea(canvas, view.lens.outside(at.byDay), day, other: other);
       } else {
-        at.darkSea(canvas, view.lens);
+        at.darkSea(canvas, view.lens, dark);
       }
       canvas.restore();
     };
   },
   front: (read) {
     final at = read(moment);
+    final day = Daylight(at.isOnKnee ? read(morning) : Daylight.code.light);
     return (canvas, view) {
       if (!at.isOnKnee) return;
       canvas
         ..save()
         ..scale(view.size.width / 1920, view.size.height / 1080);
-      at.onPaper(canvas, view.lens);
+      at.onPaper(canvas, view.lens, day);
       canvas.restore();
     };
   },
@@ -189,7 +196,7 @@ final beside = Signal.derived(
   (signals) {
     final at = signals.read(moment);
     if (!at.isDay || at.now >= setsOut) return outOfSight;
-    return at.second.within(at.byDay).onSlide;
+    return at.second.within(at.byDay).onSlide.changed(signals.read(otherPlane));
   },
   initialValue: outOfSight,
   debugLabel: "beside",

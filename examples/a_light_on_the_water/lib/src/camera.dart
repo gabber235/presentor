@@ -56,48 +56,63 @@ Shot Function(V3, double, double, double, double) _over(double now) {
 /// anew for every moment.
 ShotPath path(double now) {
   final over = _over(now);
-  final (chart, leaves) = (
-    over(const V3(-1, -4, 0), 150, 345, -50, 38),
-    [
-      ShotLeg(49.4, 9.6, over(const V3(-7, -11.5, 0), 68, 345, -54, 38)),
-      // Beside the one that sets out, and behind.
-      ShotLeg(58.3, 5.5, _withHim(over, now, 30, 26, -33, 42)),
-      ShotLeg(60.9, 7.6, _withHim(over, now, 25, .4, -15, 40, above: 3.1)),
-      // Down to the chart, which turns out to be the paper on the knee.
-      ShotLeg(
-        68,
-        10.6,
-        over(
-          Paper.onSea.at(const V3(Paper.line + .03, lineStart + .005, 0)),
-          57,
-          course,
-          -84,
-          40,
-        ),
-      ),
-      ShotLeg(
-        73.8,
-        8.6,
-        _overPaper(over, const V3(.085, -1.13, 1.00), .5, -25.5, 57, .55),
-      ),
-      // At the needle.
-      ShotLeg(
-        87.9,
-        7.2,
-        _overPaper(over, const V3(.150, -.955, .905), 0, -8.5, 33, .49),
-      ),
-    ],
-  );
-  if (now >= setsOut) {
-    return ShotPath(chart, leaves, curve: const Settling());
-  }
   return ShotPath(_still, [
-    // At the light ahead.
     ..._cabin,
-    // Around the two of them.
-    ShotLeg(38.1, 10.2, _of(const V3(3.4, -3.2, .1), 25, 152, -19, 37)),
-    ShotLeg(44.2, 10, chart),
-    ...leaves,
+    ShotLeg(
+      38.1,
+      10.2,
+      _of(const V3(3.4, -3.2, .1), 25, 152, -19, 37),
+      name: "Around the two",
+    ),
+    ShotLeg(
+      44.2,
+      10,
+      over(const V3(-1, -4, 0), 150, 345, -50, 38),
+      name: "Down on the chart",
+    ),
+    ShotLeg(
+      49.4,
+      9.6,
+      over(const V3(-7, -11.5, 0), 68, 345, -54, 38),
+      name: "The island",
+    ),
+    ShotLeg(
+      58.3,
+      5.5,
+      _withHim(over, now, 30, 26, -33, 42),
+      name: "Beside the plane",
+    ),
+    ShotLeg(
+      60.9,
+      7.6,
+      _withHim(over, now, 25, .4, -15, 40, above: 3.1),
+      name: "Behind the plane",
+    ),
+    // Down to the chart, which turns out to be the paper on the knee.
+    ShotLeg(
+      68,
+      10.6,
+      over(
+        Paper.onSea.at(const V3(Paper.line + .03, lineStart + .005, 0)),
+        57,
+        course,
+        -84,
+        40,
+      ),
+      name: "Down to the line",
+    ),
+    ShotLeg(
+      73.8,
+      8.6,
+      _overPaper(over, const V3(.085, -1.13, 1.00), .5, -25.5, 57, .55),
+      name: "The knee",
+    ),
+    ShotLeg(
+      87.9,
+      7.2,
+      _overPaper(over, const V3(.150, -.955, .905), 0, -8.5, 33, .49),
+      name: "The needle",
+    ),
   ], curve: const Settling());
 }
 
@@ -141,20 +156,56 @@ final _cabin = [
     3.2,
     6.6,
     _inCabin(const V3(-.05, -.985, 1.055), -13.5, 1.6, 38, 1.6),
+    name: "The light ahead",
   ),
-  // At the fuel gauges.
-  ShotLeg(7.5, 5.6, _inCabin(const V3(.17, -.86, .84), 15.5, -31.5, 21, .58)),
-  // Over the side, and along the wing.
-  ShotLeg(11.6, 6.2, _inCabin(const V3(-.30, -.76, .92), -20, -33, 46, 1.4)),
-  ShotLeg(14.6, 5.4, _inCabin(const V3(-.34, -.79, .91), -33, -20, 50, 1.4)),
-  // At the one point of light.
-  ShotLeg(16.6, 7.2, _inCabin(const V3(-.07, -.94, 1.00), -11.5, .9, 32, 1.6)),
-  // Up to the stars, and to the light again as the plane leans towards it.
-  ShotLeg(23.4, 7.6, _inCabin(const V3(-.02, -.96, 1.06), -9, 5.4, 45, 1.6)),
-  ShotLeg(29.6, 6.2, _inCabin(const V3(0, -.97, 1.05), -5.5, 1.5, 43, 1.8)),
-  // Out of the cabin, and over the wing.
-  ShotLeg(34.7, 4.4, _inCabin(const V3(-1.75, -1.7, 1.28), -3, -13, 47, 1.8)),
-  ShotLeg(36.3, 4.7, _inCabin(const V3(-2.75, -.50, .86), 4, -74, 42, .80)),
+  ShotLeg(
+    7.5,
+    5.6,
+    _inCabin(const V3(.17, -.86, .84), 15.5, -31.5, 21, .58),
+    name: "The fuel gauges",
+  ),
+  ShotLeg(
+    11.6,
+    6.2,
+    _inCabin(const V3(-.30, -.76, .92), -20, -33, 46, 1.4),
+    name: "Over the side",
+  ),
+  ShotLeg(
+    14.6,
+    5.4,
+    _inCabin(const V3(-.34, -.79, .91), -33, -20, 50, 1.4),
+    name: "Along the wing",
+  ),
+  ShotLeg(
+    16.6,
+    7.2,
+    _inCabin(const V3(-.07, -.94, 1.00), -11.5, .9, 32, 1.6),
+    name: "The one point of light",
+  ),
+  ShotLeg(
+    23.4,
+    7.6,
+    _inCabin(const V3(-.02, -.96, 1.06), -9, 5.4, 45, 1.6),
+    name: "The stars",
+  ),
+  ShotLeg(
+    29.6,
+    6.2,
+    _inCabin(const V3(0, -.97, 1.05), -5.5, 1.5, 43, 1.8),
+    name: "Towards the light",
+  ),
+  ShotLeg(
+    34.7,
+    4.4,
+    _inCabin(const V3(-1.75, -1.7, 1.28), -3, -13, 47, 1.8),
+    name: "Out of the cabin",
+  ),
+  ShotLeg(
+    36.3,
+    4.7,
+    _inCabin(const V3(-2.75, -.50, .86), 4, -74, 42, .80),
+    name: "Over the wing",
+  ),
 ];
 
 /// How much of the way to the one that sets out the camera has gone at [now].

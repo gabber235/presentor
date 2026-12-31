@@ -1,13 +1,14 @@
 import "dart:math";
 import "dart:ui";
 
+import "package:presentor/presentor.dart" show SignalReader;
 import "package:presentor_3d/presentor_3d.dart";
 
 import "camera.dart";
 import "chart.dart";
+import "directing.dart";
 import "flight.dart";
 import "knee.dart";
-import "night.dart";
 import "ocean.dart";
 import "pace.dart";
 import "score.dart";
@@ -34,58 +35,104 @@ const _runsIn = Move(65.9, 3.4);
 /// The chart has no shadows, so they come over the paper it turns into.
 const _shadowsCome = Move(74.2, 4.4);
 
-final _sun = const V3(.60, -.30, .74).unit;
+/// The sun of the morning and its sky, as they shine on what lies level.
+class Daylight {
+  /// Takes the daylight from [light], a sun over a level sea.
+  Daylight(this.light)
+    : sun = V3(
+        sin(light.tilt * _degrees) * sin(light.turn * _degrees),
+        -sin(light.tilt * _degrees) * cos(light.turn * _degrees),
+        cos(light.tilt * _degrees),
+      ),
+      _sunLight = light.power * light.sun / cos(code.light.tilt * _degrees),
+      _skyLight = light.power * (1 - light.sun);
 
-final _morning = Hour(
-  sun: _sun,
-  sunPower: 1,
-  sunTint: const V3(1, .88, .70),
+  Daylight._code(this.sun, this._sunLight, this._skyLight, Color color)
+    : light = Light(
+        power: _sunLight * sun.z + _skyLight,
+        sun: _sunLight * sun.z / (_sunLight * sun.z + _skyLight),
+        film: 1,
+        tilt: acos(sun.z) / _degrees,
+        turn: atan2(sun.x, -sun.y) / _degrees,
+        sunColor: color,
+        soft: .8,
+        sky: const Sky(
+          zenith: Color(0xff5383be),
+          horizon: Color(0xffdcf1ff),
+          ground: Color(0xff295569),
+        ),
+      );
+
+  /// The morning as it was drawn for, for the film the sea is shown on too.
+  static final code = Daylight._code(
+    const V3(.60, -.30, .74).unit,
+    2.52,
+    1.065,
+    const Color(0xffffeed4),
+  );
+
+  static const _degrees = pi / 180;
+
+  /// It on what lies level.
+  final Light light;
+
+  /// The way to the sun.
+  final V3 sun;
+
+  /// How strong the sun is straight on, and the sky.
+  final double _sunLight;
+  final double _skyLight;
+
+  /// It on what hangs in the air as [stance].
+  Light on(Stance stance) {
+    final own = stance.wayInside(sun);
+    final sunny = _sunLight * max(own.z, 0);
+    return light.copyWith(
+      power: sunny + _skyLight,
+      sun: sunny / max(sunny + _skyLight, 1e-6),
+      tilt: acos(own.z.clamp(-1.0, 1.0)) / _degrees,
+      turn: atan2(own.x, -own.y) / _degrees,
+    );
+  }
+
+  /// The sky and the sea in it.
+  Hour get hour {
+    final sky = _skyLight / code._skyLight;
+    double tint(double Function(Color color) of) =>
+        of(light.sunColor) / max(of(code.light.sunColor), .01);
+    return _morning(
+      sun,
+      power: _sunLight / code._sunLight,
+      sky: sky,
+      tint: V3(tint((it) => it.r), tint((it) => it.g), tint((it) => it.b)),
+    );
+  }
+}
+
+Hour _morning(
+  V3 sun, {
+  required double power,
+  required double sky,
+  required V3 tint,
+}) => Hour(
+  sun: sun,
+  sunPower: power,
+  sunTint: V3(1 * tint.x, .88 * tint.y, .70 * tint.z),
   sunGlow: 1,
-  zenith: const V3(.066, .215, .53),
-  horizon: const V3(.60, .73, .80),
+  zenith: const V3(.066, .215, .53) * sky,
+  horizon: const V3(.60, .73, .80) * sky,
   cloud: .55,
   steep: 1,
-  deep: const V3(.0030, .030, .064),
+  deep: const V3(.0030, .030, .064) * sky,
   foam: .6,
-  scatter: const V3(.008, .070, .088),
+  scatter: const V3(.008, .070, .088) * sky,
   exposure: 1.75,
   haze: 4600,
 );
 
-/// How strong the sun and the sky are for the film the sea is shown on too.
-const _sunLight = 2.52;
-const _skyLight = 1.065;
-
-/// The light of the morning on what hangs in the air as [stance].
-Light _dayOn(Stance stance) {
-  final own = stance.wayInside(_sun);
-  final sun = _sunLight * own.z;
-  return Light(
-    power: sun + _skyLight,
-    sun: sun / (sun + _skyLight),
-    film: 1,
-    tilt: acos(own.z) * 180 / pi,
-    turn: atan2(own.x, -own.y) * 180 / pi,
-    sunColor: const Color(0xffffeed4),
-    soft: .8,
-    sky: const Sky(
-      zenith: Color(0xff5383be),
-      horizon: Color(0xffdcf1ff),
-      ground: Color(0xff295569),
-    ),
-  );
-}
-
-final _coming = _outside(_level(arrival));
-final _going = _outside(_level(course));
-
 /// Out in the open the haze and the pale wings lighten the shade.
-Light _outside(Stance stance) {
-  final light = _dayOn(stance);
-  return light.copyWith(
-    sky: light.sky.copyWith(zenith: const Color(0xff83a0c2)),
-  );
-}
+Light _outside(Light light) =>
+    light.copyWith(sky: light.sky.copyWith(zenith: const Color(0xff83a0c2)));
 
 /// In the cabin the light off the wings and the walls takes the blue out of
 /// the shade.
@@ -94,9 +141,6 @@ Light _indoors(Light light) =>
 
 Stance _level(double bearing) =>
     Stance.flying(V3.zero, heading: bearing * pi / 180);
-
-/// The moon is gone before the sun comes up on another side.
-final _dark = nightLight.copyWith(sun: 0);
 
 final _firstIn = _wayIn(1, const [(640, 5.5), (60, 5), (18, 2.6)], .3);
 final _secondIn = _wayIn(-1, const [(652, 5.5), (60, 4.2), (18, 1.8)], .5);
@@ -154,22 +198,30 @@ extension Day on Moment {
   /// all there is to see is the wing.
   bool get isDay => dawn > .5;
 
-  /// The way to the sun as the pilot has it.
-  V3 get sunInside => overSea.wayInside(_sun);
+  /// The way to the sun as the pilot has it, in the light of [day].
+  V3 sunInside(Daylight day) => overSea.wayInside(day.sun);
 
-  /// The light on everything that is not sea.
-  Light get light {
+  /// The light on everything that is not sea. It reads only the light of the
+  /// hour that it is.
+  Light light(SignalReader read) {
+    Light byDay(double bearing) =>
+        _outside(Daylight(read(morning)).on(_level(bearing)));
     // Haze by the time the sun gets to the paper, which softens the shadows.
     if (isOnKnee) {
-      final sunny = _indoors(_dayOn(overSea)).copyWith(soft: 1.6);
+      final sunny = _indoors(
+        Daylight(read(morning)).on(overSea),
+      ).copyWith(soft: 1.6);
       final come = this(_shadowsCome);
       return come == 1 ? sunny : Light.lerp(sunny.veiled, sunny, come);
     }
-    if (now >= setsOut) return _going;
+    if (now >= setsOut) return byDay(course);
+    if (dawn == 1) return byDay(arrival);
     final left = this(_moonSets);
-    if (left == 0) return nightLight;
-    if (left < 1) return nightLight.copyWith(sun: nightLight.sun * (1 - left));
-    return dawn == 1 ? _coming : _dark.dawning(_coming, dawn);
+    final dark = read(night);
+    if (left == 0) return dark;
+    // The moon is gone before the sun comes up on another side.
+    if (left < 1) return dark.copyWith(sun: dark.sun * (1 - left));
+    return dark.copyWith(sun: 0).dawning(byDay(arrival), dawn);
   }
 
   /// How light the paint of the plane is. At night what is outside keeps back,
@@ -193,25 +245,30 @@ extension Day on Moment {
   double get _print => (1 - 2.6 * this(_runsIn)).clamp(0, 1);
 
   /// Draws only the sea, as it passes below the one plane.
-  void openSea(Canvas canvas, Lens lens) {
+  void openSea(Canvas canvas, Lens lens, Daylight day) {
     final drift = _out * seaPassed;
     Stock.ready!.ocean.draw(
       canvas,
       lens,
-      _morning,
+      day.hour,
       seconds: clock,
       drift: Offset(drift.x, drift.y),
     );
   }
 
   /// Draws all that is under the planes for [lens].
-  void sea(Canvas canvas, Lens lens) {
+  void sea(
+    Canvas canvas,
+    Lens lens,
+    Daylight day, {
+    Spot other = const Spot(0, 0),
+  }) {
     final stock = Stock.ready!;
     final drift = _out * (seaWaited * _follows);
     stock.ocean.draw(
       canvas,
       lens,
-      _morning,
+      day.hour,
       seconds: clock,
       chart: _chart + (1 - _chart) * allPaper,
       paper: paper,
@@ -226,13 +283,16 @@ extension Day on Moment {
       ..coasts(lens, printed);
     if (printed > 0) _names(canvas, lens, printed);
     _lines(canvas, stock, lens, drawn);
-    for (final stance in [if (now < setsOut) second, byDay]) {
+    for (final stance in [
+      if (now < setsOut) second.movedFor(other, byDay),
+      byDay,
+    ]) {
       final dark = (1 - stance.place.z / 260).clamp(0.0, 1.0);
       if (dark == 0 || now > 54 && now < 56 || isOnKnee) continue;
       canvas.planeShadow(
         lens,
         stance,
-        _sun,
+        day.sun,
         color: const Color(0xFF0B2A3E).withValues(alpha: .42 * dark),
         soft: 2.5,
       );

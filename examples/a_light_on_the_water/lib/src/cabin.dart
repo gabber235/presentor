@@ -7,6 +7,7 @@ import "package:presentor_3d/presentor_3d.dart";
 import "curve.dart";
 import "day.dart";
 import "dials.dart";
+import "directing.dart";
 import "hull.dart";
 import "knee.dart";
 import "space.dart";
@@ -1059,10 +1060,11 @@ final needle = Solid(
         _NeedleShadow.across,
         surface: Surface(Color(0x00ffffff), rough: .9),
       ),
-      follows: Signal.derived(
-        (signals) => signals.read(moment).needleShade,
-        initialValue: outOfSight,
-      ),
+      follows: Signal.derived((signals) {
+        final at = signals.read(moment);
+        if (!at.isOnKnee) return outOfSight;
+        return at.needleShade(Daylight(signals.read(morning)));
+      }, initialValue: outOfSight),
       page: (context) => const CustomPaint(painter: _NeedleShadow()),
     ),
     Solid(
@@ -1080,23 +1082,23 @@ final needle = Solid(
 /// The warmth of the little lamps.
 const _warm = Color(0xffffd1a2);
 
-final _lamps = Shape.group([
+Shape _lampsBurning(double much) => Shape.group([
   for (final (x, z, _) in faces)
     if (faceAt(x, z) + panelOut * .016 + V3.up * (reachAt(x) * 1.30)
         case final at)
       Shape.lamp(
         color: _warm,
-        strength: .1153 * reachAt(x) / .043,
+        strength: .1153 * reachAt(x) / .043 * much,
         radius: 3,
         reach: 1600,
       ).at(switch (spot(at)) {
         (final x, final y, final z) => Spot(x, y, z: z),
       }),
-  const Shape.panel(
+  Shape.panel(
     720,
     20,
     color: _warm,
-    strength: .8866,
+    strength: .8866 * much,
     reach: 900,
   ).at(Spot.facing(0, 500, 650, out: spot(const V3(0, .105, -.17)))),
 ]);
@@ -1105,7 +1107,7 @@ final _lamps = Shape.group([
 final lamps = Solid(
   "lamps",
   plane,
-  (read) => _lamps,
+  (read) => _lampsBurning(read(panelLamps)),
   follows: since(0, plane, until: 42),
   space: around,
 );

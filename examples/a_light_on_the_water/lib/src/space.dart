@@ -104,6 +104,21 @@ class Stance {
     size: size / other.size,
   );
 
+  /// This stance with the change that a place on the slide gets by [change],
+  /// as something has it that stands in [other]. It moves and turns around what
+  /// is up there.
+  Stance movedFor(Spot change, Stance other) {
+    if (change == const Spot(0, 0)) return this;
+    final angle = -change.turn * pi / 180;
+    return Stance(
+      place + other.way(V3(change.x * .001, -change.y * .001, change.z * .001)),
+      right: right.turned(other.up, angle),
+      ahead: ahead.turned(other.up, angle),
+      up: up.turned(other.up, angle),
+      size: size * change.scale,
+    );
+  }
+
   /// The other way round: how what it stands in stands in this.
   Stance get inverse => const Stance(V3.zero).within(this);
 

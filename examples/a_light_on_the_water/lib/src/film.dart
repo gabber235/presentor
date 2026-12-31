@@ -75,7 +75,7 @@ final _first = [
 const _middle = Spot(0, 0);
 
 /// The one that came in with it.
-final _second = Solid(
+final Solid second = Solid(
   "second",
   outOfSight,
   (read) => const Shape.group([]),
@@ -88,7 +88,7 @@ final _second = Solid(
   ],
 );
 
-final _cast = <Actor>[around, ..._first, _second, _edge];
+final _cast = <Actor>[around, ..._first, second, _edge];
 
 /// One chapter of the film. All chapters show the same picture, so nothing
 /// happens on screen where one goes over into the next.

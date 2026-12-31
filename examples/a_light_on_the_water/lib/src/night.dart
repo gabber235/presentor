@@ -43,24 +43,27 @@ const nightLight = Light(
 );
 
 /// The sky and the sea of that night, where the cloud is [clear] and the plane
-/// [low] over the water. From close by the water is black, with only the edge
+/// [low] over the water, with [light] times as much light as there was. From
+/// close by the water is black, with only the edge
 /// of the swell to see.
-Hour _hour(double clear, double low) => Hour(
+Hour _hour(double clear, double low, double light) => Hour(
   sun: const V3(-.35, -.5, .79),
   sunPower: 0,
   sunTint: const V3(.2, .3, .6),
   sunGlow: 0,
-  zenith: const V3(.0044, .0078, .030),
-  horizon: const V3(
-    .0062,
-    .0116,
-    .039,
-  ).towards(const V3(.0105, .0195, .053), clear),
+  zenith: const V3(.0044, .0078, .030) * light,
+  horizon:
+      const V3(
+        .0062,
+        .0116,
+        .039,
+      ).towards(const V3(.0105, .0195, .053), clear) *
+      light,
   cloud: .7 * (1 - clear),
   steep: .8 + .5 * low,
-  deep: const V3(.0012, .0026, .0085) * (1 - .8 * low),
+  deep: const V3(.0012, .0026, .0085) * ((1 - .8 * low) * light),
   foam: .5 * low,
-  scatter: const V3(.0010, .0022, .0060) * (1 + clear),
+  scatter: const V3(.0010, .0022, .0060) * ((1 + clear) * light),
   exposure: 1.9,
   haze: 620 + 3400 * clear,
 );
@@ -92,14 +95,14 @@ extension Night on Moment {
 
   /// Draws the dark sea, the light far away on it, the sky and the propeller
   /// for a camera that stands as [inside] in the plane.
-  void darkSea(Canvas canvas, Lens inside) {
+  void darkSea(Canvas canvas, Lens inside, Light light) {
     final stance = atNight;
     final lens = inside.outside(stance);
     final far = stance.place;
     Stock.ready!.ocean.draw(
       canvas,
       lens,
-      _hour(this(_comesClear), Flight(now).low),
+      _hour(this(_comesClear), Flight(now).low, light.power / nightLight.power),
       seconds: clock,
       lamp: Lamp(
         V3(far.x - 1010, far.y + 5200, 26),

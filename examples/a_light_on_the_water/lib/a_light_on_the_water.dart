@@ -1,5 +1,6 @@
 import "package:presentor/presentor.dart";
 
+import "src/directing.dart";
 import "src/film.dart";
 import "src/stage.dart";
 
@@ -9,5 +10,6 @@ final aLightOnTheWaterDeck = Deck(
   title: "A Light on the Water",
   group: "Examples",
   credit: false,
+  controls: controls,
   slides: [for (final name in chapters.keys) Chapter(name)],
 );
