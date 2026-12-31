@@ -227,6 +227,48 @@ void main() {
     }
   });
 
+  test("the picture gets finer again where nothing ever rests", () {
+    final card = _Card(full: .009, fixed: .004)
+      ..open()
+      ..play(3)
+      ..load = 4
+      ..play(.5);
+    final soft = card.pace.step;
+    expect(soft.dots, lessThan(.9), reason: "The load was too much");
+    card
+      ..load = 1
+      ..steps.clear()
+      ..play(19);
+    expect(card.steps, [soft], reason: "It should be sure of its time first");
+    card.play(100);
+    expect(card.pace.step, (every: 1, dots: 1), reason: "It has time again");
+    for (var at = 1; at < card.steps.length; at++) {
+      expect(
+        card.steps[at].dots / card.steps[at].every,
+        greaterThan(card.steps[at - 1].dots / card.steps[at - 1].every),
+        reason: "It should only get finer, never go to and fro",
+      );
+    }
+  });
+
+  test("a load that comes and goes in a move without end is hardly seen", () {
+    final card = _Card(full: .012)
+      ..open()
+      ..play(1);
+    var isBusy = false;
+    while (card.seconds < 45 * 60) {
+      isBusy = !isBusy;
+      card
+        ..load = isBusy ? 1.6 : 1
+        ..play(isBusy ? 5 : 40);
+    }
+    expect(
+      card.steps.skip(1).where((it) => it.dots == 1),
+      hasLength(inInclusiveRange(1, 3)),
+      reason: "It should try less and less in 45 minutes: ${card.steps}",
+    );
+  });
+
   test("a load that comes back hardly changes the picture", () {
     final card = _Card(full: .012)
       ..open()

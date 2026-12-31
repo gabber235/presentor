@@ -13,11 +13,12 @@ typedef PaceStep = ({int every, double dots});
 /// at every refresh.
 ///
 /// It takes a cheaper step soon after the card falls behind. It tries a finer
-/// one only once everything rests, so a move does not go to and fro between
-/// two paces: the finer picture is the first of the next move. A step that was
-/// too much before has to wait for that until the card has kept up for a
-/// while, and ten times as long after each time it was, so that a load that
-/// has gone does not stay in the picture and one that has not is hardly tried.
+/// one once everything rests, so that the finer picture is the first of the
+/// next move, or while things move on and on once the card has kept up for
+/// twenty seconds. That is one step at a time. A step that was too much before
+/// has to wait until the card has kept up for as long again, and ten times as
+/// long after each time it was, so that a load that has gone does not stay in
+/// the picture and one that has not is hardly tried.
 class Pace {
   /// Creates the pace for a card nothing is known about.
   Pace();
@@ -149,6 +150,7 @@ class _Size {
     if (_pictures.length > _mostPictures) _pictures.remove(_pictures.first);
     _calm += step.every / refreshes;
     _look(_behind, isBehind, _looksAt);
+    if (_calm >= _firstWait) _refine();
   }
 
   void done(Duration work) {
@@ -187,7 +189,11 @@ class _Size {
     _pictures.clear();
   }
 
-  void rest() {
+  void rest() => _refine();
+
+  /// Takes a finer step if the card has kept up for long enough and has time
+  /// for it.
+  void _refine() {
     if (_at == 0 || _behind.length < _looksAt) return;
     if (_behind.contains(true) || _late.contains(true)) return;
     if (_calm < (_waits[_at - 1] ?? 0)) return;
