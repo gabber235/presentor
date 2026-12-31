@@ -668,6 +668,39 @@ uses. A panel's `handle` draws over the slide.
 If you build the widget yourself, call `edit.change(value)` as the value changes
 and `edit.done()` when the gesture ends.
 
+**Blocks on the timeline**
+
+Give a panel a `track` to drag times on the timeline. Each block is a `KnobSpan`
+in the seconds of the `clock` you choose. Studio places it where the talk is
+when that clock gets there.
+
+```dart
+final rain = StudioPanel(
+  title: "Rain",
+  knobs: [from, until],
+  builder: (context, edit) => KnobControl(edit.of(from)),
+  track: (read, edit) => KnobTrack(
+    clock: story,
+    spans: [
+      edit.part(
+        (values) => KnobSpan(values.read(from), values.read(until)),
+        (values, span) =>
+            values.having(from, span.start).having(until, span.end),
+        label: "Shower",
+      ),
+    ],
+  ),
+);
+```
+
+The clock may stop, run backwards, or start again. When it reaches the same
+second more than once, the block is at the time nearest to the playhead, on the
+current slide if possible.
+
+You rarely need your own `StudioControl` class. If you write one, it doesn't
+have to know about the timeline. Implement `TimelineControl` instead when it has
+blocks there.
+
 **Custom values**
 
 A lamp has a position and a glow. To save and edit them as one setting, define a
@@ -712,6 +745,11 @@ class LampKind extends KnobKind<Lamp> {
 it can't, throw a `FormatException` with a message a presenter can understand.
 You can override `show` to format the value and `problemIn` to report a problem
 in a value that loaded.
+
+If `save` returns a map of independent parts with lasting keys, such as the
+moves of a camera, override `hasParts` to return `true`. When two people change
+different parts at the same time in Studio, both changes stay. If they change
+the same part, Studio [asks which version to keep](#choosing-a-version).
 
 `control` builds the control in Settings. The optional `handle` lets the
 presenter drag the lamp. `at` gives its position on the slide, and `move`
@@ -865,6 +903,11 @@ You moved the title to the left. In another copy of the talk, someone moved it
 to the right. When the copies come together, Studio keeps both positions until
 you choose. That's **one choice** with **two versions**.
 
+The same happens without Git. If the title changes in the file while you're
+still dragging it, for example from a second Studio window, your position becomes
+the current version when you let go. The other position stays available to
+choose.
+
 Click the number in the top bar to see the choices beside the slide. **6 to
 choose** means you have six choices left in the talk. A small window shows just
 the number. Use the arrows to move between choices without deciding yet. Choices
@@ -889,9 +932,9 @@ were comparing until you choose.
 
 If the title has moved again, you may see an **Earlier version** as well as the
 **Current version** and **Other version**. The earlier version is the one that
-was in use when the copies last came together. Later changes from other copies
-can add **Other version 1**, **Other version 2**, and so on. Studio shows each
-distinct version once.
+was in use when the two edits met. Later changes from others can add **Other
+version 1**, **Other version 2**, and so on. Studio shows each distinct version
+once.
 
 For a list such as **Authors**, Studio marks rows added, removed, or changed
 compared with the current version. Long comparisons can hide unchanged rows and
