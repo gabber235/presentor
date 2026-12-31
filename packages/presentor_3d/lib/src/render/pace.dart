@@ -12,9 +12,12 @@ typedef PaceStep = ({int every, double dots});
 /// has when the card needs that, while everything flat stays sharp and moves
 /// at every refresh.
 ///
-/// It takes a cheaper step soon after the card falls behind and never takes
-/// the step that was too much again. It tries a finer one only once everything
-/// rests, so a move does not go to and fro between two paces.
+/// It takes a cheaper step soon after the card falls behind. It tries a finer
+/// one only once everything rests, so a move does not go to and fro between
+/// two paces: the finer picture is the first of the next move. A step that was
+/// too much before has to wait for that until the card has kept up for a
+/// while, and ten times as long after each time it was, so that a load that
+/// has gone does not stay in the picture and one that has not is hardly tried.
 class Pace {
   /// Creates the pace for a card nothing is known about.
   Pace();
@@ -32,15 +35,88 @@ class Pace {
   /// be, however long that takes.
   bool isLive = true;
 
-  var _steps = _stepsFor(60);
-  var _refreshes = 60.0;
-  var _dots = 0.0;
-  var _at = 0;
+  /// What is known of each size, the one of now last.
+  final _known = <_Size>[_Size(60, 0)];
+  static const _mostSizes = 6;
+  _Size get _size => _known.last;
 
-  /// The first step that is not known to be too much.
-  var _first = 0;
+  FrameTiming? _before;
+  bool _wasLong = false;
+
+  /// What is drawn now.
+  PaceStep get step => isLive ? _size.step : (every: 1, dots: _finest);
+
+  /// The finest picture has [dots], on a screen that refreshes [refreshes]
+  /// times a second. Another screen or size has a pace of its own, which is
+  /// still there when it comes back.
+  void open({required double refreshes, required double dots}) {
+    final rate = refreshes < 1 ? 60.0 : refreshes;
+    if (dots <= 0 || _size.isLike(rate, dots)) return;
+    final before = _known.where((it) => it.isLike(rate, dots)).firstOrNull;
+    _known
+      ..remove(before)
+      ..add(before ?? _Size(rate, dots));
+    if (_known.length > _mostSizes) _known.removeAt(0);
+  }
+
+  /// One picture was asked for in [frame]: whether the card was [isBehind] by
+  /// then.
+  void asked({required int frame, required bool isBehind}) =>
+      _size.asked(frame, isBehind: isBehind);
+
+  /// The card had the last picture done [work] after it was given.
+  void done(Duration work) => _size.done(work);
+
+  /// What [frames] took. Where the engine itself waits for the card, no
+  /// pictures pile up for [asked] to see: the frame then takes longer than a
+  /// refresh, and the screen misses one right after it or after the frame that
+  /// had to wait for it. A frame that only took long, or a refresh missed for
+  /// another reason, says nothing of the card.
+  void took(List<FrameTiming> frames) {
+    for (final frame in frames) {
+      final before = _before;
+      if (before != null && frame.frameNumber <= before.frameNumber) continue;
+      _before = frame;
+      if (before == null) continue;
+      final refresh = Duration.microsecondsPerSecond / _size.refreshes;
+      final wasLong = _wasLong;
+      _wasLong = before.rasterDuration.inMicroseconds > refresh;
+      final hasMissed = frame._start - before._start > refresh * 1.5;
+      for (final size in _known.toList()) {
+        size.took(
+          before.frameNumber,
+          isLate: hasMissed && (wasLong || _wasLong),
+        );
+      }
+    }
+  }
+
+  /// Everything has come to rest after a move, so the next one may be finer.
+  void rest() => _size.rest();
+}
+
+/// The pace of pictures of one size on one screen.
+class _Size {
+  _Size(this.refreshes, this.dots) : _steps = _stepsFor(refreshes) {
+    final fits = _steps.indexWhere(
+      (it) => dots * it.dots * it.dots / Pace._expected <= it.every / refreshes,
+    );
+    _at = fits < 0 ? _steps.length - 1 : fits;
+  }
+
+  final double refreshes;
+  final double dots;
+  final List<PaceStep> _steps;
+  late int _at;
+
+  PaceStep get step => _steps[_at];
+
+  bool isLike(double refreshes, double dots) =>
+      refreshes == this.refreshes &&
+      dots < this.dots * 1.3 &&
+      dots > this.dots / 1.3;
+
   final _behind = <bool>[];
-
   static const _looksAt = 12;
   static const _tooMany = 3;
 
@@ -51,88 +127,82 @@ class Pace {
   /// Of the last pictures, whether the screen had to wait for them.
   final _late = <bool>[];
   static const _looksBackAt = 36;
-  FrameTiming? _before;
-  bool _wasLong = false;
 
-  /// What is drawn now.
-  PaceStep get step => isLive ? _steps[_at] : (every: 1, dots: _finest);
+  /// How many seconds the card worked on each of the last pictures.
+  final _works = <double>[];
 
-  /// The finest picture has [dots], on a screen that refreshes [refreshes]
-  /// times a second. Another screen or size starts anew.
-  void open({required double refreshes, required double dots}) {
-    final rate = refreshes < 1 ? 60.0 : refreshes;
-    final isSame = rate == _refreshes && dots < _dots * 1.3;
-    if (dots <= 0 || isSame && dots > _dots / 1.3) return;
-    _refreshes = rate;
-    _dots = dots;
-    _steps = _stepsFor(rate);
-    _first = 0;
-    _forget();
-    final fits = _steps.indexWhere(
-      (it) => dots * it.dots * it.dots / _expected <= it.every / rate,
-    );
-    _at = fits < 0 ? _steps.length - 1 : fits;
-  }
+  /// For how many seconds of moves the card has kept up at this step.
+  double _calm = 0;
 
-  /// One picture was asked for in [frame]: whether the card was [isBehind] by
-  /// then.
-  void asked({required int frame, required bool isBehind}) {
+  /// How many seconds of that each step that was too much still has to wait
+  /// before it is tried again.
+  final _waits = <int, double>{};
+  static const _firstWait = 20.0;
+  static const _longer = 10;
+
+  /// The part of the time for a picture that a finer one may take by what is
+  /// known of this one. What else is on the slide needs the card as well.
+  static const _mayTake = .8;
+
+  void asked(int frame, {required bool isBehind}) {
     _pictures.add(frame);
     if (_pictures.length > _mostPictures) _pictures.remove(_pictures.first);
+    _calm += step.every / refreshes;
     _look(_behind, isBehind, _looksAt);
   }
 
-  /// What [frames] took. Where the engine itself waits for the card, no
-  /// pictures pile up for [asked] to see: the frame then takes longer than a
-  /// refresh, and the screen misses one right after it or after the frame that
-  /// had to wait for it. A frame that only took long, or a refresh missed for
-  /// another reason, says nothing of the card.
-  void took(List<FrameTiming> frames) {
-    final refresh = Duration.microsecondsPerSecond / _refreshes;
-    for (final frame in frames) {
-      final before = _before;
-      if (before != null && frame.frameNumber <= before.frameNumber) continue;
-      _before = frame;
-      if (before == null) continue;
-      final wasLong = _wasLong;
-      _wasLong = before.rasterDuration.inMicroseconds > refresh;
-      if (!_pictures.remove(before.frameNumber)) continue;
-      final hasMissed = frame._start - before._start > refresh * 1.5;
-      _look(_late, hasMissed && (wasLong || _wasLong), _looksBackAt);
-    }
+  void done(Duration work) {
+    _works.add(work.inMicroseconds / Duration.microsecondsPerSecond);
+    if (_works.length > _looksBackAt) _works.removeAt(0);
+  }
+
+  void took(int frame, {required bool isLate}) {
+    if (_pictures.remove(frame)) _look(_late, isLate, _looksBackAt);
   }
 
   /// Adds [isBad] to the last [most] looks of [seen], and takes a cheaper step
   /// once too many of them are.
   void _look(List<bool> seen, bool isBad, int most) {
+    if (isBad) _calm = 0;
     seen.add(isBad);
     if (seen.length > most) seen.removeAt(0);
     if (seen.where((it) => it).length < _tooMany) return;
+    if (_at == _steps.length - 1) return _forget();
+    final waited = _waits[_at];
+    _waits[_at] = waited == null ? _firstWait : waited * _longer;
+    _go(_at + 1);
+  }
+
+  void _go(int step) {
+    _at = step;
+    _calm = 0;
     _forget();
-    if (_at == _steps.length - 1) return;
-    _first = ++_at;
   }
 
   /// What was seen of another step says nothing of the one of now.
   void _forget() {
     _behind.clear();
     _late.clear();
+    _works.clear();
     _pictures.clear();
   }
 
-  /// Everything has come to rest after a move, so the next one may be finer.
   void rest() {
-    if (_behind.length < _looksAt || _behind.contains(true)) return;
-    if (_at == _first || _late.contains(true)) return;
-    _forget();
-    _at--;
+    if (_at == 0 || _behind.length < _looksAt) return;
+    if (_behind.contains(true) || _late.contains(true)) return;
+    if (_calm < (_waits[_at - 1] ?? 0)) return;
+    final (every: _, dots: soft) = step;
+    final (:every, dots: fine) = _steps[_at - 1];
+    final work = _works.fold(0.0, max) * fine * fine / (soft * soft);
+    if (work > every / refreshes * _mayTake) return;
+    _go(_at - 1);
   }
 
   /// From the finest to the cheapest: all refreshes in a softer picture, then
   /// every second one, and so on while at least the pace of a film at 60 a
   /// second is left. Only the last steps go below that.
   static List<PaceStep> _stepsFor(double refreshes) {
-    final steps = <PaceStep>[(every: 1, dots: _finest)];
+    final steps = <PaceStep>[(every: 1, dots: Pace._finest)];
     void add(int every, double dots) {
       final (every: before, dots: finer) = steps.last;
       if (dots * dots / every < finer * finer / before * .85) {
@@ -144,7 +214,7 @@ class Pace {
     for (var every = 1; every <= slowest; every++) {
       final isLast = every + 1 > slowest;
       for (final dots in [
-        _finest,
+        Pace._finest,
         .85,
         .7,
         if (isLast) ...[.6, .5],
@@ -161,6 +231,21 @@ class Pace {
 
 extension on FrameTiming {
   int get _start => timestampInMicroseconds(FramePhase.vsyncStart);
+}
+
+/// Calls [tell] with how long the card took, once it has done all that it was
+/// given up to now.
+void whenCardIsDone(void Function(Duration work) tell) {
+  final until = rendererSubmissions.latestSubmission;
+  if (rendererSubmissions.completedThrough >= until) return tell(Duration.zero);
+  final since = Stopwatch()..start();
+  void check() {
+    if (rendererSubmissions.completedThrough < until) return;
+    rendererSubmissions.removeCompletionListener(check);
+    tell(since.elapsed);
+  }
+
+  rendererSubmissions.addCompletionListener(check);
 }
 
 /// Whether the card is behind with the pictures it was given: it always works

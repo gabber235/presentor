@@ -13,6 +13,16 @@ class _Card {
   final double fixed;
   final double refreshes;
 
+  /// How many times as long everything takes while something else also needs
+  /// the card.
+  double load = 1;
+
+  /// The steps it has drawn in, each once until the next.
+  final steps = <PaceStep>[];
+
+  /// The seconds that have been played.
+  double get seconds => _refresh / refreshes;
+
   /// The engine gives a card no more pictures at once than this.
   static const _held = 3;
 
@@ -28,6 +38,7 @@ class _Card {
   void play(double seconds) {
     final until = _refresh + (seconds * refreshes).round();
     for (; _refresh < until; _refresh++) {
+      if (steps.lastOrNull != pace.step) steps.add(pace.step);
       if (_refresh % pace.step.every != 0) continue;
       final now = _refresh / refreshes;
       _done.removeWhere((it) => it <= now);
@@ -35,7 +46,8 @@ class _Card {
       if (_done.length >= _held) continue;
       final dots = pace.step.dots;
       final from = _done.isEmpty ? now : _done.last;
-      _done.add(from + fixed + (full - fixed) * dots * dots);
+      _done.add(from + (fixed + (full - fixed) * dots * dots) * load);
+      pace.done(Duration(microseconds: ((_done.last - now) * 1e6).round()));
       came.add((_done.last * refreshes).ceil());
     }
   }
@@ -82,7 +94,9 @@ class _WaitingEngine {
         missed.add(_refresh);
         continue;
       }
-      pace.asked(frame: ++_frame, isBehind: false);
+      pace
+        ..asked(frame: ++_frame, isBehind: false)
+        ..done(Duration.zero);
       final dots = pace.step.dots;
       final from = _free > now ? _free : now;
       _free = from + (hiccups.contains(_frame) ? .05 : full * dots * dots);
@@ -169,13 +183,90 @@ void main() {
     expect(card.gapsOfLast(120), {1}, reason: "It does hold that");
   });
 
-  test("a step that was too much is not tried again", () {
+  test("a step that is too much is not tried again", () {
     final card = _Card(full: .024, fixed: .003)
       ..open()
       ..play(3);
     final settled = card.pace.step;
-    card.pace.rest();
-    expect(card.pace.step, settled, reason: "The step before failed already");
+    for (var move = 0; move < 270; move++) {
+      card
+        ..pace.rest()
+        ..play(10);
+    }
+    expect(card.steps.skipWhile((it) => it != settled), [
+      settled,
+    ], reason: "The card has no time left for it in a talk of 45 minutes");
+  });
+
+  test("the picture is as fine as before once a load has gone", () {
+    final card = _Card(full: .005)
+      ..open()
+      ..play(3)
+      ..load = 12
+      ..play(.5);
+    expect(
+      card.pace.step.dots,
+      lessThan(.7),
+      reason: "The load was far too much",
+    );
+    card
+      ..load = 1
+      ..steps.clear();
+    for (var move = 0; move < 40; move++) {
+      card
+        ..play(5)
+        ..pace.rest();
+    }
+    expect(card.pace.step, (every: 1, dots: 1), reason: "It has time again");
+    for (var at = 1; at < card.steps.length; at++) {
+      expect(
+        card.steps[at].dots / card.steps[at].every,
+        greaterThan(card.steps[at - 1].dots / card.steps[at - 1].every),
+        reason: "It should only get finer, never go to and fro",
+      );
+    }
+  });
+
+  test("a load that comes back hardly changes the picture", () {
+    final card = _Card(full: .012)
+      ..open()
+      ..play(1);
+    var isBusy = false;
+    while (card.seconds < 45 * 60) {
+      isBusy = !isBusy;
+      card
+        ..load = isBusy ? 1.6 : 1
+        ..play(isBusy ? 5 : 40)
+        ..pace.rest();
+    }
+    final tries = card.steps.skip(1).where((it) => it.dots == 1);
+    expect(
+      tries,
+      hasLength(inInclusiveRange(1, 3)),
+      reason:
+          "It should try 20 seconds, 3 minutes and half an hour after it was "
+          "too much: ${card.steps}",
+    );
+  });
+
+  test("each size keeps its pace while both are shown", () {
+    final pace = Pace();
+    void small({bool isBehind = false}) => pace
+      ..open(refreshes: 60, dots: 640 * 360)
+      ..asked(frame: 1, isBehind: isBehind);
+    void large({bool isBehind = false}) => pace
+      ..open(refreshes: 60, dots: 1920 * 1080)
+      ..asked(frame: 1, isBehind: isBehind);
+    for (var frame = 0; frame < 3; frame++) {
+      small();
+      large(isBehind: true);
+    }
+    final softer = pace.step;
+    expect(softer.dots, lessThan(1), reason: "The large one was too much");
+    small();
+    expect(pace.step.dots, 1, reason: "The small one never was");
+    large();
+    expect(pace.step, softer, reason: "The large one is still too much");
   });
 
   test("two late pictures change nothing", () {
@@ -208,6 +299,23 @@ void main() {
       expect(engine.missed, isEmpty, reason: "No picture is late any more");
     });
   }
+
+  test("a step that is too much is tried less and less where it only shows "
+      "in late pictures", () {
+    final engine = _WaitingEngine(full: .0195);
+    final steps = <PaceStep>[];
+    for (var move = 0; move < 270; move++) {
+      engine
+        ..play(10)
+        ..pace.rest();
+      if (steps.lastOrNull != engine.pace.step) steps.add(engine.pace.step);
+    }
+    expect(
+      steps.where((it) => it.dots == 1).length,
+      lessThanOrEqualTo(3),
+      reason: "In 45 minutes, where nothing tells of the card's work",
+    );
+  });
 
   test("a card that just keeps up keeps every dot", () {
     final engine = _WaitingEngine(full: .0155)..play(6);
