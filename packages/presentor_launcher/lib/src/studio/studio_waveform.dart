@@ -16,6 +16,7 @@ class _SourceView extends StatefulWidget {
 
 class _SourceViewState extends State<_SourceView> {
   PlacedClip? _base;
+  late SeenTalk _seen;
   ClipField? _edge;
   double _origin = 0;
   double _scale = 1;
@@ -242,6 +243,7 @@ class _SourceViewState extends State<_SourceView> {
                           return;
                         }
                         _base = p;
+                        _seen = studio.seen;
                       },
                       onHorizontalDragUpdate: (d) {
                         if (_panOrigin case final start?) {
@@ -258,14 +260,16 @@ class _SourceViewState extends State<_SourceView> {
                         final delta =
                             ((d.globalPosition.dx - _origin) / width * span)
                                 .microseconds;
-                        studio.preview(
-                          delta == Duration.zero
-                              ? null
-                              : studio.sourceEdit(
-                                  original,
-                                  _edge == null ? -delta : delta,
-                                  _edge,
-                                ),
+                        _seen.edit(
+                          () => studio.preview(
+                            delta == Duration.zero
+                                ? null
+                                : studio.sourceEdit(
+                                    original,
+                                    _edge == null ? -delta : delta,
+                                    _edge,
+                                  ),
+                          ),
                         );
                       },
                       onHorizontalDragEnd: (_) {

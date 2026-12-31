@@ -30,6 +30,7 @@ part "studio_editing.dart";
 part "studio_knobs.dart";
 part "studio_notes.dart";
 part "studio_playing.dart";
+part "studio_seen.dart";
 part "studio_timing_edits.dart";
 part "studio_words.dart";
 
@@ -220,6 +221,11 @@ class StudioController extends ChangeNotifier {
   bool _looping = false;
   StudioChange? _preview;
 
+  /// Every [seen] that is still held on to, and the one an edit is made from
+  /// now.
+  final _seen = <WeakReference<SeenTalk>>[];
+  SeenTalk? _madeFrom;
+
   /// The controls as the talk lists them, read once: a panel is the same one
   /// for as long as the studio is open.
   late final List<StudioControl> _talkControls = [
@@ -326,7 +332,7 @@ class StudioController extends ChangeNotifier {
         ? null
         : StudioChange([
             for (final edit in edits) ..._withFollowers(edit).edits,
-          ]);
+          ]).seenIn(_before);
     _show();
   }
 
@@ -507,12 +513,20 @@ class StudioController extends ChangeNotifier {
   /// Whether the studio plays from the playhead.
   bool get playing => _playing;
 
+  /// The talk as it was when the voice being recorded began.
+  SeenTalk? _voiceSeen;
+
   late final _voice = StudioVoiceRecorder(
     session,
     place: (clip, sound, path) async {
       look(null);
-      final applied = await _edit(
-        StudioChange([RowEdit.clip(clip.id, clip)], audio: {sound.hash: path}),
+      final applied = await (_voiceSeen ?? seen).edit(
+        () => _edit(
+          StudioChange(
+            [RowEdit.clip(clip.id, clip)],
+            audio: {sound.hash: path},
+          ),
+        ),
       );
       return applied == null ? _error ?? "The studio file was closed" : null;
     },
@@ -717,12 +731,12 @@ class StudioController extends ChangeNotifier {
           final added = merged.whereNot(
             (conflict) => before.conflicts.any(conflict.isWith),
           );
-          return _say(switch (added.length) {
-            0 when merged.length == 1 => "1 choice changed",
-            0 => "${merged.length} choices changed",
-            1 => "1 new choice to make",
-            final count => "$count new choices to make",
-          });
+          if (added.isNotEmpty) return _sayToChoose(added.length);
+          return _say(
+            merged.length == 1
+                ? "1 choice changed"
+                : "${merged.length} choices changed",
+          );
         }
         if (_sayAnswered(before) || change.isEmpty) return;
         _say(describeChange(change));
@@ -746,7 +760,14 @@ class StudioController extends ChangeNotifier {
             if (!applied.undo.isEmpty) _undo.add(applied.undo);
         }
         _show();
-        if (!_sayAnswered(before) && !outside.isEmpty) {
+        final opened = sent.kind == _Kind.edit
+            ? applied.rows.conflicts.whereNot(
+                (conflict) => before.conflicts.any(conflict.isWith),
+              )
+            : const <StudioConflict>[];
+        if (opened.isNotEmpty) {
+          _sayToChoose(opened.length);
+        } else if (!_sayAnswered(before) && !outside.isEmpty) {
           _say(describeChange(outside));
         }
         sent.done.complete(applied);
@@ -835,6 +856,9 @@ class StudioController extends ChangeNotifier {
     if (_disposed) return;
     notifyListeners();
   }
+
+  void _sayToChoose(int count) =>
+      _say(count == 1 ? "1 new choice to make" : "$count new choices to make");
 
   void _say(String text, {Duration? lasts}) {
     if (_disposed) return;
@@ -981,10 +1005,11 @@ class StudioController extends ChangeNotifier {
   /// Puts back the value the code gives for [cell].
   void unset(StudioCell cell) => _cell(cell, null);
 
-  /// Writes [clip] in place of the clip of its id: only the fields it
-  /// changes, onto the clip the file holds, so what another process
-  /// changed in the others stays. A pick whose cut keeps nothing of the
-  /// library sound it is pinned to ([StudioLayerPins.checkPickCut]) is said
+  /// Writes [clip] in place of the clip of its id: only the fields that differ
+  /// from what the presenter had before them ([seen]), onto the clip the file
+  /// holds, so what another process changed in the others stays. A pick whose
+  /// cut keeps nothing of the library sound it is pinned to
+  /// ([StudioLayerPins.checkPickCut]) is said
   /// as the error and not written.
   void setClip(StudioClip clip) {
     final before = _clip(clip.id);
@@ -1096,6 +1121,7 @@ class StudioController extends ChangeNotifier {
     look(null);
     if (_playing) togglePlay();
     stopPreview();
+    _voiceSeen = seen;
     return _voice.start(key);
   }
 
@@ -1170,6 +1196,7 @@ class StudioController extends ChangeNotifier {
   }) async {
     final kind = everywhere ? _timeline.kinds[key]?.name : null;
     final shared = _layer.library.sounds.containsKey(sound.hash);
+    final before = seen;
     if (!shared || kind != null) {
       final folder = shared
           ? session.file.folders.library
@@ -1177,7 +1204,7 @@ class StudioController extends ChangeNotifier {
       final added = await _share(sound, "$folder/${sound.file}", group: kind);
       if (!added) return false;
     }
-    pin(key, sound);
+    before.edit(() => pin(key, sound));
     return true;
   }
 
@@ -1224,25 +1251,26 @@ class StudioController extends ChangeNotifier {
   }
 
   StudioClip? _clip(String id) =>
-      _layer.clips.where((clip) => clip.id == id).firstOrNull;
+      _before.layer.clips.where((clip) => clip.id == id).firstOrNull;
 
   void _cell(StudioCell cell, Object? value) {
     look(null);
-    final before = _layer.settings.cells[cell];
+    final before = _before.layer.settings.cells[cell];
     if (before == value) return;
     _edit(StudioChange([RowEdit.cell(cell, value)]));
   }
 
   /// Sends [change] as a new edit; gives what it did, or null when it
-  /// could not be written, which [error] says. What of it the file did not
-  /// take, since another process changed it, is said too.
+  /// could not be written, which [error] says. Where the file holds something
+  /// else by then than the presenter had before them ([seen]), it keeps both
+  /// to choose. What of it the file did not take is said too.
   ///
   /// An edit is worked out from what the file holds, so whatever makes one ends
   /// the look at another version first ([look]). One that was made from what is
   /// only looked at would save that along with it, and is refused.
   Future<AppliedChange?> _edit(StudioChange change) async {
     if (_refuses()) return null;
-    final applied = await _send(change, _Kind.edit);
+    final applied = await _send(change.seenIn(_before), _Kind.edit);
     _sayLeftOut("Not saved:", applied);
     return applied;
   }
@@ -1263,6 +1291,10 @@ class StudioController extends ChangeNotifier {
     _lookedAt = null;
     final sent = _Pending(change, kind);
     _pending.add(sent);
+    _seen.removeWhere((seen) => seen.target == null);
+    for (final seen in _seen) {
+      seen.target?._took(change);
+    }
     if (change.audio.isEmpty) _show();
     session.file.apply(change);
     return sent.done.future;

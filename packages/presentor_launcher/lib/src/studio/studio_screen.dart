@@ -186,7 +186,7 @@ class _StudioScreenState extends State<StudioScreen>
 
   final _conflicts = GlobalKey();
 
-  /// Shows what a merge left to choose, in the inspector.
+  /// Shows what there is to choose, in the inspector.
   void _openConflicts() {
     final conflict = _studio.openConflict;
     if (conflict == null) return;
@@ -288,8 +288,9 @@ class _StudioScreenState extends State<StudioScreen>
     final stage = _studio.selectedStage;
     if (stage == null) return;
     final voice = _studio.voiceOf(stage.key);
+    final seen = _studio.seen;
     if (voice != null && !await _confirmReplace(stage.key, voice)) return;
-    await _studio.startRecording(stage.key);
+    await seen.edit(() => _studio.startRecording(stage.key));
   }
 
   final _timeline = GlobalKey();

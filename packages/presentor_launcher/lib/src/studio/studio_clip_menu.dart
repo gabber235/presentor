@@ -68,6 +68,7 @@ Future<void> showClipsMenu(
   Offset point,
 ) async {
   final selected = studio.selected;
+  final seen = studio.seen;
   final muted = studio.placements.every((p) => p.clip.muted);
   final chosen = await _showActions(context, point, [
     _action(
@@ -83,7 +84,7 @@ Future<void> showClipsMenu(
     ),
   ]);
   if (!context.mounted || studio.selected != selected) return;
-  chosen?.call();
+  if (chosen != null) seen.edit(chosen);
 }
 
 /// The same actions from a timeline block and its inspector.

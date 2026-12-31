@@ -13,7 +13,7 @@ extension StudioClipEdits on StudioController {
         !row.containsKey(ClipField.offset.columnName)) {
       return StudioChange([edit]);
     }
-    final clips = _pending.fold(_file, StudioController._written).layer.clips;
+    final clips = _before.layer.clips;
     final original = clips
         .where((clip) => clip.id == edit.key.single)
         .firstOrNull;
@@ -95,11 +95,7 @@ extension StudioClipEdits on StudioController {
       _fieldsEdit(clip, {field});
 
   RowEdit _fieldsEdit(StudioClip clip, Set<ClipField> fields) =>
-      _pending
-          .fold(_file, StudioController._written)
-          .layer
-          .clips
-          .any((row) => row.id == clip.id)
+      _before.holds(StudioTable.clips, [clip.id])
       ? RowEdit.clipFields(clip, fields)
       : RowEdit.clip(clip.id, clip);
 

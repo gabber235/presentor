@@ -241,12 +241,22 @@ class _Dial extends StatefulWidget {
 class _DialState extends State<_Dial> {
   bool _typing = false;
   String? _problem;
+  SeenTalk? _seen;
   final _focus = FocusNode();
 
   @override
   void dispose() {
     _focus.dispose();
     super.dispose();
+  }
+
+  void _begin() => _seen = _seenIn(context);
+
+  void _edit(VoidCallback make) => _seen == null ? make() : _seen!.edit(make);
+
+  void _type() {
+    _begin();
+    setState(() => _typing = true);
   }
 
   void _finish() {
@@ -265,7 +275,7 @@ class _DialState extends State<_Dial> {
       _focus.requestFocus();
       return;
     }
-    widget.onType(value);
+    _edit(() => widget.onType(value));
     _finish();
   }
 
@@ -300,8 +310,9 @@ class _DialState extends State<_Dial> {
               semanticFormatterCallback: widget.show,
               activeColor: StudioColors.accent,
               inactiveColor: ChromeColors.line,
-              onChanged: widget.onDrag,
-              onChangeEnd: widget.onDragEnd,
+              onChangeStart: (_) => _begin(),
+              onChanged: (value) => _edit(() => widget.onDrag(value)),
+              onChangeEnd: (value) => _edit(() => widget.onDragEnd(value)),
             ),
           ),
         ),
@@ -334,7 +345,7 @@ class _DialState extends State<_Dial> {
           Tooltip(
             message: widget.tooltip,
             child: InkWell(
-              onTap: () => setState(() => _typing = true),
+              onTap: _type,
               borderRadius: BorderRadius.circular(6),
               child: Container(
                 alignment: Alignment.center,
@@ -569,6 +580,7 @@ class _Music extends StatelessWidget {
 
   Future<void> _choose(BuildContext context, List<StudioTarget> targets) async {
     final clip = placed.clip;
+    final seen = studio.seen;
     final target = await showDialog<StudioTarget>(
       context: context,
       builder: (_) => _TargetPicker(
@@ -580,8 +592,10 @@ class _Music extends StatelessWidget {
     );
     final now = studio.placement?.clip;
     if (target == null || now == null || now.id != clip.id) return;
-    studio.setClip(
-      now.copyWith(until: () => target == _free ? null : target.key),
+    seen.edit(
+      () => studio.setClip(
+        now.copyWith(until: () => target == _free ? null : target.key),
+      ),
     );
   }
 

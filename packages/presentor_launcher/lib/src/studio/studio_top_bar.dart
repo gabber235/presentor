@@ -17,7 +17,7 @@ class _TopBar extends StatelessWidget {
   /// without that.
   final VoidCallback? onSettings;
 
-  /// Shows what a merge left to choose.
+  /// Shows what there is to choose.
   final VoidCallback onConflicts;
 
   /// Shows the takes or the talk, or null where no takes are kept.

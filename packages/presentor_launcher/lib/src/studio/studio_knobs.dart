@@ -4,13 +4,16 @@ part of "studio_controller.dart";
 /// a handle until it is let go, given up on, or goes away. The studio has one
 /// at a time and is the only one to begin and end it.
 class _KnobChange {
-  _KnobChange(this.host, this.knobs, this.start);
+  _KnobChange(this.host, this.knobs, this.start, this.seen);
 
   /// The control or handle that makes it.
   final Object host;
   final List<Knob<Object>> knobs;
   final KnobValues start;
   late KnobValues now = start;
+
+  /// The talk as it was when the change began.
+  final SeenTalk seen;
 
   /// The knobs that are changed: what another process writes to the others
   /// in the meantime stays.
@@ -81,13 +84,19 @@ extension StudioKnobs on StudioController {
   ///
   /// The slide and the timeline stay as they are while a change goes on, so
   /// what is held stays under the pointer also when the slide gets shorter.
+  /// Whoever makes the change keeps the values it began with, and what someone
+  /// else saves meanwhile shows on the slide.
   KnobEdit<KnobValues> editOf(StudioControl control, {Object? host}) {
     final by = host ?? control;
     return KnobEdit(
       label: control.label,
-      value: () => _valuesIn(_knobsNow, control.knobs),
+      value: () => switch (_knobChange) {
+        final change? when change.host == by => change.now,
+        _ => _valuesIn(_knobsNow, control.knobs),
+      },
       original: () => _valuesIn(deck.overrides, control.knobs),
       problem: () => _problemsOf(control),
+      onStart: () => _startKnobs(by, control.knobs),
       onChange: (values) => _changeKnobs(by, control.knobs, values),
       onDone: () => _endKnobs(by),
       onCancel: () => _endKnobs(by, keep: false),
@@ -107,7 +116,8 @@ extension StudioKnobs on StudioController {
   /// Whether the slide in the preview read [knob]. Where it is not known, it
   /// did.
   bool isRead(Knob<Object> knob) =>
-      slideData?.signals.knobSettings.any((one) => one.name == knob.name) ?? true;
+      slideData?.signals.knobSettings.any((one) => one.name == knob.name) ??
+      true;
 
   static KnobValues _valuesIn(Overrides overrides, List<Knob<Object>> knobs) =>
       KnobValues.saved(
@@ -115,20 +125,27 @@ extension StudioKnobs on StudioController {
         (knob) => overrides.valueOf(StudioSetting.knob, knob.name),
       );
 
-  void _changeKnobs(Object host, List<Knob<Object>> knobs, KnobValues values) {
+  void _startKnobs(Object host, List<Knob<Object>> knobs) {
     if (recording || _closed || _givenUp == host) return;
-    if (_knobChange?.host != host) {
-      _keepKnobs();
+    if (_knobChange?.host == host) return;
+    _keepKnobs();
+    look(null);
+    _knobChange = _KnobChange(host, knobs, _valuesIn(_saved, knobs), seen);
+    cancelGesture = () {
+      _endKnobs(host, keep: false);
+      _givenUp = host;
+    };
+  }
+
+  void _changeKnobs(Object host, List<Knob<Object>> knobs, KnobValues values) {
+    _startKnobs(host, knobs);
+    final change = _knobChange;
+    if (change == null || change.host != host) return;
+    if (identical(change.now, change.start)) {
       if (_playing) togglePlay();
-      look(null);
       _pinPlayhead();
-      _knobChange = _KnobChange(host, knobs, _valuesIn(_saved, knobs));
-      cancelGesture = () {
-        _endKnobs(host, keep: false);
-        _givenUp = host;
-      };
     }
-    _knobChange!.now = values;
+    change.now = values;
     _tryKnobs();
     _notify();
   }
@@ -158,12 +175,32 @@ extension StudioKnobs on StudioController {
           _same(change.now.savedOf(knob), code.savedOf(knob))
               ? null
               : change.now.savedOf(knob),
+          parts: _partsOf(knob, code.savedOf(knob)),
         ),
     ];
     _tryKnobs();
-    if (edits.isNotEmpty) return unawaited(_edit(StudioChange(edits)));
+    if (edits.isNotEmpty) {
+      return change.seen.edit(() => unawaited(_edit(StudioChange(edits))));
+    }
     if (_ahead == null) _pin = null;
     _notify();
+  }
+
+  /// [saved], a value of [knob], by its parts, or null where it has none.
+  static Map<String, Object?>? _partsOf(Knob<Object> knob, Object saved) =>
+      knob.kind.hasParts && saved is Map<String, Object?> ? saved : null;
+
+  /// What [change] and whoever saved another value of [knob] meanwhile make
+  /// of it, as long as it goes on.
+  Object _metOf(_KnobChange change, Knob<Object> knob) {
+    final mine = change.now.savedOf(knob);
+    final (was, ours, theirs) = (
+      _partsOf(knob, change.start.savedOf(knob)),
+      _partsOf(knob, mine),
+      _partsOf(knob, _valuesIn(_saved, [knob]).savedOf(knob)),
+    );
+    if (was == null || ours == null || theirs == null) return mine;
+    return meetParts(was, ours, theirs).ours;
   }
 
   /// Works out what the talk plays with now, with the change that goes on.
@@ -174,7 +211,7 @@ extension StudioKnobs on StudioController {
         : Overrides({
             ..._saved.cells,
             for (final knob in change.changed)
-              StudioSetting.knob.on(knob.name): change.now.savedOf(knob),
+              StudioSetting.knob.on(knob.name): _metOf(change, knob),
           });
   }
 

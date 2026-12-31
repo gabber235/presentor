@@ -4,7 +4,7 @@ final _tight = IconButton.styleFrom(
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
 );
 
-/// What a git merge left with more than one version, one at a time: what it is
+/// What two people or two branches edited differently, one at a time: what it is
 /// and where, and each version to look at on the slide and to choose.
 class _ConflictPanel extends StatefulWidget {
   const _ConflictPanel({
@@ -79,7 +79,7 @@ class _ConflictPanelState extends State<_ConflictPanel> {
       return "Only the current version is available. You can decide later.";
     }
     return [
-      "Different copies of this talk had different edits here.",
+      "There are different edits here.",
       if (!_studio.playing && !_studio.recording) "Hover to compare.",
     ].join(" ");
   }
@@ -419,7 +419,7 @@ class _VersionValue extends StatelessWidget {
         setting?.value.load(_valueIn(_conflict, side));
     final value = read(version.side);
     if (studio.knobOfConflict(_conflict) case final knob?) {
-      if (knob.kind is TextKind) {
+      if (knob.kind is TextKind || knob.kind.hasParts) {
         final coded = studio.codedValueOf(knob);
         String say(ConflictVersion version) {
           final value = read(version.side) ?? coded;

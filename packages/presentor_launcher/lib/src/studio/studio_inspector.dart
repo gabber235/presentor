@@ -10,7 +10,7 @@ class _Inspector extends StatelessWidget {
   final StudioController studio;
   final Future<void> Function() onRecord;
 
-  /// The key of what a merge left to choose, to bring it into view.
+  /// The key of what there is to choose, to bring it into view.
   final GlobalKey conflicts;
 
   @override
