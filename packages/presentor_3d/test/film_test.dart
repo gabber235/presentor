@@ -1,4 +1,3 @@
-import "dart:convert";
 import "dart:io";
 import "dart:math";
 import "dart:typed_data";
@@ -139,7 +138,7 @@ Future<List<Uint8List>> _film(
   );
   final dots = Uint8List.fromList(raw!.stdout as List<int>);
   const size = 160 * 90 * 3;
-  expect(dots, isNotEmpty, reason: utf8.decode(raw.stderr as List<int>));
+  expect(dots, isNotEmpty, reason: "${raw.stderr}");
   return [
     for (var at = 0; at < dots.length; at += size)
       Uint8List.sublistView(dots, at, at + size),

@@ -16,12 +16,8 @@ class _Nearer extends Slide {
   static final _box = Solid(
     "box",
     const Spot(960, 540),
-    (read) => const Shape.box(
-      500,
-      500,
-      60,
-      surface: Surface(Color(0xff2f6fb0)),
-    ),
+    (read) =>
+        const Shape.box(500, 500, 60, surface: Surface(Color(0xff2f6fb0))),
     space: _room,
     page: (context) => const Center(child: Text("A page")),
   );
