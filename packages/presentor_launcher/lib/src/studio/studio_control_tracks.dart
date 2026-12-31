@@ -1,10 +1,15 @@
 part of "studio_controller.dart";
 
-/// A control with what it has on the timeline.
-typedef ControlTrack = ({StudioControl control, KnobTrack track});
+/// A control with what it has on the timeline, and from when to when each
+/// block of it goes on, by its place in the track.
+typedef ControlTrack = ({
+  TimelineControl control,
+  KnobTrack track,
+  Map<int, KnobSpan> spans,
+});
 
 /// The blocks that the controls of the talk have on the timeline
-/// ([StudioControl.trackOf]).
+/// ([TimelineControl.trackOf]).
 extension StudioControlTracks on StudioController {
   /// The slide that is shown with its signals, for the controls that follow
   /// it, or null before the first one.
@@ -29,39 +34,96 @@ extension StudioControlTracks on StudioController {
     final here = shownSlide;
     if (here == null) return const [];
     return [
-      for (final control in [...controlsOf(here), ...controlsOfTalk])
+      for (final control in [
+        ...controlsOf(here),
+        ...controlsOfTalk,
+      ].whereType<TimelineControl>())
         if (_trackOf(control, read) case final track?
             when track.spans.isNotEmpty)
-          (control: control, track: track),
+          track,
     ];
   }
 
-  KnobTrack? _trackOf(StudioControl control, SignalReader read) {
+  ControlTrack? _trackOf(TimelineControl control, SignalReader read) {
     try {
-      return control.trackOf(read, editOf(control, host: (control, "track")));
+      final track = control.trackOf(
+        read,
+        editOf(control, host: (control, "track")),
+      );
+      if (track == null) return null;
+      return (
+        control: control,
+        track: track,
+        spans: {
+          for (final (index, edit) in track.spans.indexed)
+            if (edit.value case final span
+                when span.start.isFinite && span.end.isFinite)
+              index: span,
+        },
+      );
     } on Object catch (error, stack) {
-      if (_failedTracks.add(control)) {
-        FlutterError.reportError(
-          FlutterErrorDetails(
-            exception: error,
-            stack: stack,
-            library: "presentor",
-            context: ErrorDescription(
-              'while making the track of the control "${control.label}"',
-            ),
-          ),
-        );
-      }
+      _reportTrack(
+        control,
+        error,
+        stack,
+        'while making the track of the control "${control.label}"',
+      );
       return null;
     }
   }
 
+  /// Tells of what went wrong with the track or the clock [about], once.
+  void _reportTrack(
+    Object about,
+    Object error,
+    StackTrace stack,
+    String during,
+  ) {
+    if (!_failedTracks.add(about)) return;
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: "presentor",
+        context: ErrorDescription(during),
+      ),
+    );
+  }
+
+  /// The second at which there is most to see of the block at [index] of [of],
+  /// or null where the talk does not say or fails to.
+  double? looksAt(ControlTrack of, int index) {
+    try {
+      final at = of.track.looksAt?.call(index);
+      return at != null && at.isFinite ? at : null;
+    } on Object catch (error, stack) {
+      _reportTrack(
+        of.control,
+        error,
+        stack,
+        'while asking where to look at "${of.control.label}"',
+      );
+      return null;
+    }
+  }
+
+  /// When the slide shown lasts, or null without one.
+  ({Duration start, Duration end})? get timeOfSlide {
+    final stages = _timeline.stages.where(
+      (stage) => stage.position.slide == shownSlide,
+    );
+    if (stages.isEmpty) return null;
+    return (start: stages.first.start, end: stages.last.end);
+  }
+
   /// What [clock] shows along the talk, or null while it is still read for
   /// the first time. After a change it is the one of before until the new one
-  /// was read.
+  /// was read, and stays that where the clock fails.
   ClockReading? clockOf(Signal<double> clock) {
     final known = _clocks[clock];
-    if (!identical(known?.play, _play) && !_reads.containsKey(clock)) {
+    if (!identical(known?.play, _play) &&
+        !identical(_failedClocks[clock], _play) &&
+        !_reads.containsKey(clock)) {
       final next = ClockReading(_play, clock);
       _reads[clock] = (next, next.reading(before: known).iterator);
       _readClocks();
@@ -76,11 +138,21 @@ extension StudioControlTracks on StudioController {
       final spent = Stopwatch()..start();
       for (final MapEntry(key: clock, value: (next, reading))
           in _reads.entries.toList()) {
-        while (reading.moveNext()) {
-          if (spent.elapsed > StudioController.slice) return _readClocks();
+        try {
+          while (reading.moveNext()) {
+            if (spent.elapsed > StudioController.slice) return _readClocks();
+          }
+          _clocks[clock] = next;
+        } on Object catch (error, stack) {
+          _failedClocks[clock] = next.play;
+          _reportTrack(
+            clock,
+            error,
+            stack,
+            "while reading the clock of a track along the talk",
+          );
         }
         _reads.remove(clock);
-        _clocks[clock] = next;
       }
       _notify();
     });

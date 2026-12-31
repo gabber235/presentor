@@ -10,7 +10,7 @@ import "package:presentor_3d/src/studio/path_map.dart";
 import "package:presentor_3d/src/studio/space_handle.dart";
 
 /// What Studio changes of the path the camera of [space] takes.
-class PathKnob extends Knob<PathEdits> {
+class PathKnob extends Knob<PathEdits> implements TimelineControl {
   /// Creates the knob of [space].
   PathKnob(this.space, String name, {super.label})
     : super(name, const PathEdits(), kind: PathKind(space));
@@ -188,9 +188,15 @@ class PathKind extends KnobKind<PathEdits> {
   };
 
   @override
+  bool get hasParts => true;
+
+  @override
   String show(PathEdits value) => value.byName.isEmpty
       ? "Talk default"
-      : "Changed: ${value.byName.keys.join(", ")}";
+      : [
+          for (final MapEntry(:key, :value) in value.byName.entries)
+            "$key: ${value.words}",
+        ].join("; ");
 
   @override
   Widget control(BuildContext context, KnobEdit<PathEdits> edit) =>
@@ -204,6 +210,26 @@ class PathKind extends KnobKind<PathEdits> {
           );
         },
       );
+}
+
+extension on LegEdit {
+  /// What it changes, in the words of the settings of a shot.
+  String get words => [
+    for (final (label, change, unit) in [
+      ("Starts", start, " s"),
+      ("Lasts", length, " s"),
+      ("Right", aside, " ×"),
+      ("Up", up, " ×"),
+      ("Back", back, " ×"),
+      ("Turn", -turn, "°"),
+      ("Tilt", tilt, "°"),
+      ("Lean", lean, "°"),
+      ("Distance", far - 1, " ×"),
+      ("Lens", lens, "°"),
+    ])
+      if (change != 0)
+        "$label ${change > 0 ? "+" : ""}${NumberKind(unit: unit).show(change)}",
+  ].join(", ");
 }
 
 /// What [builder] builds once the slide shows [space], which it may do only

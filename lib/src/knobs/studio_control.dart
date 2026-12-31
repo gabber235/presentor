@@ -9,6 +9,8 @@ import "package:presentor/presentor.dart";
 /// fitting control, or a [StudioPanel] of the talk's own over several of
 /// them. [Slide.controls] lists those of a slide and [Deck.controls] those of
 /// the whole talk.
+///
+/// One that also has blocks to drag on the timeline is a [TimelineControl].
 abstract interface class StudioControl {
   /// What Studio calls it.
   String get label;
@@ -27,10 +29,14 @@ abstract interface class StudioControl {
   /// for nothing. It fills the slide, or the [KnobSpace] that names one of
   /// [knobs], and is measured in its units.
   Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit);
+}
 
+/// A [StudioControl] with blocks on the timeline to drag, such as the moves
+/// of a camera. A [StudioPanel] is one where it has a [StudioPanel.track].
+abstract interface class TimelineControl implements StudioControl {
   /// What there is to drag on the timeline to change the knobs there, or null
-  /// for nothing. It is worked out from the slide shown, whose signals [read]
-  /// gives.
+  /// for nothing now. It is worked out from the slide shown, whose signals
+  /// [read] gives.
   KnobTrack? trackOf(SignalReader read, KnobEdit<KnobValues> edit);
 }
 
@@ -87,8 +93,10 @@ class KnobTrack {
   });
 
   /// The seconds in which the spans are told, such as those of the story. They
-  /// can run as they like: Studio puts a block where the talk is while the
-  /// clock is in it.
+  /// can run as they like, also stand still, go back or start again: Studio
+  /// puts a block where the talk is while the clock is in it. Where the clock
+  /// comes by more than once, that is the time the playhead is in, or else the
+  /// nearest one, on the slide that is shown if it is there.
   final Signal<double> clock;
 
   /// A block each, called as its label says.
@@ -146,7 +154,7 @@ class KnobTrack {
 /// else to do. A widget drawn from nothing gets the same by calling
 /// [KnobEdit.change] and [KnobEdit.done].
 @immutable
-class StudioPanel implements StudioControl {
+class StudioPanel implements TimelineControl {
   /// Creates a panel called [title].
   const StudioPanel({
     required this.title,
@@ -195,7 +203,11 @@ class StudioPanel implements StudioControl {
   @override
   KnobTrack? trackOf(SignalReader read, KnobEdit<KnobValues> edit) =>
       track == null
-      ? knobs.map((knob) => knob.trackOf(read, edit)).nonNulls.firstOrNull
+      ? knobs
+            .whereType<TimelineControl>()
+            .map((knob) => knob.trackOf(read, edit))
+            .nonNulls
+            .firstOrNull
       : track!(read, edit);
 }
 

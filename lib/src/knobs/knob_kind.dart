@@ -63,6 +63,12 @@ abstract class KnobKind<T extends Object> {
   /// [value] as JSON: a number, a text, a switch, or a list or map of them.
   Object save(T value);
 
+  /// Whether [save] gives a map of parts that stand on their own, each by a
+  /// key that stays, such as the moves of a camera. Two people who change
+  /// another part of it at once then both keep theirs, and are asked only
+  /// about a part both changed.
+  bool get hasParts => false;
+
   /// [value] in a few words.
   String show(T value) => "${save(value)}";
 

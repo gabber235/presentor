@@ -250,9 +250,6 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   Widget? buildHandle(BuildContext context, KnobEdit<KnobValues> edit) =>
       kind.handle(context, _in(edit));
 
-  @override
-  KnobTrack? trackOf(SignalReader read, KnobEdit<KnobValues> edit) => null;
-
   KnobEdit<T> _in(KnobEdit<KnobValues> edit) => KnobEdit(
     label: label,
     spoken: label == edit.label ? edit.spoken : "${edit.spoken}, $label",
@@ -261,6 +258,7 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
     value: () => edit.value.read(this),
     original: () => edit.original.read(this),
     problem: () => edit.value.warningOf(this),
+    onStart: edit.start,
     onChange: (value) => edit.change(edit.value.having(this, value)),
     onDone: edit.done,
     onCancel: edit.cancel,

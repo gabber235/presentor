@@ -4,6 +4,7 @@ part of "studio_timeline_view.dart";
 typedef _SpanPlace = ({
   ControlTrack of,
   int index,
+  ClockRun run,
   Duration start,
   Duration end,
   int row,
@@ -12,24 +13,36 @@ typedef _SpanPlace = ({
 /// The blocks of the controls of the talk, such as the ways of a camera.
 extension _ControlBlocks on _TimelineViewState {
   /// Reads the blocks of all controls and gives each a row in which it lies
-  /// over none of the others. While one is dragged all keep their row.
+  /// over none of the others. While one is dragged all keep their row and the
+  /// time the clock comes by them.
   void _placeSpans(SignalReader? read) {
     final tracks = read == null
         ? const <ControlTrack>[]
         : _studio.controlTracks(read);
     final spans =
-        <({ControlTrack of, int index, Duration start, Duration end})>[];
+        <
+          ({
+            ControlTrack of,
+            int index,
+            ClockRun run,
+            Duration start,
+            Duration end,
+          })
+        >[];
+    final held = {
+      if (_studio.changesKnobs)
+        for (final place in _spans) (place.of.control, place.index): place.run,
+    };
+    final slide = _studio.timeOfSlide;
     for (final of in tracks) {
       final clock = _studio.clockOf(of.track.clock);
       if (clock == null) continue;
-      for (final (index, edit) in of.track.spans.indexed) {
-        final KnobSpan(:start, :end) = edit.value;
-        spans.add((
-          of: of,
-          index: index,
-          start: clock.when(start),
-          end: clock.when(end),
-        ));
+      for (final MapEntry(key: index, value: span) in of.spans.entries) {
+        final run =
+            held[(of.control, index)] ??
+            clock.runOf(span, near: _studio.playhead, slide: slide);
+        final (:start, :end) = run.place(span);
+        spans.add((of: of, index: index, run: run, start: start, end: end));
       }
     }
     mergeSort(spans, compare: (a, b) => a.start.compareTo(b.start));
@@ -44,10 +57,11 @@ extension _ControlBlocks on _TimelineViewState {
     _spanRows = rows;
     _controlTracks = tracks;
     _spans = [
-      for (final (:of, :index, :start, :end) in spans)
+      for (final (:of, :index, :run, :start, :end) in spans)
         (
           of: of,
           index: index,
+          run: run,
           start: start,
           end: end,
           row: rows[(of.control, index)]!,
@@ -64,10 +78,8 @@ extension _ControlBlocks on _TimelineViewState {
     bool Function(Duration, Duration) seen,
   ) sync* {
     final height = _rowHeight(_Track.controls);
-    for (final (:of, :index, :start, :end, :row) in _spans) {
-      final edit = of.track.spans[index];
-      final clock = _studio.clockOf(of.track.clock);
-      if (clock == null || !seen(start, end)) continue;
+    for (final (:of, :index, :run, :start, :end, :row) in _spans) {
+      if (!seen(start, end)) continue;
       final top = row * (height + _TimelineViewState._rowGap);
       yield Positioned(
         key: ValueKey((of.control, "span", index)),
@@ -76,19 +88,17 @@ extension _ControlBlocks on _TimelineViewState {
         top: top,
         height: height,
         child: _SpanBlock(
-          edit: edit,
+          edit: of.track.spans[index],
+          isBackwards: run.isBackwards,
           isChosen: index == of.track.chosen,
           hidden: max(0, -_x(start)),
           onHover: (over) => _studio.pointAt(over ? of.control : null),
           onTake: () => _studio.pointAt(of.control, taken: true),
-          onTap: () => _studio.seek(
-            clock.when(of.track.looksAt?.call(index) ?? edit.value.end),
-            sound: false,
-          ),
-          later: (seconds, dx, {required snaps}) {
-            final to = clock.when(seconds) + _span(dx);
-            return clock.at(snaps ? _snap(to) : to);
-          },
+          onTap: () => _studio.seek(switch (_studio.looksAt(of, index)) {
+            final second? => run.when(second),
+            null => end,
+          }, sound: false),
+          later: (seconds, dx) => run.at(_snap(run.when(seconds) + _span(dx))),
         ),
       );
     }
@@ -101,6 +111,7 @@ extension _ControlBlocks on _TimelineViewState {
 class _SpanBlock extends StatefulWidget {
   const _SpanBlock({
     required this.edit,
+    required this.isBackwards,
     required this.isChosen,
     required this.hidden,
     required this.onHover,
@@ -110,6 +121,9 @@ class _SpanBlock extends StatefulWidget {
   });
 
   final KnobEdit<KnobSpan> edit;
+
+  /// Whether the clock goes back in it, so its left side is where it ends.
+  final bool isBackwards;
 
   /// Whether it is the one the slide shows and changes.
   final bool isChosen;
@@ -124,7 +138,7 @@ class _SpanBlock extends StatefulWidget {
   final VoidCallback onTap;
 
   /// The second of the clock that lies a drag of [dx] after one.
-  final double Function(double seconds, double dx, {required bool snaps}) later;
+  final double Function(double seconds, double dx) later;
 
   @override
   State<_SpanBlock> createState() => _SpanBlockState();
@@ -162,13 +176,14 @@ class _SpanBlockState extends State<_SpanBlock> with HoldsEdit {
     final (:from, :part, by: before) = _taken!;
     final by = before + details.delta.dx;
     _taken = (from: from, part: part, by: by);
-    double later(double seconds) => widget.later(seconds, by, snaps: true);
+    double later(double seconds) => widget.later(seconds, by);
     edit.change(switch (part) {
       _SpanPart.start => KnobSpan(min(later(from.start), from.end), from.end),
       _SpanPart.end => KnobSpan(from.start, max(later(from.end), from.start)),
       _SpanPart.whole => () {
-        final start = later(from.start);
-        return KnobSpan(start, start + from.end - from.start);
+        final left = widget.isBackwards ? from.end : from.start;
+        final by = later(left) - left;
+        return KnobSpan(from.start + by, from.end + by);
       }(),
     });
   }
@@ -209,14 +224,15 @@ class _SpanBlockState extends State<_SpanBlock> with HoldsEdit {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final edge = min(_edge, box.maxWidth / 4);
+      final first = widget.isBackwards ? _SpanPart.end : _SpanPart.start;
       return KnobKeys(
         edit,
         focusNode: _focus,
         ring: false,
-        move: (span, by) => KnobSpan(
-          span.start + by.dx * _keyStep,
-          span.end + by.dx * _keyStep,
-        ),
+        move: (span, by) {
+          final later = by.dx * (widget.isBackwards ? -_keyStep : _keyStep);
+          return KnobSpan(span.start + later, span.end + later);
+        },
         child: MouseRegion(
           onEnter: (_) => _hover(true),
           onExit: (_) => _hover(false),
@@ -238,8 +254,8 @@ class _SpanBlockState extends State<_SpanBlock> with HoldsEdit {
                 for (final part in [_SpanPart.start, _SpanPart.end])
                   Positioned(
                     key: ValueKey(part),
-                    left: part == _SpanPart.start ? 0 : null,
-                    right: part == _SpanPart.end ? 0 : null,
+                    left: part == first ? 0 : null,
+                    right: part == first ? null : 0,
                     top: 0,
                     bottom: 0,
                     width: edge,
@@ -280,9 +296,18 @@ class _SpanBar extends StatelessWidget {
       borderRadius: BorderRadius.circular(4),
       border: isChosen ? Border.all(color: ChromeColors.text, width: 2) : null,
     ),
-    child: Row(
-      spacing: 5,
+    child: Stack(
+      alignment: Alignment.centerLeft,
       children: [
+        Padding(
+          padding: EdgeInsets.only(left: isChanged ? 11 : 0),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: 11.0.chrome(weight: isChosen ? 650 : 550),
+          ),
+        ),
         if (isChanged)
           const DecoratedBox(
             decoration: BoxDecoration(
@@ -291,14 +316,6 @@ class _SpanBar extends StatelessWidget {
             ),
             child: SizedBox.square(dimension: 6),
           ),
-        Expanded(
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: 11.0.chrome(weight: isChosen ? 650 : 550),
-          ),
-        ),
       ],
     ),
   );

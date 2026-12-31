@@ -10,6 +10,7 @@ import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/clock_reading.dart";
 import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/studio_as_saved.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";

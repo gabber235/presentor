@@ -249,8 +249,9 @@ class StudioController extends ChangeNotifier {
   Object? _givenUp;
   StudioControl? _activeControl;
   PresentationData? _slideData;
-  final _failedTracks = <StudioControl>{};
+  final _failedTracks = <Object>{};
   final _clocks = <Signal<double>, ClockReading>{};
+  final _failedClocks = <Signal<double>, Playthrough>{};
   final _reads = <Signal<double>, (ClockReading, Iterator<void>)>{};
   int? _clockFrame;
   bool _takesControl = false;

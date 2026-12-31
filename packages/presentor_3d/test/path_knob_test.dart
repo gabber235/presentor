@@ -4,7 +4,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
-import "package:presentor_3d/src/shot.dart" show Sight;
+import "package:presentor_3d/src/shot.dart" show LegEdit, Sight;
 import "package:presentor_3d/src/studio/path_knob.dart";
 
 import "studio_stand.dart";
@@ -134,6 +134,47 @@ void main() {
       _camera.problemOf({"far": "later"}),
       isNotNull,
       reason: "Something else is no change of a shot",
+    );
+  });
+
+  test("two versions of one shot read differently", () {
+    String say(LegEdit edit) =>
+        _camera.kind.show(const PathEdits().having("far", edit));
+    expect(
+      say(const LegEdit(turn: -12, far: 1.2)),
+      "far: Turn +12°, Distance +0.2 ×",
+      reason: "A person should see what was changed of the shot",
+    );
+    expect(
+      say(const LegEdit(start: -.5, length: .5)),
+      "far: Starts -0.5 s, Lasts +0.5 s",
+      reason: "Another change of the same shot should read as another one",
+    );
+  });
+
+  test("the shots two people changed are kept side by side", () {
+    final kind = _camera.kind;
+    Map<String, Object?> saved(Map<String, LegEdit> shots) =>
+        kind.save(
+              shots.entries.fold(
+                const PathEdits(),
+                (all, one) => all.having(one.key, one.value),
+              ),
+            )
+            as Map<String, Object?>;
+    const near = LegEdit(turn: 5);
+    const far = LegEdit(tilt: 7);
+    final met = meetParts(
+      saved({"near": const LegEdit(turn: 2)}),
+      saved({"near": near}),
+      saved({"near": const LegEdit(turn: 2), "far": far}),
+    );
+    expect(kind.hasParts, isTrue, reason: "A path is a map of its shots");
+    expect(met.ours, met.theirs, reason: "Nobody should have to choose");
+    expect(
+      kind.load(met.ours),
+      const PathEdits().having("near", near).having("far", far),
+      reason: "Both shots should hold what was made of them",
     );
   });
 
