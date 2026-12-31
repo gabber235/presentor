@@ -9,6 +9,7 @@ import "package:presentor_3d/src/spot.dart";
 import "package:vector_math/vector_math.dart"
     show Matrix4, Vector3, degrees2Radians;
 
+part "shots/edits.dart";
 part "shots/path.dart";
 
 /// What the camera of a space shows: a subject, how large it is in the
@@ -126,6 +127,10 @@ sealed class Shot {
   /// This shot with the point [x], [y] in its [middle].
   @internal
   Shot around(double x, double y) => this;
+
+  /// The path it is a moment of, or null when it is of none.
+  @internal
+  PathMoment? get moment => null;
 }
 
 /// A [Shot] worked out for one picture, in the engine's axes: the point it
@@ -650,6 +655,10 @@ class _ShiftedShot extends _MadeShot {
       shot.resolve(size, around).shifted(enginePoint(x, y, z));
 
   @override
+  PathMoment? get moment =>
+      shot.moment?._seen((shot) => _ShiftedShot(shot, x, y, z));
+
+  @override
   bool operator ==(Object other) =>
       other is _ShiftedShot &&
       other.shot == shot &&
@@ -694,6 +703,10 @@ class _RelativeShot extends _MadeShot {
       roll: atan2(up.dot(level.cross(back)), up.dot(level)) / degrees2Radians,
     );
   }
+
+  @override
+  PathMoment? get moment =>
+      shot.moment?._seen((shot) => _RelativeShot(shot, place));
 
   @override
   bool operator ==(Object other) =>

@@ -7,6 +7,7 @@ import "package:presentor_3d/src/space.dart";
 import "package:presentor_3d/src/spot.dart";
 import "package:presentor_3d/src/studio/handles.dart";
 import "package:presentor_3d/src/studio/kinds.dart";
+import "package:presentor_3d/src/studio/path_knob.dart";
 import "package:presentor_3d/src/studio/space_handle.dart";
 
 /// Places of a solid that Studio can change.
@@ -16,7 +17,8 @@ extension SolidKnobs on Solid {
   ///
   /// Read it where the solid goes there, and list it in [Slide.controls]. The
   /// slide shows what there is to drag in the stages that end with the solid
-  /// at this place.
+  /// at this place. For a solid whose place is worked out (`follows`), read it
+  /// there as a change of that place ([Spot.changed]).
   ///
   /// ```dart
   /// final lifted = unit.spotKnob("lifted", const Spot(960, 360, z: 210));
@@ -49,7 +51,8 @@ extension SpaceKnobs on Space {
   /// dragging its sun over the slide.
   ///
   /// Read it where the light goes there, and list it in [Slide.controls]. The
-  /// slide shows the sun in the stages that end with this light.
+  /// slide shows the sun in the stages that end with this light, and wherever
+  /// the light is worked out from it (`shines`).
   ///
   /// ```dart
   /// final evening = room.lightKnob("evening", const Light(tilt: 75));
@@ -58,6 +61,39 @@ extension SpaceKnobs on Space {
   /// ```
   Knob<Light> lightKnob(String name, Light fallback, {String? label}) =>
       _LightKnob(this, name, fallback, label: label);
+
+  /// What Studio changes of the [ShotPath] this space [Space.follows], in one
+  /// line of its settings and on the slide.
+  ///
+  /// Where the playhead is, the picture is looked around, moved and brought
+  /// closer by dragging, which changes the shot of the path there is most of in
+  /// it. The settings show the way of the camera from above, and the timeline
+  /// a block for every way it goes, to change when it begins and ends.
+  ///
+  /// Read it where the path is, and list it in [Deck.controls] or
+  /// [Slide.controls]:
+  ///
+  /// ```dart
+  /// final camera = room.pathKnob("camera");
+  ///
+  /// final room = Space(
+  ///   "room",
+  ///   follows: Signal.derived(
+  ///     (signals) => flight
+  ///         .edited(signals.read(camera))
+  ///         .at(signals.read(seconds)),
+  ///     initialValue: flight.from,
+  ///   ),
+  /// );
+  /// ```
+  Knob<PathEdits> pathKnob(String name, {String? label}) =>
+      PathKnob(this, name, label: label);
+}
+
+extension on BuildContext {
+  /// Whether [signal] is worked out from [knob] on the slide around here.
+  bool isFollowing(Signal<Object?> signal, Knob<Object> knob) =>
+      Presentation.signalsOf(this).isFollowing(signal, knob);
 }
 
 class _SpotKnob extends Knob<Spot> {
@@ -72,9 +108,31 @@ class _SpotKnob extends Knob<Spot> {
         space: solid.room,
         signal: solid.place,
         knob: this,
-        builder: (context, look, isChosen) =>
-            SpotHandle(solid, edit.of(this), look, isChosen: isChosen),
+        builder: (context, look, isChosen) => SpotHandle(
+          solid,
+          _placed(context, edit.of(this)),
+          look,
+          isChosen: isChosen,
+        ),
       );
+
+  /// [edit] as one of the place itself, for a solid whose place is worked out
+  /// from the value of the knob.
+  KnobEdit<Spot> _placed(BuildContext context, KnobEdit<Spot> edit) {
+    if (!context.isFollowing(solid.place, this)) return edit;
+    final place = Presentation.signalsOf(context).read(solid.place);
+    final code = place.changeOf(edit.value);
+    double short(double value) => (value * 10).roundToDouble() / 10;
+    return edit.part(code.changed, (_, spot) {
+      final change = spot.changeOf(code);
+      return change.copyWith(
+        x: short(change.x),
+        y: short(change.y),
+        z: short(change.z),
+        turn: short(change.turn),
+      );
+    });
+  }
 }
 
 class _ShotKnob extends Knob<Shot> {
@@ -105,7 +163,14 @@ class _LightKnob extends Knob<Light> {
         space: space,
         signal: space.light,
         knob: this,
-        builder: (context, look, isChosen) =>
-            LightHandle(edit.of(this), look, isChosen: isChosen),
+        builder: (context, look, isChosen) => LightHandle(
+          edit.of(this),
+          look,
+          isChosen: isChosen,
+          turned: context.isFollowing(space.light, this)
+              ? Presentation.signalsOf(context).read(space.light).turn -
+                    edit.of(this).value.turn
+              : 0,
+        ),
       );
 }

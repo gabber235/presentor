@@ -22,7 +22,8 @@ extension on double {
   double near(double other) => this + ((other - this) / 360).round() * 360;
 }
 
-extension<T extends Object> on KnobEdit<T> {
+/// Names for the parts of one value that are dragged each by their own grip.
+extension CalledEdit<T extends Object> on KnobEdit<T> {
   /// The same edit, called after the part of it that is dragged.
   KnobEdit<T> called(String label) =>
       part((value) => value, (_, value) => value, label: label);
@@ -78,7 +79,7 @@ class SpotHandle extends StatelessWidget {
     return KnobGrips(
       children: [
         if (isChosen)
-          _Lines([
+          HandleLines([
             place.outline(
               stance.shape.footprint.map((it) => it.$1),
               edit.value,
@@ -195,7 +196,7 @@ class _Place {
     return from.copyWith(turn: turn.near(from.turn).roundToDouble());
   }
 
-  Path ring(Spot spot, double radius) => _line([
+  Path ring(Spot spot, double radius) => lineThrough([
     for (var turn = 0; turn <= 360; turn += 6)
       look.at(_around(spot, turn.toDouble(), radius)),
   ]);
@@ -222,29 +223,29 @@ class _Place {
     ];
     final low = sideAt(0);
     final high = sideAt(rise);
-    final path = _line(low);
+    final path = lineThrough(low);
     if (rise < 1 || spot.depth < .01) return path;
-    path.addPath(_line(high), Offset.zero);
+    path.addPath(lineThrough(high), Offset.zero);
     for (var corner = 0; corner < 4; corner++) {
-      path.addPath(_line([low[corner], high[corner]]), Offset.zero);
+      path.addPath(lineThrough([low[corner], high[corner]]), Offset.zero);
     }
     return path;
   }
+}
 
-  /// The line through [points], open where one is not to be seen.
-  static Path _line(List<Offset?> points) {
-    final path = Path();
-    Offset? before;
-    for (final point in points) {
-      if (point != null) {
-        before == null
-            ? path.moveTo(point.dx, point.dy)
-            : path.lineTo(point.dx, point.dy);
-      }
-      before = point;
+/// The line through [points], open where one is not to be seen.
+Path lineThrough(Iterable<Offset?> points) {
+  final path = Path();
+  Offset? before;
+  for (final point in points) {
+    if (point != null) {
+      before == null
+          ? path.moveTo(point.dx, point.dy)
+          : path.lineTo(point.dx, point.dy);
     }
-    return path;
+    before = point;
   }
+  return path;
 }
 
 /// Turns the camera, brings it closer and aims it.
@@ -346,7 +347,13 @@ extension on Shot {
 /// dragged to the light comes, and the further out the lower it stands.
 class LightHandle extends StatelessWidget {
   /// Creates the handle of the light that [edit] changes.
-  const LightHandle(this.edit, this.look, {required this.isChosen, super.key});
+  const LightHandle(
+    this.edit,
+    this.look, {
+    required this.isChosen,
+    this.turned = 0,
+    super.key,
+  });
 
   /// The light to change.
   final KnobEdit<Light> edit;
@@ -357,6 +364,10 @@ class LightHandle extends StatelessWidget {
   /// Whether to show how far the sun can go.
   final bool isChosen;
 
+  /// How many degrees further around the space has the light, such as one that
+  /// goes along with a thing that turns.
+  final double turned;
+
   @override
   Widget build(BuildContext context) {
     if (edit.value.isFlat) return const SizedBox.expand();
@@ -365,14 +376,15 @@ class LightHandle extends StatelessWidget {
     Offset at(Light light) =>
         middle +
         Offset.fromDirection(
-          (90 - light.turn + look.sight.turn) / radians2Degrees,
+          (90 - light.turn - turned + look.sight.turn) / radians2Degrees,
           level * light.tilt / 90,
         );
     Light move(Light light, Offset to) {
       final way = to - middle;
       final tilt = min(way.distance / level * 90, 88.0);
       if (way.distance < 1e-6) return light.copyWith(tilt: 0);
-      final turn = 90 - way.direction * radians2Degrees + look.sight.turn;
+      final turn =
+          90 - way.direction * radians2Degrees + look.sight.turn - turned;
       return light.copyWith(
         turn: turn.near(light.turn).inTenths,
         tilt: tilt.inTenths,
@@ -382,7 +394,7 @@ class LightHandle extends StatelessWidget {
     return KnobGrips(
       children: [
         if (isChosen)
-          _Lines([
+          HandleLines([
             Path()..addOval(Rect.fromCircle(center: middle, radius: level)),
             Path()..addPolygon([middle, at(edit.value)], false),
           ]),
@@ -399,9 +411,11 @@ class LightHandle extends StatelessWidget {
 }
 
 /// Lines over the slide that show where what is dragged goes.
-class _Lines extends StatelessWidget {
-  const _Lines(this.paths);
+class HandleLines extends StatelessWidget {
+  /// Draws [paths].
+  const HandleLines(this.paths, {super.key});
 
+  /// The lines, where they are on the slide.
   final List<Path> paths;
 
   @override

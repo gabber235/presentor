@@ -107,6 +107,46 @@ class Spot {
     depth: depth ?? this.depth,
   );
 
+  /// This spot moved, turned and grown by [change], which leaves it as it is
+  /// when it is `Spot(0, 0)`. Use it to let Studio change a place that is
+  /// worked out:
+  ///
+  /// ```dart
+  /// final aside = kite.spotKnob("aside", const Spot(0, 0));
+  ///
+  /// final kite = Solid(
+  ///   "kite",
+  ///   ...
+  ///   follows: Signal.derived(
+  ///     (signals) => flight(signals.read(time)).changed(signals.read(aside)),
+  ///     initialValue: flight(0),
+  ///   ),
+  /// );
+  /// ```
+  Spot changed(Spot change) => Spot(
+    x + change.x,
+    y + change.y,
+    z: z + change.z,
+    turn: turn + change.turn,
+    tilt: tilt + change.tilt,
+    roll: roll + change.roll,
+    scale: scale * change.scale,
+    depth: depth * change.depth,
+  );
+
+  /// The change that makes this spot out of [other] ([changed]).
+  @internal
+  Spot changeOf(Spot other) => Spot(
+    x - other.x,
+    y - other.y,
+    z: z - other.z,
+    turn: turn - other.turn,
+    tilt: tilt - other.tilt,
+    roll: roll - other.roll,
+    scale: other.scale == 0 ? 1 : scale / other.scale,
+    depth: other.depth == 0 ? 1 : depth / other.depth,
+  );
+
   /// The tween of a move from [begin] to [end].
   static Tween<Spot> tween(Spot begin, Spot end) =>
       _SpotTween(begin: begin, end: end);

@@ -1,11 +1,10 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
-import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
-import "package:presentor_3d/src/render/engine.dart";
-import "package:presentor_3d/src/render/space_view.dart";
 import "package:vector_math/vector_math.dart" show Vector3;
+
+import "studio_stand.dart";
 
 final _room = Space("room");
 final _box = Solid(
@@ -57,111 +56,6 @@ class _Slide extends Slide {
   }
 }
 
-/// The slide with its handles, changed as Studio does it.
-class _Studio extends StatefulWidget {
-  const _Studio({this.stage = 1, this.saved = const {}});
-
-  final int stage;
-  final Map<String, Object> saved;
-
-  @override
-  State<_Studio> createState() => _StudioState();
-}
-
-class _StudioState extends State<_Studio> {
-  static final _deck = Deck(
-    title: "Studio",
-    designSize: const Size(960, 540),
-    credit: false,
-    slides: const [_Slide()],
-  );
-
-  late final saved = {...widget.saved};
-  int kept = 0;
-
-  Overrides get _overrides => Overrides({
-    for (final MapEntry(key: name, :value) in saved.entries)
-      StudioSetting.knob.on(name): value,
-  });
-
-  KnobValues _values(Knob<Object> knob) =>
-      KnobValues.saved([knob], (knob) => saved[knob.name]);
-
-  T read<T extends Object>(Knob<T> knob) => _values(knob).read(knob);
-
-  @override
-  Widget build(BuildContext context) => LiveMode(
-    enabled: false,
-    child: _deck.buildSlide(
-      context,
-      0,
-      stage: widget.stage,
-      overrides: _overrides,
-      overlay: KnobHandles(
-        controls: {
-          for (final knob in const _Slide().controls.cast<Knob<Object>>())
-            knob: KnobEdit(
-              label: knob.label,
-              value: () => _values(knob),
-              original: KnobValues.new,
-              onChange: (next) =>
-                  setState(() => saved[knob.name] = next.savedOf(knob)),
-              onDone: () => kept++,
-              onCancel: () {},
-            ),
-        },
-      ),
-    ),
-  );
-}
-
-Finder _grip(String spoken) => find.byWidgetPredicate(
-  (widget) => widget is KnobGrip && widget.edit.spoken == spoken,
-  description: "the grip $spoken",
-);
-
-Finder _dotOf(String spoken) =>
-    find.descendant(of: _grip(spoken), matching: find.byType(CustomPaint));
-
-extension on WidgetTester {
-  Future<_StudioState> open({
-    int stage = 1,
-    Map<String, Object> saved = const {},
-  }) async {
-    view
-      ..physicalSize = const Size(960, 540)
-      ..devicePixelRatio = 1;
-    addTearDown(view.reset);
-    await runAsync(() async {
-      await Engine.load();
-      await pumpWidget(
-        MaterialApp(
-          home: _Studio(stage: stage, saved: saved),
-        ),
-      );
-    });
-    await rest();
-    return state(find.byType(_Studio));
-  }
-
-  /// Lets the handles follow the slide.
-  Future<void> rest() async {
-    for (var frame = 0; frame < 4; frame++) {
-      await pump(16.ms);
-    }
-  }
-
-  Offset dot(String spoken) => getCenter(_dotOf(spoken));
-
-  Future<void> pull(String spoken, Offset by) async {
-    await dragFrom(dot(spoken), by);
-    await rest();
-  }
-
-  RenderSpace get space =>
-      RenderSpace.of(renderObject(find.byType(KnobHandles)).parent!)!;
-}
-
 Matcher _nearTo(Offset at, [double distance = 1.5]) =>
     within<Offset>(distance: distance, from: at);
 
@@ -169,7 +63,7 @@ void main() {
   testWidgets("a solid stays under the pointer that drags it over the page", (
     tester,
   ) async {
-    final studio = await tester.open();
+    final studio = await tester.stand(const _Slide());
     for (final (name, knob) in [("Place", _place), ("Lid place", _lidPlace)]) {
       final before = studio.read(knob);
       final start = tester.dot(name);
@@ -194,7 +88,7 @@ void main() {
   testWidgets("the press that chooses a solid can go on as a drag", (
     tester,
   ) async {
-    final studio = await tester.open();
+    final studio = await tester.stand(const _Slide());
     final before = studio.read(_place);
     final start = tester.dot("Place");
     final gesture = await tester.startGesture(start);
@@ -217,9 +111,9 @@ void main() {
   });
 
   testWidgets("a chosen solid is dragged up and around", (tester) async {
-    final studio = await tester.open();
+    final studio = await tester.stand(const _Slide());
     expect(
-      _grip("Place, Height"),
+      gripOf("Place, Height"),
       findsNothing,
       reason: "a solid that is not chosen should show no more than a ring",
     );
@@ -261,7 +155,7 @@ void main() {
     await tester.tapAt(const Offset(5, 5));
     await tester.rest();
     expect(
-      _grip("Place, Height"),
+      gripOf("Place, Height"),
       findsNothing,
       reason: "a click elsewhere should let go of it",
     );
@@ -271,7 +165,7 @@ void main() {
     tester,
   ) async {
     final above = {"shot": _shot.kind.save(_shot.fallback.orbited(-25, -50)!)};
-    final studio = await tester.open(saved: above);
+    final studio = await tester.stand(const _Slide(), saved: above);
     await tester.tapAt(tester.dot("Place"));
     await tester.rest();
     final before = studio.read(_place);
@@ -284,7 +178,7 @@ void main() {
   });
 
   testWidgets("the camera turns, comes closer and aims", (tester) async {
-    final studio = await tester.open();
+    final studio = await tester.stand(const _Slide());
     Map<String, double> now() => {
       for (final MapEntry(:key, :value)
           in (_shot.kind.save(studio.read(_shot)) as Map).entries)
@@ -325,7 +219,7 @@ void main() {
   });
 
   testWidgets("the sun comes from where it is dragged to", (tester) async {
-    final studio = await tester.open();
+    final studio = await tester.stand(const _Slide());
     const by = Offset(120, 60);
     final start = tester.dot("Light");
     await tester.pull("Light", by);
@@ -349,7 +243,7 @@ void main() {
   });
 
   testWidgets("only what the stage ends with has a handle", (tester) async {
-    await tester.open(stage: 0);
+    await tester.stand(const _Slide(), stage: 0);
     expect(
       find.byType(KnobGrip<Spot>),
       findsNothing,

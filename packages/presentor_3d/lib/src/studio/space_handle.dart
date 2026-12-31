@@ -58,9 +58,9 @@ class SpaceLook {
       length / toSlide.getMaxScaleOnAxis() * sight.height / size.height;
 }
 
-/// The handle of a knob of a space: what [builder] builds while the stage
-/// shown ends with [signal] at the value of [knob], so that a slide with many
-/// of them shows the one that counts now.
+/// The handle of a knob of a space: what [builder] builds while [signal] is
+/// worked out from [knob], or else while the stage shown ends with it at the
+/// value of [knob]. So a slide with many of them shows the ones that count now.
 class SpaceHandle<T extends Object> extends StatefulWidget {
   /// Creates the handle of [knob].
   const SpaceHandle({
@@ -90,7 +90,6 @@ class SpaceHandle<T extends Object> extends StatefulWidget {
 }
 
 class _SpaceHandleState<T extends Object> extends State<SpaceHandle<T>> {
-  RenderSpace? _view;
   SpaceLook? _look;
   bool _isChosen = false;
 
@@ -110,10 +109,10 @@ class _SpaceHandleState<T extends Object> extends State<SpaceHandle<T>> {
   void _follow() {
     final own = context.findRenderObject();
     if (own is! RenderBox || !own.attached || !own.hasSize) return;
-    final view = _view = switch (_view) {
-      final view? when view.attached => view,
-      _ => _findIn(_slide),
-    };
+    final view = RenderSpace.showing(
+      widget.space,
+      Presentation.signalsOf(context, listen: false),
+    );
     if (view == null || !view.hasSize || view.size.isEmpty) {
       if (_look != null) setState(() => _look = null);
       return;
@@ -130,28 +129,9 @@ class _SpaceHandleState<T extends Object> extends State<SpaceHandle<T>> {
     setState(() => _look = SpaceLook(view, toSlide));
   }
 
-  RenderObject? get _slide {
-    RenderObject? found;
-    context.visitAncestorElements((element) {
-      if (element.widget is! PresentationData) return true;
-      found = element.findRenderObject();
-      return false;
-    });
-    return found;
-  }
-
-  RenderSpace? _findIn(RenderObject? object) {
-    if (object == null) return null;
-    if (object is RenderSpace) {
-      return identical(object.space, widget.space) ? object : null;
-    }
-    RenderSpace? found;
-    object.visitChildren((child) => found ??= _findIn(child));
-    return found;
-  }
-
   bool get _counts {
-    Presentation.signalsOf(context);
+    final signals = Presentation.signalsOf(context);
+    if (signals.isFollowing(widget.signal, widget.knob)) return true;
     final presentor = Presentation.maybePresentorOf(context);
     if (presentor == null) return false;
     final at = presentor.position.value;

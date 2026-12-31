@@ -4,7 +4,7 @@ part of "../shot.dart";
 @immutable
 class ShotLeg {
   /// Leaves for [to] at the second [start] and takes [length] seconds.
-  const ShotLeg(this.start, this.length, this.to, {this.curve});
+  const ShotLeg(this.start, this.length, this.to, {this.curve, this.name});
 
   /// The second at which it starts.
   final double start;
@@ -17,6 +17,11 @@ class ShotLeg {
 
   /// How it goes there, or null for the curve of the path.
   final Curve? curve;
+
+  /// What Studio calls the shot, and keeps what was changed of it by, or null
+  /// to count them. With a name that stays with this shot when the code gets
+  /// others before it.
+  final String? name;
 }
 
 /// One take: a camera that goes through several shots without ever stopping
@@ -52,7 +57,13 @@ class ShotPath {
     this.curve = const FlowCurve(),
     this.leads = .16,
     this.leans = .075,
-  });
+  }) : _code = null;
+
+  ShotPath._(this.from, this.legs, ShotPath code)
+    : _code = code,
+      curve = code.curve,
+      leads = code.leads,
+      leans = code.leans;
 
   /// Where the camera is before the first leg.
   final Shot from;
@@ -69,6 +80,82 @@ class ShotPath {
 
   /// Degrees of lean for every degree the camera turns in a second.
   final double leans;
+
+  /// The path this one was made from ([edited]), or null.
+  final ShotPath? _code;
+
+  /// This path with what Studio changed of it, the value of a knob that
+  /// `Space.pathKnob` makes. A shot is changed by its [ShotLeg.name], and a
+  /// change of one the path no longer has is left out.
+  ///
+  /// ```dart
+  /// flight.edited(signals.read(camera)).at(signals.read(seconds))
+  /// ```
+  ShotPath edited(PathEdits edits) {
+    if (edits.byName.isEmpty) return this;
+    var before = double.negativeInfinity;
+    return ShotPath._(_with(from, edits.of(startName)), [
+      for (final (at, leg) in legs.indexed)
+        () {
+          final edit = edits.of(_nameOf(at));
+          before = max(before, leg.start + edit.start);
+          return ShotLeg(
+            before,
+            max(shortest, leg.length + edit.length),
+            _with(leg.to, edit),
+            curve: leg.curve,
+            name: leg.name,
+          );
+        }(),
+    ], this);
+  }
+
+  static Shot _with(Shot shot, LegEdit edit) =>
+      edit.keepsPicture ? shot : _EditedShot(shot, edit);
+
+  /// What the shot a path starts with is called.
+  @internal
+  static const startName = "start";
+
+  /// The least seconds a way takes.
+  @internal
+  static const shortest = .2;
+
+  String _nameOf(int leg) => legs[leg].name ?? "move ${leg + 1}";
+
+  /// The names of all shots, from the one it starts with.
+  @internal
+  List<String> get names => [
+    startName,
+    for (var leg = 0; leg < legs.length; leg++) _nameOf(leg),
+  ];
+
+  /// This path as the code has it.
+  @internal
+  ShotPath get code => _code ?? this;
+
+  /// All its shots, from the one it starts with.
+  @internal
+  List<Shot> get shots => [from, for (final leg in legs) leg.to];
+
+  /// How much each of [shots] is in the picture at the second [seconds]. All
+  /// together they are 1.
+  @internal
+  List<double> sharesAt(double seconds) {
+    final gone = [
+      1.0,
+      for (final leg in legs)
+        (leg.curve ?? curve).transform(
+          ((seconds - leg.start) / leg.length).clamp(0.0, 1.0),
+        ),
+      0.0,
+    ];
+    return [for (var at = 0; at <= legs.length; at++) gone[at] - gone[at + 1]];
+  }
+
+  /// Where on the path the camera itself is at the second [seconds].
+  @internal
+  Shot placeAt(double seconds) => _PathPlace(this, seconds);
 
   /// What the camera shows at the second [seconds]. Once it has been [held]
   /// for some seconds it also sways a little, as a camera in a hand does, and
@@ -123,6 +210,9 @@ class _PathShot extends _MadeShot {
   }
 
   @override
+  PathMoment get moment => PathMoment._(path, seconds, (shot) => shot);
+
+  @override
   bool operator ==(Object other) =>
       other is _PathShot &&
       identical(other.path, path) &&
@@ -134,6 +224,48 @@ class _PathShot extends _MadeShot {
 
   @override
   String toString() => "second $seconds of a path";
+}
+
+/// A place on a path, without the lead, the lean and the sway of a camera that
+/// is carried along it.
+class _PathPlace extends _MadeShot {
+  const _PathPlace(this.path, this.seconds);
+
+  final ShotPath path;
+  final double seconds;
+
+  @override
+  Sight resolve(Size size, (Vector3, double)? Function(Solid solid) around) =>
+      path._sightAt(seconds, (shot) => shot.resolve(size, around));
+}
+
+/// A moment of a [ShotPath] as the camera of a space is at it.
+@internal
+class PathMoment {
+  const PathMoment._(this.path, this.seconds, this.seen);
+
+  /// The path.
+  final ShotPath path;
+
+  /// The second it is at.
+  final double seconds;
+
+  /// A shot of the path as the space has it, whose own place may be another
+  /// than that of the path.
+  final Shot Function(Shot shot) seen;
+
+  PathMoment _seen(Shot Function(Shot shot) further) =>
+      PathMoment._(path, seconds, (shot) => further(seen(shot)));
+
+  /// Which of the shots there is most of in the picture.
+  int get nearest {
+    final shares = path.sharesAt(seconds);
+    var most = 0;
+    for (var at = 1; at < shares.length; at++) {
+      if (shares[at] >= shares[most]) most = at;
+    }
+    return most;
+  }
 }
 
 extension on Sight {
