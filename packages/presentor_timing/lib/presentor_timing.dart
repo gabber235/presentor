@@ -27,6 +27,7 @@ export "src/studio_change.dart";
 export "src/studio_clip.dart";
 export "src/studio_conflict.dart";
 export "src/studio_layer.dart";
+export "src/studio_meeting.dart";
 export "src/studio_note.dart";
 export "src/studio_rows.dart";
 export "src/studio_setting.dart";

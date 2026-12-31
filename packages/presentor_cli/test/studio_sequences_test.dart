@@ -22,11 +22,11 @@ final int _players = (Platform.numberOfProcessors ~/ 2).clamp(1, 8);
 const _steps = [
   ...["edit", "remove", "prune", "second", "choose", "keep", "unseen"],
   ...["undo", "undo a choice", "redo", "merge", "stopped", "aborted"],
-  ...["rebase", "pick", "several", "gone"],
+  ...["rebase", "pick", "several", "gone", "gesture", "asked"],
 ];
 
 /// What only comes up in a longer run.
-const _rare = ["moot", "redo a choice", "unfit"];
+const _rare = ["moot", "redo a choice", "unfit", "undo a part"];
 
 void main() {
   test("a version leaves the file only because someone chose about it, or "

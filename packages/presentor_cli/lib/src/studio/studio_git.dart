@@ -32,7 +32,7 @@ const studioConflictMarker = "<<<presentor studio conflict>>>";
 /// side; the same change on both sides is taken once. Two different values
 /// of one cell and a change against a removal are conflicts: the file keeps
 /// our side there. What a side has open is part of what it holds, so a
-/// conflict is merged like a value, by one rule ([Versions.meet]): it goes
+/// conflict is merged like a value, by one rule ([RowVersions.meet]): it goes
 /// only where a side chose, two different choices are open again, and a
 /// value of a third branch comes beside those already open.
 ///
@@ -244,70 +244,8 @@ void _checkDescribed(Database db, _Side side, StudioSchema schema) {
 
 typedef _Row = Map<String, Object?>;
 
-/// What one side of a merge holds of one row: its values by column, or null
-/// without the row, and the conflicts open on it by the column they are on,
-/// empty for the whole row.
-class _RowSide {
-  const _RowSide(this.table, this.row, this.open);
-
-  final StudioTable table;
-  final _Row? row;
-  final Map<String, StudioConflict> open;
-
-  /// What it holds of the whole row.
-  Versions get whole => Versions(row, open: open[""]?.versions ?? const []);
-
-  /// What it holds of the whole row, for a merge from [base].
-  Versions wholeSince(_RowSide base) => Versions(
-    row,
-    open: whole.open,
-    isTouched:
-        row != null &&
-        {
-          ...open.keys,
-          ...base.open.keys,
-        }.any((column) => column.isNotEmpty && !_isOpenAs(base, column)),
-  );
-
-  /// Whether the same versions of [column] are open as on [other].
-  bool _isOpenAs(_RowSide other, String column) => Versions(
-    null,
-    open: at(column).open,
-  ).sameAs(Versions(null, open: other.at(column).open));
-
-  /// What it holds of [column].
-  Versions at(String column) =>
-      Versions(row?[column], open: open[column]?.versions ?? const []);
-
-  bool sameAs(_RowSide other) =>
-      whole.sameAs(other.whole) &&
-      {...open.keys, ...other.open.keys}.every(
-        (column) => column.isEmpty || at(column).sameAs(other.at(column)),
-      );
-
-  /// This side with what is open on its one value open on its row, where the
-  /// row is that value ([StudioTable.only]).
-  _RowSide get folded {
-    final column = table.only?.columnName;
-    final conflict = open[column];
-    if (column == null || conflict == null) return this;
-    final row = open[""];
-    return _RowSide(table, this.row, {
-      "": StudioConflict.between(
-        [
-          ...?row?.versions,
-          ...conflict.versions.map(conflict.rowWith),
-        ].distinct,
-        table: table.name,
-        key: conflict.key,
-        base: row?.base ?? conflict.rowWith(conflict.base),
-      ),
-    });
-  }
-}
-
 /// One row on each side of a merge.
-typedef _Sides = ({_RowSide base, _RowSide ours, _RowSide theirs});
+typedef _Sides = ({RowVersions base, RowVersions ours, RowVersions theirs});
 
 /// The rows of one table on each side of a merge, by key as JSON.
 typedef _Rows = ({
@@ -419,10 +357,16 @@ class _Merge {
       final row = (table: table, key: jsonEncode(problem.key));
       final sides = _mixed[row];
       if (sides == null) continue;
+      final met = RowVersions.meetWhole(
+        sides.base,
+        sides.ours,
+        sides.theirs,
+        unknown: _isMarked,
+      );
       for (final column in _names(table)) {
         _open(table, row.key, column, null);
       }
-      _wholeRow(table, row.key, sides);
+      _write(row.key, sides, met);
     }
   }
 
@@ -437,8 +381,8 @@ class _Merge {
     final o = _read(db, _Side.ours, table);
     final t = _read(db, _Side.theirs, table);
     _sides[table] = (base: b, ours: o, theirs: t);
-    _RowSide side(Map<String, _Row> rows, _Open open, String key) =>
-        _RowSide(table, rows[key], open[table.name]?[key] ?? const {});
+    RowVersions side(Map<String, _Row> rows, _Open open, String key) =>
+        RowVersions(table, rows[key], open[table.name]?[key] ?? const {});
     for (final key in {
       ...b.keys,
       ...o.keys,
@@ -453,135 +397,39 @@ class _Merge {
       );
       final (:base, :ours, :theirs) = sides;
       if (ours.sameAs(theirs) || theirs.sameAs(base)) continue;
-      if (ours.sameAs(base)) {
-        _put(table, key, theirs.row);
-        for (final column in {...ours.open.keys, ...theirs.open.keys}) {
-          _open(table, key, column, theirs.open[column]);
-        }
-        continue;
-      }
-      if (table.facts) continue;
-      if ([
-        base,
-        ours,
-        theirs,
-      ].any((side) => side.row == null || side.open.containsKey(""))) {
-        _wholeRow(table, key, sides);
-        continue;
-      }
-      _mixed[(table: table, key: key)] = sides;
-      final merged = <String, Object?>{};
-      for (final column in _names(table)) {
-        final met = Versions.meet(
-          base.at(column),
-          ours.at(column),
-          theirs.at(column),
-          unknown: _isMarked,
-        );
-        merged[column] = inner && met.open.isNotEmpty
-            ? studioConflictMarker
-            : met.value;
-        _settle(table, key, column, sides, met);
-      }
-      _put(table, key, merged);
+      if (table.facts && !ours.sameAs(base)) continue;
+      final met = RowVersions.meet(base, ours, theirs, unknown: _isMarked);
+      final isWhole = base.isWhole || ours.isWhole || theirs.isWhole;
+      if (!isWhole) _mixed[(table: table, key: key)] = sides;
+      _write(key, sides, met, marked: !ours.sameAs(base));
     }
   }
 
-  /// Merges the row [key] of [table] as one thing to choose, since a side has
-  /// no row there, has the whole row open, or its values do not go together.
-  /// What is open on one of its values stays open beside it, without what the
-  /// other side chose against.
-  void _wholeRow(StudioTable table, String key, _Sides sides) {
-    final (:base, :ours, :theirs) = sides;
-    final met = Versions.meet(
-      base.folded.whole,
-      ours.folded.wholeSince(base.folded),
-      theirs.folded.wholeSince(base.folded),
-      unknown: _isMarked,
-    );
-    final row = met.value as _Row?;
-    final rows = [met.value, ...met.open].cast<_Row?>();
-    final values = jsonDecode(key) as List;
-    _put(
-      table,
-      key,
-      inner && met.open.isNotEmpty
-          ? {
-              for (final column in _names(table)) column: studioConflictMarker,
-              for (final (index, column) in table.keys.indexed)
-                column.columnName: values[index],
-            }
-          : row,
-    );
-    _settle(table, key, "", sides, met);
-    for (final column in {...ours.open.keys, ...theirs.open.keys}) {
-      if (column.isEmpty) continue;
-      if (column == table.only?.columnName) {
-        _open(table, key, column, null);
-        continue;
-      }
-      final left = Versions.openOn(
-        base.at(column),
-        ours.at(column),
-        theirs.at(column),
-      );
-      final held = row?[column];
-      final inRows = [
-        for (final row in rows) ?row,
-      ].map((row) => row[column]).toList();
-      final isInRows = left.length < 2 && left.every(inRows.holds);
-      final inUse = row != null || inRows.isEmpty ? [held] : inRows;
-      _settle(
-        table,
-        key,
-        column,
-        sides,
-        isInRows
-            ? Versions(held)
-            : Versions(
-                held,
-                open: [
-                  for (final version in inUse)
-                    if (left.length == 1 || left.holds(version)) version,
-                  ...left,
-                ].distinct,
-              ),
-      );
+  /// Has the file hold what the sides of the row [key] [met] as. In the merge
+  /// of two merge bases, what is left to choose is [marked] instead.
+  void _write(String key, _Sides sides, RowVersions met, {bool marked = true}) {
+    final table = met.table;
+    for (final column in {...sides.ours.open.keys, ...met.open.keys}) {
+      _open(table, key, column, met.open[column]);
     }
-  }
-
-  /// Has the file hold what [met] has open on [column] of the row [key].
-  void _settle(
-    StudioTable table,
-    String key,
-    String column,
-    _Sides sides,
-    Versions met,
-  ) {
-    final (:base, :ours, :theirs) = sides;
-    final known = ours.open[column];
-    if (met.open.isEmpty) return _open(table, key, column, null);
-    final held = column.isEmpty ? ours.whole : ours.at(column);
-    if (known != null && met.sameAs(held)) {
-      return _open(table, key, column, known);
+    if (!inner || !marked) return _put(table, key, met.row);
+    if (met.open.containsKey("")) {
+      final values = jsonDecode(key) as List;
+      return _put(table, key, {
+        for (final column in _names(table)) column: studioConflictMarker,
+        for (final (index, column) in table.keys.indexed)
+          column.columnName: values[index],
+      });
     }
-    final before = column.isEmpty ? base.row : base.row?[column];
-    _open(
-      table,
-      key,
-      column,
-      StudioConflict.between(
-        met.open,
-        table: table.name,
-        key: (jsonDecode(key) as List).cast<Object?>(),
-        column: column.isEmpty ? null : column,
-        base: switch (known ?? theirs.open[column]) {
-          final conflict? => conflict.base,
-          null when _isMarked(before) => null,
-          null => before,
-        },
-      ),
-    );
+    final row = met.row;
+    if (row == null) return _put(table, key, null);
+    final isWhole =
+        sides.base.isWhole || sides.ours.isWhole || sides.theirs.isWhole;
+    _put(table, key, {
+      ...row,
+      if (!isWhole)
+        for (final column in met.open.keys) column: studioConflictMarker,
+    });
   }
 
   /// Has the conflicts table hold [conflict] for [column] of the row [key] of

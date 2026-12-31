@@ -1,3 +1,4 @@
+import "dart:collection";
 import "dart:convert";
 import "dart:io";
 import "dart:math";
@@ -14,8 +15,10 @@ import "studio_repository.dart";
 /// undo or git brought back an earlier file.
 ///
 /// It gets the first seed, how many to play and how far apart they are, and
-/// prints a line of JSON for each. It is a program of its own as starting git
-/// from one as large as a test takes twenty times as long.
+/// prints a line of JSON for each. A gesture is a change that takes someone a
+/// while: others write or go on with git before it is let go. It is a program
+/// of its own as starting git from one as large as a test takes twenty times as
+/// long.
 void main(List<String> arguments) {
   final [first, count, apart] = arguments.map(int.parse).toList();
   for (var seed = first; seed < first + count * apart; seed += apart) {
@@ -49,6 +52,19 @@ class _Held {
   static final _settings = StudioTable.settings.name;
   static final _clips = StudioTable.clips.name;
 
+  /// A setting of several parts, and what the code has of them.
+  static final legs = StudioSetting.knob.on("legs");
+  static const code = <String, Object?>{"a": 1, "b": 1};
+  static final legsKey = jsonEncode([legs.key, legs.setting.name]);
+  static const _parts = ["a", "b", "c"];
+
+  /// The parts of [version], one of [legs].
+  static Map<String, Object?> partsOf(_Version version) =>
+      switch (jsonDecode(version)) {
+        final String stored => jsonDecode(stored) as Map<String, Object?>,
+        _ => code,
+      };
+
   static _Spot spotOf(StudioConflict conflict) => (
     conflict.table,
     jsonEncode(conflict.key),
@@ -72,7 +88,39 @@ class _Held {
       for (final MapEntry(key: column, :value) in row.entries)
         (_clips, jsonEncode([row["id"]]), column): jsonEncode(value),
     },
+    for (final part in _parts)
+      (_settings, legsKey, part): jsonEncode(partsOf(_legs)[part]),
   };
+
+  _Version get _legs => jsonEncode(
+    rows.held(StudioTable.settings, [
+      legs.key,
+      legs.setting.name,
+    ])?[SettingField.value.columnName],
+  );
+
+  /// Whether it holds the same as [other]. A sound nothing plays any more may
+  /// stay until it is cleared away.
+  bool isAs(_Held other) => jsonEncode(_byKey) == jsonEncode(other._byKey);
+
+  /// What this file holds otherwise than [other], and the other way around.
+  String apartFrom(_Held other) => [
+    for (final (one, two) in [(_byKey, other._byKey), (other._byKey, _byKey)])
+      {
+        for (final MapEntry(:key, :value) in one.entries)
+          if (jsonEncode(value) != jsonEncode(two[key])) key: value,
+      },
+  ].join(" and not ");
+
+  Map<String, Object?> get _byKey => SplayTreeMap.of({
+    for (final table in <StudioTable>[
+      StudioTable.settings,
+      StudioTable.clips,
+      StudioTable.conflicts,
+    ])
+      for (final row in rows.rowsOf(table))
+        "${table.name} ${table.keyOf(row)}": row,
+  });
 
   Set<_Spot> get spots => {..._all.keys, ...open.keys};
 
@@ -94,6 +142,13 @@ class _Held {
     if (openAt(spot).contains(version)) return true;
     final (table, key, column) = spot;
     if (column.isEmpty) return false;
+    if (table == _settings) {
+      return openAt((
+        table,
+        key,
+        "",
+      )).map((whole) => jsonEncode(partsOf(whole)[column])).contains(version);
+    }
     return openAt((table, key, ""))
         .map(jsonDecode)
         .any((row) => row is Map && jsonEncode(row[column]) == version);
@@ -102,9 +157,13 @@ class _Held {
 
 /// A write of the store that can be undone, and of a choice what it settled.
 class _Done {
-  _Done(this.change, this.time, {this.choice});
+  _Done(this.change, this.time, {this.choice, Set<StudioConflict>? moved})
+    : moved = moved ?? choice?.settled ?? const {};
 
   final StudioChange change;
+
+  /// The conflicts it settled and opened.
+  final Set<StudioConflict> moved;
 
   /// Which file it was written to, as [_Sequence] counts them.
   final int time;
@@ -254,6 +313,7 @@ class _Sequence {
     final steps = <(int, void Function())>[
       (open.isEmpty ? 0 : 3, () => second(about: pick(open))),
       (7, () => write(edit(), "edit")),
+      (6, gesture),
       (2, remove),
       (1, prune),
       (2, second),
@@ -320,10 +380,21 @@ class _Sequence {
     }
   }
 
-  StudioChange edit() {
-    final rows = repository.rows;
+  /// Changes a part of the setting that has several, as it is in [rows].
+  RowEdit leg(StudioRows rows) {
+    final parts = {..._Held.partsOf(_Held(rows)._legs)};
+    final part = pick(_Held._parts);
+    part == "c" && chance(.4) ? parts.remove(part) : parts[part] = value();
+    if (chance(.1)) parts[pick(["a", "b"])] = 1;
+    final isCode = jsonEncode(parts) == jsonEncode(_Held.code);
+    return RowEdit.cell(_Held.legs, isCode ? null : parts, parts: _Held.code);
+  }
+
+  StudioChange edit([StudioRows? seen]) {
+    final rows = seen ?? repository.rows;
     final id = chance(.7) ? _ids.first : _ids.last;
     final held = rows.layer.clips.where((clip) => clip.id == id).firstOrNull;
+    if (chance(.15)) return StudioChange([leg(rows)]);
     if (chance(.4)) {
       final cell = StudioSetting.hold.on(chance(.7) ? _keys.first : _keys.last);
       return StudioChange([
@@ -368,6 +439,165 @@ class _Sequence {
     same(before);
   }
 
+  /// Someone changes what they have before them, which takes a while. What they
+  /// never saw stays to choose, and what they made is in use.
+  void gesture() {
+    final seen = held;
+    final clips = seen.rows.layer.clips;
+    final edits = [
+      if (chance(.8)) ...edit(seen.rows).edits,
+      if (chance(.4)) leg(seen.rows),
+      if (chance(.1) && clips.isNotEmpty)
+        RowEdit(StudioTable.clips, [pick(clips).id], null),
+    ];
+    final spots = [
+      for (final edit in edits) (edit.table.name, jsonEncode(edit.key), ""),
+    ];
+    if (edits.isEmpty || spots.toSet().length < spots.length) return;
+    count("gesture");
+    log.add("a gesture begins on $branch");
+    for (var left = random.nextInt(3); left > 0; left--) {
+      meanwhile(pick(edits));
+    }
+    final change = StudioChange(edits).seenIn(seen.rows);
+    log.add("it ends on $branch: $change");
+    final before = held;
+    final applied = store.update((_) => change);
+    final after = held;
+    if (!applied.skipped.isEmpty) count("refused");
+    for (final edit in edits) {
+      applied.skipped.edits.any((one) => one.key == edit.key)
+          ? check(
+              RowEdit.same(
+                after.rows.held(edit.table, edit.key),
+                before.rows.held(edit.table, edit.key),
+              ),
+              () => "a gesture that was not saved changed something",
+            )
+          : kept(edit, seen, before, after);
+    }
+    for (final spot in before.spots) {
+      for (final version in before.openAt(spot)) {
+        check(
+          after.offers(spot, version),
+          () => "nobody chose, but $version of $spot is gone",
+        );
+      }
+      final isMine = spots.contains((spot.$1, spot.$2, ""));
+      check(
+        isMine || after.at(spot) == before.at(spot),
+        () => "it changed $spot, which it is not about",
+      );
+    }
+    final was = before.rows.conflicts.toSet();
+    final now = after.rows.conflicts.toSet();
+    final moved = {...was.difference(now), ...now.difference(was)};
+    if (moved.isNotEmpty) count("asked");
+    if (applied.undo.isEmpty) {
+      return check(
+        after.rows == before.rows,
+        () => "it changed something and there is nothing to undo",
+      );
+    }
+    redos.clear();
+    var undo = applied.undo;
+    if (chance(.5)) {
+      final undone = store.update((_) => undo);
+      check(
+        held.isAs(before),
+        () =>
+            "the undo $undo leaves another file than there was, skipped "
+            "${undone.skipped}: ${held.apartFrom(before)}",
+      );
+      undo = store.update((_) => undone.undo).undo;
+      check(
+        held.isAs(after),
+        () => "doing it again leaves another file than it did",
+      );
+    }
+    undos.add(_Done(undo, time, moved: moved));
+  }
+
+  /// What others do while someone changes [about].
+  void meanwhile(RowEdit about) {
+    final id = "${about.key.first}";
+    final gone = repository.rows.held(StudioTable.clips, about.key) == null;
+    final step = random.nextInt(10);
+    if (step == 0) return turn();
+    if (step == 1) return merge();
+    if (step == 2) return choose();
+    if (step == 3) return second();
+    if (about.table.name == StudioTable.clips.name && !gone && chance(.3)) {
+      count("second");
+      final change = StudioChange([
+        RowEdit(StudioTable.clips, [id], null),
+      ]);
+      log.add("a second process on $branch: $change");
+      repository.write((_) => change);
+      return;
+    }
+    second(
+      about: StudioConflict(
+        table: about.table.name,
+        key: about.key,
+        column: about.table.name == StudioTable.clips.name
+            ? about.row?.keys.where((name) => name != "id").firstOrNull
+            : null,
+        base: null,
+        ours: 0,
+        theirs: 1,
+      ),
+    );
+  }
+
+  /// Checks that [edit], made from [seen], is in use in [after] and that what
+  /// was there [before] it, and was not seen, can still be chosen.
+  void kept(RowEdit edit, _Held seen, _Held before, _Held after) {
+    final table = edit.table.name;
+    final key = jsonEncode(edit.key);
+    final isLegs = table == _Held._settings && key == _Held.legsKey;
+    final made = edit.row;
+    final parts = isLegs
+        ? _Held.partsOf(jsonEncode(made?[SettingField.value.columnName]))
+        : null;
+    final mine = <String, _Version>{
+      if (parts != null)
+        for (final part in _Held._parts) part: jsonEncode(parts[part])
+      else if (table == _Held._settings)
+        "": jsonEncode(made?[SettingField.value.columnName])
+      else if (made == null)
+        "": "null"
+      else
+        for (final MapEntry(key: column, :value) in made.entries)
+          column: jsonEncode(value),
+    };
+    for (final MapEntry(key: column, value: version) in mine.entries) {
+      final spot = (table, key, column);
+      if (version == seen.at(spot) && seen.has(spot)) continue;
+      check(
+        after.at(spot) == version,
+        () => "it holds ${after.at(spot)} of $spot and not the $version made",
+      );
+    }
+    final columns = {
+      if (!isLegs) "",
+      for (final (name, id, column) in {...seen.spots, ...before.spots})
+        if (name == table && id == key && column.isNotEmpty) column,
+    };
+    for (final column in columns) {
+      final spot = (table, key, column);
+      final there = before.at(spot);
+      if (there == seen.at(spot) || column.isNotEmpty && !before.has(spot)) {
+        continue;
+      }
+      if (column.isEmpty && table == _Held._clips && there != "null") continue;
+      check(
+        after.offers(spot, there),
+        () => "it lost $there of $spot, which was not seen",
+      );
+    }
+  }
+
   void same(List<StudioConflict> before) {
     final after = repository.rows.conflicts;
     check(
@@ -397,9 +627,9 @@ class _Sequence {
 
   /// Another process writes something, or something else where [about] is
   /// open.
-  void second({StudioConflict? about}) {
+  void second({StudioConflict? about, StudioChange? by}) {
     count("second");
-    final change = about == null ? edit() : beside(about);
+    final change = by ?? (about == null ? edit() : beside(about));
     log.add("a second process on $branch: $change");
     final before = repository.rows.conflicts;
     repository.write((_) => change);
@@ -408,6 +638,9 @@ class _Sequence {
 
   StudioChange beside(StudioConflict conflict) {
     if (conflict.table == StudioTable.settings.name) {
+      if (conflict.key.first == _Held.legs.key) {
+        return StudioChange([leg(repository.rows)]);
+      }
       return StudioChange([
         RowEdit.cell(
           StudioSetting.hold.on("${conflict.key.first}"),
@@ -520,23 +753,29 @@ class _Sequence {
     final done = from.removeLast();
     if (done.choice case final choice? when chance(.4)) {
       second(about: choice.conflict);
+    } else if (chance(.5) &&
+        done.change.edits.any((edit) => edit.key.first == _Held.legs.key)) {
+      second(by: StudioChange([leg(repository.rows)]));
     }
     log.add("$step on $branch: ${done.change}");
     final before = held;
     final applied = store.update((_) => done.change);
     final after = held;
     if (!applied.undo.isEmpty) {
-      to.add(_Done(applied.undo, time, choice: done.choice));
+      to.add(_Done(applied.undo, time, choice: done.choice, moved: done.moved));
     }
     if (done.choice != null && !applied.undo.isEmpty) count("$step a choice");
     final was = before.rows.conflicts.toSet();
     final now = after.rows.conflicts.toSet();
     final opened = now.difference(was);
     final settled = was.difference(now);
+    for (final edit in done.change.edits) {
+      if (jsonEncode(edit.key) == _Held.legsKey) byPart(edit, before, after);
+    }
     final choice = done.choice;
     if (choice == null) {
       check(
-        opened.isEmpty && settled.isEmpty,
+        done.moved.containsAll(opened) && done.moved.containsAll(settled),
         () => "the $step of an edit settled $settled and opened $opened",
       );
       return;
@@ -561,6 +800,27 @@ class _Sequence {
         after.at(spot) == choice.now,
         () => "it is settled without the value that was chosen",
       );
+    }
+  }
+
+  /// Checks that an undo of [edit] changed only the parts that were still as
+  /// it expects them.
+  void byPart(RowEdit edit, _Held before, _Held after) {
+    final value = SettingField.value.columnName;
+    final was = _Held.partsOf(jsonEncode(edit.were!.row?[value]));
+    final to = _Held.partsOf(jsonEncode(edit.row?[value]));
+    for (final part in _Held._parts) {
+      final spot = (_Held._settings, _Held.legsKey, part);
+      final (had, has) = (before.at(spot), after.at(spot));
+      if (had == has) continue;
+      check(
+        had == jsonEncode(was[part]) && has == jsonEncode(to[part]),
+        () => "an undo made $has of $had in $spot",
+      );
+      if (before.at((_Held._settings, _Held.legsKey, "")) !=
+          jsonEncode(edit.were!.row?[value])) {
+        count("undo a part");
+      }
     }
   }
 
