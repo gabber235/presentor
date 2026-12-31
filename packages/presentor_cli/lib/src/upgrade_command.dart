@@ -128,7 +128,7 @@ Future<void> runUpgrade(List<String> arguments) async {
     asked: _askedOf(root, pubspecs),
     installed: resolved(),
   );
-  checkManaged(root);
+  checkManaged(folder);
   final state = ManagedState.read(root);
   if (check) return _printCheck(plan, state);
   if (plan.cliBehind) throw CommandException(_cliBehind(plan.latest!));
@@ -165,7 +165,7 @@ Future<void> runUpgrade(List<String> arguments) async {
     );
   }
 
-  final runner = syncRunnerFiles(root);
+  final runner = syncRunnerFiles(TalksFolder.find(Directory(root)));
   final setup = syncSetup(root);
   stdout.writeln("Runner files");
   describeManaged(runner).forEach(stdout.writeln);

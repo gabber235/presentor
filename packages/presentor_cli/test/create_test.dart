@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
@@ -5,6 +6,7 @@ import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
 import "package:presentor_cli/src/create/runner_icons.dart";
+import "package:presentor_cli/src/create/space_runner_files.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/setup_sync.dart";
@@ -255,19 +257,13 @@ void main() {
       }
     });
 
-    test("switches on Flutter GPU on every desktop, for talks with 3D", () {
-      for (final (path, line) in const [
-        (
-          "linux/runner/my_application.cc",
-          "fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
-        ),
-        ("macos/Runner/Info.plist", "<key>FLTEnableFlutterGPU</key>"),
-        ("windows/runner/main.cpp", "project.set_enable_flutter_gpu(true);"),
-      ]) {
+    test("gets no trace of 3D before a talk draws in it", () {
+      for (final MapEntry(key: path, value: text) in files.entries) {
+        if (!path.startsWith("launcher/") || path.endsWith(".md")) continue;
         expect(
-          files["launcher/$path"],
-          contains(line),
-          reason: "$path lets the launcher draw 3D",
+          text,
+          isNot(contains(RegExp("flutter_?gpu|amd_", caseSensitive: false))),
+          reason: "$path is what a folder with flat talks needs",
         );
       }
     });
@@ -430,7 +426,7 @@ void main() {
   });
 
   test("the launcher gets Presentor's icon, not Flutter's", () {
-    final files = managedRunnerFiles;
+    final files = managedRunnerFiles(withSpace: false);
     for (final MapEntry(key: path, value: stock) in runnerIcons.entries) {
       final icon = files["${FolderTemplate.launcherFolder}/$path"];
       expect(icon, isNotNull, reason: "Presentor manages $path");
@@ -468,6 +464,7 @@ void main() {
     final change = planRunnerFiles(
       root.path,
       ManagedState(),
+      withSpace: false,
     ).firstWhere((change) => change.path == path);
     expect(
       change.outcome,
@@ -476,29 +473,32 @@ void main() {
     );
   });
 
-  test("an upgrade replaces the Linux runner flutter create makes", () {
-    final root = Directory.systemTemp.createTempSync("stock_linux");
-    addTearDown(() => root.deleteSync(recursive: true));
-    const file = "linux/runner/my_application.cc";
-    final path = "${FolderTemplate.launcherFolder}/$file";
-    final gpu = RegExp(
-      "^.*(3D|flutter_gpu|Managed by Presentor|amd_lost_depth).*\n"
-      "|^  KeepDepthOnAmdCards.*\n\n",
-      multiLine: true,
-    );
-    File("${root.path}/$path")
-      ..createSync(recursive: true)
-      ..writeAsStringSync(runnerFiles[file]!.replaceAll(gpu, ""));
-    final change = planRunnerFiles(
-      root.path,
-      ManagedState(),
-    ).firstWhere((change) => change.path == path);
-    expect(
-      change.outcome,
-      ManagedOutcome.replaced,
-      reason: "a folder made before 3D gets the switch without a merge",
-    );
-  });
+  test(
+    "3D is switched on in every desktop runner, and out again to the dot",
+    () {
+      for (final (path, line) in const [
+        (
+          "linux/runner/my_application.cc",
+          "fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+        ),
+        ("macos/Runner/Info.plist", "<key>FLTEnableFlutterGPU</key>"),
+        ("windows/runner/main.cpp", "project.set_enable_flutter_gpu(true);"),
+      ]) {
+        final text = spaceRunnerFiles[path]!;
+        expect(text, contains(line), reason: "$path lets the launcher draw 3D");
+        expect(
+          text.withoutSpace(path),
+          runnerFiles[path] ?? plainLinuxRunner,
+          reason: "$path without 3D is the one of a plain launcher",
+        );
+      }
+      expect(
+        hashOf(utf8.encode(plainLinuxRunner)),
+        stockRunnerFiles[linuxRunner],
+        reason: "the plain Linux runner is the one flutter create makes",
+      );
+    },
+  );
 
   test("runner files match the launcher of this repository", () {
     final launcher = Directory("../../apps/launcher");
@@ -506,7 +506,7 @@ void main() {
       markTestSkipped("not inside the Presentor repository");
       return;
     }
-    for (final MapEntry(key: path, value: text) in runnerFiles.entries) {
+    for (final MapEntry(key: path, value: text) in spaceRunnerFiles.entries) {
       final original = File("${launcher.path}/$path").readAsStringSync();
       final withoutNote = text
           .split("\n")

@@ -14,6 +14,9 @@ const spaceTestFlags = ["--enable-impeller", "--enable-flutter-gpu"];
 
 /// Which talks hold 3D.
 extension TalksWithSpace on TalksFolder {
+  /// Whether a talk of this folder can show 3D ([hasSpace]).
+  bool get hasTalksWithSpace => talks.any(hasSpace);
+
   /// Whether [talk] can show 3D: it depends on [spacePackage], itself or
   /// through a kit.
   bool hasSpace(Talk talk) =>
@@ -46,19 +49,23 @@ final _gpuSwitches = {
   ),
 };
 
+/// The runner files of the launcher at [path] that do not switch on Flutter
+/// GPU, by their path in it.
+List<String> runnersWithoutSpace(String path) => [
+  for (final MapEntry(key: runner, value: isOn) in _gpuSwitches.entries)
+    if (File(p.join(path, runner)) case final file when file.existsSync())
+      if (!isOn.hasMatch(file.readAsStringSync())) runner,
+];
+
 /// Whether the launcher of [folder] can draw the 3D its talks hold, or `null`
 /// when no talk holds any.
 DoctorFinding? spaceFinding(TalksFolder folder) {
   const check = "3D";
-  if (!folder.packages.any((it) => it.dependencies.contains(spacePackage))) {
-    return null;
-  }
+  if (!folder.hasTalksWithSpace) return null;
+  const launcher = FolderTemplate.launcherFolder;
   final missing = [
-    for (final MapEntry(key: path, value: isOn) in _gpuSwitches.entries)
-      if (File(p.join(folder.root, FolderTemplate.launcherFolder, path))
-          case final file when file.existsSync())
-        if (!isOn.hasMatch(file.readAsStringSync()))
-          "${FolderTemplate.launcherFolder}/$path",
+    for (final runner in runnersWithoutSpace(p.join(folder.root, launcher)))
+      "$launcher/$runner",
   ];
   if (missing.isEmpty) {
     return const DoctorFinding(
@@ -70,9 +77,9 @@ DoctorFinding? spaceFinding(TalksFolder folder) {
   return DoctorFinding(
     check,
     DoctorLevel.problem,
-    "A talk uses $spacePackage, but ${missing.join(" and ")} "
+    "A talk draws in 3D, but ${missing.join(" and ")} "
         "${missing.length == 1 ? "does" : "do"} not switch on Flutter GPU, so "
-        "its 3D cannot be drawn.",
+        "it cannot.",
     "Run presentor upgrade. Where it leaves a .presentor-new file, copy the "
         "Flutter GPU lines from it.",
   );

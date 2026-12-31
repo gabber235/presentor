@@ -4,7 +4,7 @@ library;
 import "dart:io";
 
 import "package:path/path.dart" as p;
-import "package:presentor_cli/src/create/runner_files.dart";
+import "package:presentor_cli/src/create/space_runner_files.dart";
 import "package:test/test.dart";
 
 const _header = "linux/runner/amd_lost_depth.h";
@@ -18,7 +18,7 @@ void main() {
   setUpAll(() {
     File(
       p.join(root.path, "amd_lost_depth.h"),
-    ).writeAsStringSync(runnerFiles[_header]!);
+    ).writeAsStringSync(spaceRunnerFiles[_header]!);
     final source = File(p.join(root.path, "ask.cc"))
       ..writeAsStringSync("""
 #include <stdio.h>
@@ -99,13 +99,13 @@ int main(int argc, char** argv) {
   });
 
   test("the setting is made before the display opens, on Linux only", () {
-    final linux = runnerFiles["linux/runner/my_application.cc"]!;
+    final linux = spaceRunnerFiles["linux/runner/my_application.cc"]!;
     expect(
       linux.split("MyApplication* my_application_new() {").last.trimLeft(),
       startsWith("KeepDepthOnAmdCards();"),
       reason: "It is the first thing the launcher does",
     );
-    for (final MapEntry(key: path, value: text) in runnerFiles.entries) {
+    for (final MapEntry(key: path, value: text) in spaceRunnerFiles.entries) {
       if (path.startsWith("linux/")) continue;
       expect(
         text,

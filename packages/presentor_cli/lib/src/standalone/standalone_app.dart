@@ -1,9 +1,12 @@
 import "dart:convert";
 import "dart:io";
+import "dart:typed_data";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/create/space_runner_files.dart";
+import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/app_identity.dart";
@@ -44,6 +47,10 @@ class StandaloneApp {
 
   final AppIdentity? _identity;
 
+  /// Whether a talk of the app draws in 3D. Without one it gets the plain
+  /// runner, also when the launcher has others that do.
+  late final bool _hasSpace = talks.any(folder.hasSpace);
+
   /// The name the system shows for the app, or `null` for the launcher's.
   String? get product => _identity?.product;
 
@@ -59,6 +66,15 @@ class StandaloneApp {
   ///
   /// Throws a [CommandException] when it cannot be built.
   Future<void> prepare(BuildPlatform platform) async {
+    final missing = _hasSpace
+        ? runnersWithoutSpace(launcher.path)
+        : const <String>[];
+    if (missing.isNotEmpty) {
+      throw CommandException(
+        "$name draws in 3D, but ${missing.join(" and ")} of the launcher "
+        "cannot yet. Run presentor upgrade.",
+      );
+    }
     _mirror("");
     final sound = p.join(path, soundFolder);
     if (Directory(sound).existsSync()) {
@@ -251,6 +267,7 @@ void main() => testWidgets(
     final to = Directory(p.join(path, below))..createSync(recursive: true);
     bool kept(FileSystemEntity entity) {
       final name = p.basename(entity.path);
+      if (!_hasSpace && _inside(below, name).isOnlyForSpace) return false;
       return !_made.contains(name) && !(below.isEmpty && _own.contains(name));
     }
 
@@ -265,8 +282,8 @@ void main() => testWidgets(
         case File():
           final file = File(target);
           final source = entity.readAsBytesSync();
-          final bytes =
-              _identity?.applied(p.join(below, name), source) ?? source;
+          final own = _ownRunner(_inside(below, name), source);
+          final bytes = _identity?.applied(p.join(below, name), own) ?? own;
           if (file.existsSync() && _same(file.readAsBytesSync(), bytes)) {
             continue;
           }
@@ -279,6 +296,18 @@ void main() => testWidgets(
       if (names.contains(p.basename(entity.path))) continue;
       entity.deleteSync(recursive: true);
     }
+  }
+
+  static String _inside(String below, String name) =>
+      p.posix.joinAll([...p.split(below), name]);
+
+  /// [source], the file at [path] of the launcher, as the talks of the app
+  /// need it.
+  Uint8List _ownRunner(String path, Uint8List source) {
+    if (_hasSpace || !spaceRunnerFiles.containsKey(path)) return source;
+    final text = utf8.decode(source);
+    final plain = text.withoutSpace(path);
+    return plain == text ? source : utf8.encode(plain);
   }
 
   static bool _same(List<int> a, List<int> b) {

@@ -3,6 +3,7 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
+import "package:presentor_cli/src/create/space_runner_files.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/doctor/doctor_finding.dart";
 import "package:presentor_cli/src/doctor/folder_checks.dart";
@@ -135,7 +136,7 @@ void main() {
           p.join(talk.package.path, TalkStyle.file),
         ).writeAsStringSync(folder.styleOf(talk).source);
       }
-      syncRunnerFiles(root.path);
+      syncRunnerFiles(TalksFolder.read(root.path));
       syncSetup(root.path, agents: ["claude"]);
     }
 
@@ -233,6 +234,7 @@ void main() {
       test("is fine with the runner files Presentor writes", () {
         makeFolder();
         useSpace();
+        syncRunnerFiles(TalksFolder.read(root.path));
         expect(
           spaceFindings().single.level,
           DoctorLevel.ok,
@@ -243,6 +245,7 @@ void main() {
       test("needs Flutter GPU in every runner the launcher has", () {
         makeFolder();
         useSpace();
+        syncRunnerFiles(TalksFolder.read(root.path));
         write(
           linux,
           read(linux).replaceFirst("project, TRUE", "project, FALSE"),
@@ -262,12 +265,68 @@ void main() {
 
       test("is not asked about in a folder without one", () {
         makeFolder();
-        write(linux, "");
         expect(
           spaceFindings(),
           isEmpty,
           reason: "a folder without 3D hears nothing about it",
         );
+        write(linux, "// my own runner");
+        final changes = syncRunnerFiles(TalksFolder.read(root.path));
+        expect(
+          changes.map((change) => change.path),
+          isNot(contains(linux)),
+          reason: "the Linux runner of a plain launcher is the presenter's own",
+        );
+      });
+
+      test("changes the runners when it comes and when it goes", () {
+        makeFolder();
+        write(linux, plainLinuxRunner);
+        const files = {
+          linux,
+          "launcher/linux/runner/amd_lost_depth.h",
+          "launcher/macos/Runner/Info.plist",
+          "launcher/windows/runner/main.cpp",
+        };
+        Map<String, String?> runners() => {
+          for (final path in files)
+            path: File(p.join(root.path, path)).existsSync()
+                ? read(path)
+                : null,
+        };
+        Iterable<String> stale() => [
+          for (final finding in doctorFolder(
+            root.path,
+            flutterVersion: "3.50.3",
+          ))
+            if (finding.level != DoctorLevel.ok) finding.check,
+        ];
+        final plain = runners();
+        final plainPubspec = read("talks/intro/pubspec.yaml");
+        final before = stale();
+
+        useSpace();
+        expect(
+          stale(),
+          containsAll(["3D", "Runner files"]),
+          reason: "doctor says that the launcher cannot draw the talk yet",
+        );
+        syncRunnerFiles(TalksFolder.read(root.path));
+        expect(runners(), {
+          for (final path in files)
+            path: spaceRunnerFiles[path.substring("launcher/".length)],
+        }, reason: "an upgrade switches 3D on in every runner");
+        expect(stale(), before, reason: "then doctor is content");
+
+        write("talks/intro/pubspec.yaml", plainPubspec);
+        expect(
+          stale(),
+          contains("Runner files"),
+          reason: "doctor says that the launcher still has what 3D needed",
+        );
+        syncRunnerFiles(TalksFolder.read(root.path));
+        expect(runners(), plain, reason: "the launcher is plain again");
+        expect(stale(), before, reason: "then doctor is content");
       });
     });
 

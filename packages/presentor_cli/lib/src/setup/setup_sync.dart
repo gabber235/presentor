@@ -6,11 +6,14 @@ import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
 import "package:presentor_cli/src/create/runner_icons.dart";
+import "package:presentor_cli/src/create/space_runner_files.dart";
+import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/setup/agents.dart";
 import "package:presentor_cli/src/setup/bundle.g.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
 import "package:presentor_cli/src/studio/studio_git_setup.dart";
+import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
 import "package:presentor_timing/host.dart";
 
@@ -63,9 +66,11 @@ and replaced on every upgrade; put your own notes outside it.
 """;
 
 /// The bytes of the runner files Presentor manages, by their path below the
-/// root: the native files of [runnerFiles] and the icons of [runnerIcons].
-Map<String, List<int>> get managedRunnerFiles => {
-  for (final MapEntry(:key, :value) in runnerFiles.entries)
+/// root: the native files of [runnerFiles], or [spaceRunnerFiles] for talks
+/// [withSpace], and the icons of [runnerIcons].
+Map<String, List<int>> managedRunnerFiles({required bool withSpace}) => {
+  for (final MapEntry(:key, :value)
+      in (withSpace ? spaceRunnerFiles : runnerFiles).entries)
     "${FolderTemplate.launcherFolder}/$key": utf8.encode(value),
   for (final MapEntry(:key, :value) in bundledRunnerIcons.entries)
     "${FolderTemplate.launcherFolder}/$key": base64.decode(value),
@@ -94,15 +99,26 @@ Map<String, String> skillFilesFor(Iterable<String> names) => {
   for (final name in names) ...agents[name]!.filesFor(bundledSkills),
 };
 
-/// The decisions for the managed runner files of the folder at [root].
-List<ManagedChange> planRunnerFiles(String root, ManagedState state) =>
-    planManaged(
-      root,
-      managedRunnerFiles,
-      state,
-      owns: ownsRunnerFile,
-      stock: _stockRunnerIcons,
-    );
+/// The decisions for the managed runner files of the folder at [root], whose
+/// talks draw [withSpace] or not. A folder whose last talk with 3D is gone gets
+/// the runner of a plain one back.
+List<ManagedChange> planRunnerFiles(
+  String root,
+  ManagedState state, {
+  required bool withSpace,
+}) {
+  const linux = "${FolderTemplate.launcherFolder}/$linuxRunner";
+  return planManaged(
+    root,
+    {
+      if (state.files.containsKey(linux)) linux: utf8.encode(plainLinuxRunner),
+      ...managedRunnerFiles(withSpace: withSpace),
+    },
+    state,
+    owns: ownsRunnerFile,
+    stock: _stockRunnerIcons,
+  );
+}
 
 /// The decisions for the skill files of the folder at [root], for the
 /// agents of [state].
@@ -122,10 +138,11 @@ List<ManagedChange> planSkillFiles(String root, ManagedState state) =>
 ///
 /// Throws a [CommandException] when the state cannot be read or a place is
 /// not in the folder.
-void checkManaged(String root) {
+void checkManaged(TalksFolder folder) {
+  final root = folder.root;
   final state = ManagedState.read(root);
   state.agents.addAll(pickAgents(root, known: state.agents));
-  planRunnerFiles(root, state);
+  planRunnerFiles(root, state, withSpace: folder.hasTalksWithSpace);
   planSkillFiles(root, state);
 }
 
@@ -223,11 +240,16 @@ String? _addPointer(String root, String name) {
   return pointer;
 }
 
-/// Brings the managed runner files of the folder at [root] to the current
-/// templates and records them; returns what happened to each.
-List<ManagedChange> syncRunnerFiles(String root) {
+/// Brings the managed runner files of [folder] to the current templates for
+/// its talks and records them; returns what happened to each.
+List<ManagedChange> syncRunnerFiles(TalksFolder folder) {
+  final root = folder.root;
   final state = ManagedState.read(root);
-  final changes = planRunnerFiles(root, state);
+  final changes = planRunnerFiles(
+    root,
+    state,
+    withSpace: folder.hasTalksWithSpace,
+  );
   applyManaged(root, changes, state);
   state.write(root);
   return changes;

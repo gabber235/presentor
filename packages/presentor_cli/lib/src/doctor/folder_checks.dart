@@ -59,7 +59,7 @@ List<DoctorFinding> doctorFolder(
     if (talks.level != DoctorLevel.problem &&
         style.every((finding) => finding.level != DoctorLevel.problem))
       ..._generated(folder),
-    ..._managed(root),
+    ..._managed(folder),
     ...gitFindings(root),
     studioConflictsFinding(folder),
     studioSoundsFinding(folder),
@@ -301,10 +301,11 @@ List<DoctorFinding> _style(TalksFolder folder) {
   ];
 }
 
-List<DoctorFinding> _managed(String root) {
+List<DoctorFinding> _managed(TalksFolder folder) {
+  final root = folder.root;
   final ManagedState state;
   try {
-    checkManaged(root);
+    checkManaged(folder);
     state = ManagedState.read(root);
   } on CommandException catch (error) {
     final [found, ...fix] = error.message.split("\n");
@@ -331,7 +332,7 @@ List<DoctorFinding> _managed(String root) {
   return [
     _changes(
       "Runner files",
-      planRunnerFiles(root, state),
+      planRunnerFiles(root, state, withSpace: folder.hasTalksWithSpace),
       state,
       "Run presentor upgrade",
     ),

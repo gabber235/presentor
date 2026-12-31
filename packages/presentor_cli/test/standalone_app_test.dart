@@ -3,6 +3,9 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
+import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/create/runner_files.dart";
+import "package:presentor_cli/src/create/space_runner_files.dart";
 import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:test/test.dart";
@@ -102,6 +105,70 @@ presentor: {launcher: true}
       isFalse,
       reason: "what was built for the launcher is not the app's",
     );
+  });
+
+  group("in a folder that also has a talk with 3D", () {
+    void writeRunners(Map<String, String> files) {
+      for (final MapEntry(key: path, value: text) in files.entries) {
+        write("launcher/$path", text);
+      }
+    }
+
+    void useSpace() {
+      write(
+        "talks/secret/pubspec.yaml",
+        "name: secret\n"
+            "dependencies: {presentor_3d: any}\n"
+            "presentor: {deck: secretDeck}\n",
+      );
+      folder = TalksFolder.read(root.path);
+    }
+
+    test("a flat talk gets the plain runner on every desktop", () async {
+      useSpace();
+      writeRunners(spaceRunnerFiles);
+      final app = appOf("shown");
+      await app.prepare(BuildPlatform.linux);
+      for (final path in spaceRunnerFiles.keys) {
+        final file = File(p.join(app.path, path));
+        expect(
+          file.existsSync() ? file.readAsStringSync() : null,
+          path == linuxRunner ? plainLinuxRunner : runnerFiles[path],
+          reason: "$path of a flat talk has nothing of 3D",
+        );
+      }
+      expect(
+        File(p.join(root.path, "launcher", linuxRunner)).readAsStringSync(),
+        spaceRunnerFiles[linuxRunner],
+        reason: "the launcher itself still draws the other talk",
+      );
+    });
+
+    test("the talk with 3D keeps what it needs, or says so", () async {
+      useSpace();
+      writeRunners({linuxRunner: plainLinuxRunner, ...runnerFiles});
+      await expectLater(
+        appOf("secret").prepare(BuildPlatform.linux),
+        throwsA(
+          isA<CommandException>().having(
+            (error) => error.message,
+            "message",
+            contains("presentor upgrade"),
+          ),
+        ),
+        reason: "an app that cannot draw its talk should not be built",
+      );
+      writeRunners(spaceRunnerFiles);
+      final app = appOf("secret");
+      await app.prepare(BuildPlatform.linux);
+      for (final MapEntry(key: path, value: text) in spaceRunnerFiles.entries) {
+        expect(
+          File(p.join(app.path, path)).readAsStringSync(),
+          text,
+          reason: "$path is that of the launcher",
+        );
+      }
+    });
   });
 
   test("a next build follows the launcher and keeps its own cache", () async {

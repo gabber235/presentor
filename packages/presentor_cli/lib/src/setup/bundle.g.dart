@@ -583,7 +583,7 @@ A talk can keep its timings in a studio file, `talks/<talk>/studio.db`, which `p
 ### Building the launcher
 
 - The studio and films need `ffmpeg` with `ffprobe` on the path.
-- The launcher switches on Flutter GPU on Linux, macOS and Windows, which a talk with 3D draws with. `presentor upgrade` writes the runner files that do; where you changed one yourself it leaves `<file>.presentor-new` next to it, and the lines to copy are the ones that name Flutter GPU. A folder made before this version may have an older `linux/runner/my_application.cc`, which is proposed in the same way.
+- Once a talk draws in 3D, the launcher has to switch on Flutter GPU on Linux, macOS and Windows. `presentor upgrade` writes the runner files that do, and takes the lines out again when no talk does any more; where you changed one yourself it leaves `<file>.presentor-new` next to it. A folder with only flat talks keeps the runners it has.
 
 Then run `flutter analyze` and `flutter test` in every talk and `presentor deck lint <talk>`, and search the folder for `waitForInput`: no call should be left.
 ''',

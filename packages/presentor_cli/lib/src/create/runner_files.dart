@@ -2,196 +2,12 @@
 // `flutter create` makes, copied from apps/launcher of the Presentor
 // repository: the engine starts without a window so Dart opens every
 // window, the macOS app may write rehearsals and handouts, it may record a
-// voice take with the microphone, every desktop app may draw 3D with Flutter
-// GPU, on Linux without losing blocks of depth on an AMD card, and the web page shows how far it is with opening the talk.
+// voice take with the microphone, and the web page shows how far it is with
+// opening the talk.
 
 /// The runner files `presentor create` writes over the ones `flutter
 /// create` made, by their path in the launcher.
 const runnerFiles = <String, String>{
-  "linux/runner/amd_lost_depth.h": '''
-// Managed by Presentor: presentor create wrote this file so a talk can
-// draw in 3D. See the README at the root of the talks folder.
-#ifndef RUNNER_AMD_LOST_DEPTH_H_
-#define RUNNER_AMD_LOST_DEPTH_H_
-
-#include <dirent.h>
-#include <stdlib.h>
-
-#include <fstream>
-#include <string>
-
-// Workaround for AMD's OpenGL driver (radeonsi, seen with Mesa 25.2 to 26.3 on
-// a Navi 10 card): now and then blocks of 8 by 8 dots lose the depth of a 3D
-// picture, and what lies behind shows through. It happens when the driver
-// starts a new command buffer in the middle of a depth pass. AMD_DEBUG=nohyperz
-// keeps depth out of the packed form that gets lost.
-//
-// Remove this file, and its include and call in my_application.cc, once the
-// oldest Mesa that talks run on keeps the depth of a pass that goes on in the
-// next command buffer. To test that Mesa, start a talk with 3D with AMD_DEBUG
-// set to nothing and film the same moments several times: every film has to
-// come out the same.
-
-// Whether a card below the folder drm is made by AMD.
-inline bool HasAmdCard(const std::string& drm) {
-  DIR* folder = opendir(drm.c_str());
-  if (folder == nullptr) return false;
-  bool found = false;
-  while (const dirent* card = found ? nullptr : readdir(folder)) {
-    std::ifstream file(drm + "/" + card->d_name + "/device/vendor");
-    std::string vendor;
-    found = file >> vendor && vendor == "0x1002";
-  }
-  closedir(folder);
-  return found;
-}
-
-// Has to run before anything opens the display, as the driver reads AMD_DEBUG
-// once, when it starts. A value that is already set stays, also an empty one.
-inline void KeepDepthOnAmdCards(const std::string& drm = "/sys/class/drm") {
-  if (HasAmdCard(drm)) setenv("AMD_DEBUG", "nohyperz", 0);
-}
-
-#endif  // RUNNER_AMD_LOST_DEPTH_H_
-''',
-  "linux/runner/my_application.cc": '''
-// Managed by Presentor: presentor create wrote this file so a talk can
-// draw in 3D. See the README at the root of the talks folder.
-#include "my_application.h"
-
-#include <flutter_linux/flutter_linux.h>
-
-#include "amd_lost_depth.h"
-#include "flutter/generated_plugin_registrant.h"
-
-struct _MyApplication {
-  GtkApplication parent_instance;
-  char** dart_entrypoint_arguments;
-};
-
-G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
-
-// Called when first Flutter frame received.
-static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
-}
-
-// Implements GApplication::activate.
-static void my_application_activate(GApplication* application) {
-  MyApplication* self = MY_APPLICATION(application);
-
-  GtkWindow* window =
-      GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
-  gtk_window_set_default_size(window, 1280, 720);
-
-  // If you want to use a header bar, uncomment the following lines.
-  // Header bars are commonly used in GNOME based desktop environments and
-  // allow additional widgets to be added to the title bar.
-  // See https://docs.gtk.org/gtk3/class.HeaderBar.html
-  // GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
-  // gtk_widget_show(GTK_WIDGET(header_bar));
-  // gtk_header_bar_set_show_close_button(header_bar, TRUE);
-  // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
-
-  gtk_window_set_title(window, "launcher");
-
-  g_autoptr(FlDartProject) project = fl_dart_project_new();
-  // Presentor: a talk with 3D (package:presentor_3d) draws with Flutter GPU.
-  fl_dart_project_set_enable_flutter_gpu(project, TRUE);
-  fl_dart_project_set_dart_entrypoint_arguments(
-      project, self->dart_entrypoint_arguments);
-
-  FlView* view = fl_view_new(project);
-  GdkRGBA background_color;
-  // Background defaults to black, override it here if necessary, e.g. #00000000
-  // for transparent.
-  gdk_rgba_parse(&background_color, "#000000");
-  fl_view_set_background_color(view, &background_color);
-  gtk_widget_show(GTK_WIDGET(view));
-  gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
-
-  // Show the window when Flutter renders.
-  // Requires the view to be realized so we can start rendering.
-  g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
-                           self);
-  gtk_widget_realize(GTK_WIDGET(view));
-
-  fl_register_plugins(FL_PLUGIN_REGISTRY(view));
-
-  gtk_widget_grab_focus(GTK_WIDGET(view));
-}
-
-// Implements GApplication::local_command_line.
-static gboolean my_application_local_command_line(GApplication* application,
-                                                  gchar*** arguments,
-                                                  int* exit_status) {
-  MyApplication* self = MY_APPLICATION(application);
-  // Strip out the first argument as it is the binary name.
-  self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
-
-  g_autoptr(GError) error = nullptr;
-  if (!g_application_register(application, nullptr, &error)) {
-    g_warning("Failed to register: %s", error->message);
-    *exit_status = 1;
-    return TRUE;
-  }
-
-  g_application_activate(application);
-  *exit_status = 0;
-
-  return TRUE;
-}
-
-// Implements GApplication::startup.
-static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
-  G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
-}
-
-// Implements GApplication::shutdown.
-static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
-
-  G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
-}
-
-// Implements GObject::dispose.
-static void my_application_dispose(GObject* object) {
-  MyApplication* self = MY_APPLICATION(object);
-  g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
-  G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
-}
-
-static void my_application_class_init(MyApplicationClass* klass) {
-  G_APPLICATION_CLASS(klass)->activate = my_application_activate;
-  G_APPLICATION_CLASS(klass)->local_command_line =
-      my_application_local_command_line;
-  G_APPLICATION_CLASS(klass)->startup = my_application_startup;
-  G_APPLICATION_CLASS(klass)->shutdown = my_application_shutdown;
-  G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
-}
-
-static void my_application_init(MyApplication* self) {}
-
-MyApplication* my_application_new() {
-  KeepDepthOnAmdCards();
-
-  // Set the program name to the application ID, which helps various systems
-  // like GTK and desktop environments map this running application to its
-  // corresponding .desktop file. This ensures better integration by allowing
-  // the application to be recognized beyond its binary name.
-  g_set_prgname(APPLICATION_ID);
-
-  return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
-}
-''',
   "macos/Runner/AppDelegate.swift": '''
 // Managed by Presentor: presentor create wrote this file so the presenter
 // view can open a window of its own. See the README at the root of the
@@ -345,9 +161,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");
-
-  // Presentor: a talk with 3D (package:presentor_3d) draws with Flutter GPU.
-  project.set_enable_flutter_gpu(true);
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
@@ -753,8 +566,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
-	<key>FLTEnableFlutterGPU</key>
-	<true/>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>

@@ -265,7 +265,7 @@ Future<void> _make(
   await HostProgram.flutter().output(["pub", "get"], root);
   await generate(TalksFolder.find(Directory(root)));
 
-  syncRunnerFiles(root);
+  syncRunnerFiles(TalksFolder.find(Directory(root)));
   final setup = syncSetup(
     root,
     agents: request.agents.isEmpty ? const ["all"] : request.agents,
