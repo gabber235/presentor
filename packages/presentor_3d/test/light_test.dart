@@ -34,7 +34,6 @@ void main() {
     await stage.show();
     await stage.settle();
     await stage.settle();
-    await stage.keep("bounce");
     final near = stage.at(385, 200);
     final far = stage.at(120, 200);
     expect(
@@ -235,7 +234,6 @@ void main() {
       );
       final stage = Stage(tester, [room, sheet]);
       await stage.show();
-      await stage.keep("open_${bend.round()}");
       for (final x in [60.0, 180.0, 320.0, 460.0, 580.0]) {
         expect(
           stage.at(x, 180),

@@ -32,11 +32,9 @@ void main() {
         looksLike(Colors.white),
         reason: "Beside it the slide shows",
       );
-      await stage.keep("flat");
 
       stage.signals.set(box.place, const Spot(320, 180, depth: .01));
       await stage.settle();
-      await stage.keep("just_up");
       expect(stage.space.isFlat, isFalse, reason: "It has left the page");
       expect(
         stage.at(320, 180),
@@ -148,7 +146,6 @@ void main() {
       final stage = Stage(tester, [room, box, port, label]);
       await stage.show();
       await stage.settle();
-      await stage.keep("turned");
 
       Offset on(Solid solid, double x, double y, double z) =>
           stage.space.project(solid, Vector3(x, y, z))!.at;

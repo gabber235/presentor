@@ -1,4 +1,3 @@
-import "dart:io";
 import "dart:ui" as ui;
 
 import "package:flutter/foundation.dart";
@@ -104,15 +103,6 @@ class Stage {
       dots.getUint8(i + 1),
       dots.getUint8(i + 2),
     );
-  }
-
-  Future<void> keep(String name) async {
-    final bytes = await tester.runAsync(
-      () => _image.toByteData(format: ui.ImageByteFormat.png),
-    );
-    File("/src/out/$name.png")
-      ..parent.createSync(recursive: true)
-      ..writeAsBytesSync(bytes!.buffer.asUint8List());
   }
 
   RenderSpace get space =>

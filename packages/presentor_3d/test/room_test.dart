@@ -65,13 +65,11 @@ void main() {
     const sky = Light(sun: 0);
     final shut = Stage(tester, _room("room", sky));
     await shut.show();
-    await shut.keep("room");
     final open = Stage(tester, [
       for (final actor in _room("field", sky))
         if (actor.name != "field 2") actor,
     ]);
     await open.show();
-    await open.keep("field");
     // The back wall, close under where the roof is.
     expect(
       _light(shut.at(320, 130)),
@@ -99,7 +97,6 @@ void main() {
         ),
       );
       await stage.show();
-      await stage.keep("mirror");
       expect(
         _light(stage.at(320, 180)),
         greaterThan(.3),
@@ -150,7 +147,6 @@ void main() {
       ),
     );
     await lit.show();
-    await lit.keep("lamp");
     expect(
       _light(lit.at(320, 180)),
       greaterThan(_light(dark.at(320, 180)) * 3),
@@ -345,7 +341,6 @@ void main() {
       ),
     ]);
     await stage.show();
-    await stage.keep("street");
     expect(
       _light(stage.at(245, 180)),
       lessThan(_light(stage.at(440, 180)) * .7),

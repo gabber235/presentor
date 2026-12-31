@@ -139,7 +139,6 @@ void main() {
       isNotNull,
       reason: "The console says which file is missing",
     );
-    await stage.keep("missing");
     expect(stage.space.error, isNotNull, reason: "It could not be loaded");
     expect(
       stage.at(14, 280).r,
