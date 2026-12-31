@@ -92,13 +92,25 @@ class SpaceScene {
   (Vector3, double)? boundsOf(Stance stance) =>
       _bodies[stance.solid]?.boundsWith(stance.shape);
 
+  /// The solids that come soon and do not show yet.
   final _expected = <Solid>{};
 
-  /// Loads what [stance] needs, for a solid that comes soon.
-  void expect(Stance stance) {
-    if (_bodies.containsKey(stance.solid)) return;
-    _expected.add(stance.solid);
-    _bodies[stance.solid] = _Body(_scene, _changed)..prepare(stance.shape);
+  /// How many solids it holds, those that come soon included.
+  int get held => _bodies.length;
+
+  /// Loads what the solids of [stances] need, which come soon, and lets go of
+  /// those that were to come before and are not among them.
+  void expect(List<Stance> stances) {
+    final coming = {for (final stance in stances) stance.solid};
+    for (final solid in _expected.difference(coming)) {
+      _expected.remove(solid);
+      _bodies.remove(solid)?.dispose();
+    }
+    for (final stance in stances) {
+      if (_bodies.containsKey(stance.solid)) continue;
+      _expected.add(stance.solid);
+      _bodies[stance.solid] = _Body(_scene, _changed)..prepare(stance.shape);
+    }
   }
 
   /// Brings every solid, the camera and the light to where they are now. While
@@ -408,9 +420,12 @@ class SpaceScene {
     }
   }
 
-  /// Why a model is not there, or null.
-  Object? get error =>
-      _bodies.values.map((body) => body.error).nonNulls.firstOrNull;
+  /// Why a model of a solid that shows is not there, or null. One that comes
+  /// later says so when it does.
+  Object? get error => [
+    for (final MapEntry(key: solid, value: body) in _bodies.entries)
+      if (!_expected.contains(solid)) ?body.error,
+  ].firstOrNull;
 
   /// Loads the models again that did not come.
   void retry() {

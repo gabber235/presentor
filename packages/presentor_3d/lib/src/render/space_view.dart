@@ -398,7 +398,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     final at = _lookedFrom = presentor.position.value;
     final play = presentor.playthrough;
     final isLast = at.stage + 1 >= play.stageCount(at.slide);
-    if (isLast && at.slide + 1 >= play.slides.length) return;
+    if (isLast && at.slide + 1 >= play.slides.length) return _expect(const []);
     final next = Signals(overrides: _signals.overrides)
       ..patchAll(
         isLast
@@ -406,22 +406,26 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
             : play.worldAtEndOf(at.slide, at.stage + 1),
       );
     final then = _lookAt(DerivedSignals(signals: next));
-    final wanted = <Solid>[];
-    for (final moment in [_now, then]) {
-      for (final stance in moment.stances.values) {
-        if (stance.presence <= 0) continue;
-        scene.expect(stance);
-        if (stance.solid.page == null) continue;
-        if (!_views.containsKey(stance.solid)) wanted.add(stance.solid);
-        pictureOf(stance.solid).refresh(
-          stance.dotsPerPixel(
-            moment.view,
-            _dotsPerPixel * size.height / moment.view.height,
-          ),
-        );
-      }
+    _expect([
+      for (final moment in [_now, then])
+        for (final stance in moment.stances.values)
+          if (stance.presence > 0) (stance, moment.view),
+    ]);
+  }
+
+  /// Gets ready what [coming] shows, each as it is seen, and lets go of what
+  /// was to come before.
+  void _expect(List<(Stance, Sight)> coming) {
+    _scene?.expect([for (final (stance, _) in coming) stance]);
+    final wanted = <Solid>{};
+    for (final (stance, view) in coming) {
+      if (stance.solid.page == null) continue;
+      if (!_views.containsKey(stance.solid)) wanted.add(stance.solid);
+      pictureOf(stance.solid).refresh(
+        stance.dotsPerPixel(view, _dotsPerPixel * size.height / view.height),
+      );
     }
-    coming?.value = wanted.toSet().toList();
+    this.coming?.value = wanted.toList();
     _dropPictures();
   }
 
