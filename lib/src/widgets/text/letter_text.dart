@@ -677,7 +677,6 @@ class _RenderLetterText extends RenderCustomPaint {
     final looks = _looks();
     final places = _places(looks);
     final baselines = frame.baselines;
-    final em = frame.fontSize;
 
     _paintMarks(canvas, looks, places, baselines, behind: true);
     var next = 0;
@@ -747,27 +746,12 @@ class _RenderLetterText extends RenderCustomPaint {
         baseline - piece.computeLineMetrics().first.baseline,
       );
 
-      if (_setup.name != null) {
-        canvas.inspectAs(
-          word < 0
-              ? "${_setup.name}"
-              : "${_setup.name} ${frame.wordTexts[word]}",
-        );
-      }
+      _inspect(canvas, word);
       if (!look.moves) {
         piece.paint(canvas, at);
         continue;
       }
-      final centre = place.center;
-      canvas
-        ..save()
-        ..translate(
-          centre.dx + look.offset.dx * em,
-          centre.dy + look.offset.dy * em,
-        )
-        ..rotate(look.rotation)
-        ..scale(look.scale)
-        ..translate(-centre.dx, -centre.dy);
+      _saveMoved(canvas, look, place.center);
       piece.paint(canvas, at);
       canvas.restore();
     }
@@ -792,38 +776,22 @@ class _RenderLetterText extends RenderCustomPaint {
     final baseline = frame.baselines[frame.lines[index]];
     final travel = look.roll * box.height;
     final change = look.glyphChange.clamp(0.0, 1.0);
-    final centre = place.center;
-    canvas
-      ..save()
-      ..translate(
-        centre.dx + look.offset.dx * em,
-        centre.dy + look.offset.dy * em,
-      )
-      ..rotate(look.rotation)
-      ..scale(look.scale)
-      ..translate(-centre.dx, -centre.dy)
-      ..clipRect(
-        Rect.fromLTRB(
-          place.left - 0.1 * em,
-          box.top,
-          place.right + 0.1 * em,
-          box.bottom,
-        ),
-      );
+    _saveMoved(canvas, look, place.center);
+    canvas.clipRect(
+      Rect.fromLTRB(
+        place.left - 0.1 * em,
+        box.top,
+        place.right + 0.1 * em,
+        box.bottom,
+      ),
+    );
     for (final (glyph, shift) in [
       (look.glyphFrom ?? letter, -change * travel),
       (look.glyph ?? letter, (1 - change) * travel),
     ]) {
       if (glyph.trim().isEmpty) continue;
       final piece = _piece(glyph, look, [_colorOf(look)]);
-      if (_setup.name != null) {
-        final word = frame.words[index];
-        canvas.inspectAs(
-          word < 0
-              ? "${_setup.name}"
-              : "${_setup.name} ${frame.wordTexts[word]}",
-        );
-      }
+      _inspect(canvas, frame.words[index]);
       piece.paint(
         canvas,
         Offset(
@@ -833,6 +801,32 @@ class _RenderLetterText extends RenderCustomPaint {
       );
     }
     canvas.restore();
+  }
+
+  /// Names what is drawn next after the text and the word at index [word],
+  /// or after the text alone for a letter outside any word.
+  void _inspect(Canvas canvas, int word) {
+    if (_setup.name == null) return;
+    canvas.inspectAs(
+      word < 0
+          ? "${_setup.name}"
+          : "${_setup.name} ${_typed.frame.wordTexts[word]}",
+    );
+  }
+
+  /// Saves [canvas] and moves, turns and sizes it as [look] does a letter
+  /// with its middle at [centre].
+  void _saveMoved(Canvas canvas, LetterLook look, Offset centre) {
+    final em = _typed.frame.fontSize;
+    canvas
+      ..save()
+      ..translate(
+        centre.dx + look.offset.dx * em,
+        centre.dy + look.offset.dy * em,
+      )
+      ..rotate(look.rotation)
+      ..scale(look.scale)
+      ..translate(-centre.dx, -centre.dy);
   }
 
   /// Whether a letter in [look] stands at its place, as large as at rest,
