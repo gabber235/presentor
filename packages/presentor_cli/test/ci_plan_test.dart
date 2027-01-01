@@ -193,6 +193,26 @@ import "package:presentor_3d/$part.dart";
     );
   });
 
+  test("each picture and each slide of a talk with 3D gets a job", () {
+    List<String> scenesIn(Map<String, String> plan) => [
+      for (final job in (jsonDecode(plan["scene_jobs"]!) as List).cast<Map>())
+        "${job["tag"]} ${job["shard"]}/${job["shards"]}",
+    ];
+
+    expect(scenesIn(planAfter("examples/deep/lib/deep.dart")), [
+      "golden 0/1",
+      "guard 0/1",
+    ], reason: "A talk without pictures yet should still be tested");
+    for (final picture in ["deep/01_a_0", "deep/01_a_dark", "flat/01_b_dark"]) {
+      write("apps/launcher/test/goldens/$picture.png", "");
+    }
+    expect(scenesIn(planAfter("examples/deep/lib/deep.dart", draft: true)), [
+      "golden 0/2",
+      "golden 1/2",
+      "guard 0/1",
+    ], reason: "Only the pictures of a talk with 3D take minutes each");
+  });
+
   test("a pull request that is ready runs everything for the framework", () {
     final plan = planAfter("packages/presentor_video/lib/video.dart");
     expect(

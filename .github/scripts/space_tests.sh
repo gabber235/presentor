@@ -14,7 +14,7 @@ slow=(film life light model opening ready room_lamp room_mirror room_shade room_
 # Files whose tests take long enough to split over several machines.
 shards_of() {
   case $1 in
-    light) echo 2 ;;
+    light | room_mirror) echo 2 ;;
     *) echo 1 ;;
   esac
 }
