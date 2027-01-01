@@ -105,14 +105,17 @@ bool takeSourcesMatch(String directory, String workspace) {
 }
 
 /// What stands for the code and assets [talk] of [workspace] runs with: the
-/// name, size and time of every file, and the Flutter that builds them.
+/// name, size and time of every file, and the Flutter that builds them. Of a
+/// file that the tools write again as it was it is the content.
 String sourceStamp(String workspace, {required String talk}) {
   final sources = _Sources.of(workspace, talk: talk);
   final config = sources.resolution[_config]! as Map<String, Object?>;
   final said = [
     "${config["flutterVersion"]}",
     for (final MapEntry(key: name, value: file) in sources.files.entries)
-      if (file.statSync() case final stat)
+      if (_rewritten.contains(p.posix.basename(name)))
+        "$name ${sha256.convert(file.readAsBytesSync())}"
+      else if (file.statSync() case final stat)
         "$name ${stat.size} ${stat.modified.microsecondsSinceEpoch}",
   ]..sort();
   return sha256.convert(utf8.encode(said.join("\n"))).toString();

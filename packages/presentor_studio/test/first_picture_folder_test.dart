@@ -37,6 +37,7 @@ void main() {
       write("$name/assets/model", "model of $name");
       write("$name/lib/$name.dart", "// $name");
     }
+    write("pubspec.lock", "packages: {}");
     write("kit/hook/build.dart", "// builds the shaders");
     write("kit/shaders/sky.frag", "// sky");
     write(
@@ -69,6 +70,7 @@ void main() {
       ("a shader of a kit", "kit/shaders/sky.frag"),
       ("how a kit is built", "kit/hook/build.dart"),
       ("the packages", "pubspec.yaml"),
+      ("their versions", "pubspec.lock"),
     ]) {
       test(what, () {
         final before = FirstPictureFolder.stampOf(root.path, "lesson");
@@ -86,6 +88,18 @@ void main() {
         );
       });
     }
+
+    test("nothing that pub get writes again as it was", () {
+      final before = FirstPictureFolder.stampOf(root.path, "lesson");
+      File(
+        p.join(root.path, "pubspec.lock"),
+      ).setLastModifiedSync(DateTime(2030));
+      expect(
+        FirstPictureFolder.stampOf(root.path, "lesson"),
+        before,
+        reason: "Every flutter run does that before the app starts",
+      );
+    });
 
     test("no change of another talk", () {
       final before = FirstPictureFolder.stampOf(root.path, "lesson");
