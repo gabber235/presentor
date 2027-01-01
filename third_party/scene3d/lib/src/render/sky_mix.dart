@@ -29,29 +29,30 @@ final gpu.BufferView _quadView = gpu.BufferView(
   lengthInBytes: 6 * 2 * 4,
 );
 
+/// How much each of the three colors of a sky counts, as textures, and the
+/// sizes they were baked with.
+typedef _SkyWeights = ({
+  int faceResolution,
+  int equirectWidth,
+  bool isCube,
+  gpu.Texture atlas,
+  gpu.Texture sh,
+});
+
 /// The environment of a gradient sky whose colors can change in every frame.
 ///
 /// Everything a bake does to the light of a sky adds up, and a gradient is a
 /// sum of three colors. So one bake holds how much each color counts, in red,
-/// green and blue, and [show] only has to mix the colors of that moment.
+/// green and blue, for every sky there is, and [show] only has to mix the colors of that moment.
 class SkyMix {
-  /// Bakes how much each color counts, in one call.
+  /// Takes how much each color counts from the sky before, or bakes it in one
+  /// call for the first.
   factory SkyMix({
     required int faceResolution,
     required int equirectWidth,
     required void Function() onLost,
   }) {
-    final weights = bakeSkyEnvironment(
-      GradientSkySource(
-        zenithColor: Vector3(1, 0, 0),
-        horizonColor: Vector3(0, 1, 0),
-        groundColor: Vector3(0, 0, 1),
-        sunColor: Vector3.zero(),
-      ),
-      EnvironmentMap.empty(),
-      faceResolution: faceResolution,
-      equirectWidth: equirectWidth,
-    );
+    final weights = _weightsFor(faceResolution, equirectWidth);
     final radiance = weights.atlas.textureType == gpu.TextureType.textureCube
         ? createRadianceCubeTexture(size: weights.atlas.width)
         : createPrefilterAtlasTexture();
@@ -76,6 +77,45 @@ class SkyMix {
         diffuseShTexture: sh,
       ),
     );
+  }
+
+  static _SkyWeights? _weights;
+  static bool _listens = false;
+
+  /// How much each color counts, which is the same for every sky, so all of
+  /// them share what the first one baked until the graphics context is lost. A
+  /// web context that is still cold bakes wrongly, so nothing is kept of that.
+  static _SkyWeights _weightsFor(int faceResolution, int equirectWidth) {
+    final isCube = EnvironmentMap.effectiveMipRadianceLayout;
+    final held = _weights;
+    if (held != null &&
+        held.faceResolution == faceResolution &&
+        held.equirectWidth == equirectWidth &&
+        held.isCube == isCube) {
+      return held;
+    }
+    final (:atlas, :sh) = bakeSkyEnvironment(
+      GradientSkySource(
+        zenithColor: Vector3(1, 0, 0),
+        horizonColor: Vector3(0, 1, 0),
+        groundColor: Vector3(0, 0, 1),
+        sunColor: Vector3.zero(),
+      ),
+      EnvironmentMap.empty(),
+      faceResolution: faceResolution,
+      equirectWidth: equirectWidth,
+    );
+    final baked = (
+      faceResolution: faceResolution,
+      equirectWidth: equirectWidth,
+      isCube: isCube,
+      atlas: atlas,
+      sh: sh,
+    );
+    if (!EnvironmentMap.isContextWarm) return baked;
+    if (!_listens) gpu.contextRestoredHooks.add(() => _weights = null);
+    _listens = true;
+    return _weights = baked;
   }
 
   SkyMix._(
