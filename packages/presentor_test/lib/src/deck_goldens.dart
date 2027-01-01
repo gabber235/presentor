@@ -3,6 +3,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/src/picture_name.dart";
 import "package:presentor_test/src/take.dart";
+import "package:presentor_test/src/view_size.dart";
 
 /// Golden screenshot tests for the slides of a [Deck].
 extension DeckGoldens on Deck {
@@ -118,10 +119,7 @@ extension on WidgetTester {
     required double scale,
     Brightness brightness = Brightness.light,
   }) async {
-    view
-      ..physicalSize = deck.canvasSize * scale
-      ..devicePixelRatio = 1;
-    addTearDown(view.reset);
+    sizeView(deck.canvasSize * scale);
 
     final stageCount = await showSlide(
       deck,
@@ -161,10 +159,7 @@ extension on WidgetTester {
     required int stageCount,
     required double scale,
   }) async {
-    view
-      ..physicalSize = deck.canvasSize * scale
-      ..devicePixelRatio = 1;
-    addTearDown(view.reset);
+    sizeView(deck.canvasSize * scale);
 
     final shown = await showSlide(deck, index, now: now, stage: stage);
     expect(
