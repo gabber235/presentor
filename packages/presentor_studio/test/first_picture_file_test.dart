@@ -65,12 +65,8 @@ void main() {
     );
   });
 
-  String? stamp([List<String> defines = const []]) => FirstPictureFile.stampOf(
-    root.path,
-    "lesson",
-    defines: defines,
-    folder: p.join(root.path, "launcher"),
-  );
+  String? stamp([List<String> defines = const []]) =>
+      FirstPictureFile.stampOf(root.path, "lesson", defines: defines);
 
   group("what stands for the app changes with", () {
     for (final (what, file) in [
@@ -108,15 +104,13 @@ void main() {
     test("what the presenter gives the code", () {
       final blue = stamp(["--dart-define=BLUE=true"]);
       expect(blue, isNot(stamp()), reason: "The code may draw another box");
-      for (final flags in [
-        ["--dart-define-from-file=given.json"],
-        ["--dart-define-from-file", "given.json"],
-      ]) {
-        write("launcher/given.json", '{"BLUE": true}');
-        final given = stamp(flags);
-        write("launcher/given.json", '{"BLUE": null}');
-        expect(stamp(flags), isNot(given), reason: "The file says so: $flags");
-      }
+      final file = write("launcher/given.json", '{"BLUE": true}');
+      final flags = ["--dart-define-from-file=${file.path}"];
+      final given = stamp(flags);
+      write("launcher/given.json", '{"BLUE": null}');
+      expect(stamp(flags), isNot(given), reason: "The file says so");
+      file.deleteSync();
+      expect(stamp(flags), isNull, reason: "Nobody knows what it said");
     });
 
     test("nothing that is written again as it was", () {

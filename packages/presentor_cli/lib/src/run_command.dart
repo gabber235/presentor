@@ -20,21 +20,21 @@ Future<void> runRun(List<String> arguments) async {
   final folder = TalksFolder.find();
   final (talk, flags) = folder._talkAndRest(arguments);
   final launcher = await generate(folder);
+  final given = flags.givenTo(talk, launcher.path);
 
   final code = await HostProgram.flutter().found(
     () => HostProgram.flutter().runHere([
       "run",
-      if (talk != null) "--dart-define=TALK=${talk.id}",
       ...launcherDefines(
         folder.talks,
         p.join(launcher.path, "build"),
         root: folder.root,
         firstPictures: folder.pictureStamps(
           talk == null ? folder.talks : [talk],
-          flags.defines,
+          given,
         ),
       ),
-      ...flags,
+      ...given,
     ], folder: launcher.path),
   );
   if (code != 0) throw CommandException.reported(code);
@@ -61,8 +61,8 @@ Future<void> runBuild(List<String> arguments) async {
   final (talk, rest) = folder._talkAndRest(arguments);
   final (platform, given) = _platformAndFlags(rest);
   final web = platform == BuildPlatform.web ? WebBuild.parse(given) : null;
-  final flags = web?.flutterFlags ?? given;
   final launcher = await generate(folder);
+  final flags = (web?.flutterFlags ?? given).givenTo(talk, launcher.path);
   final name = talk?.id ?? launcher.name;
   final talks = talk == null ? folder.talks : [talk];
   final standalone = StandaloneApp(
@@ -74,15 +74,12 @@ Future<void> runBuild(List<String> arguments) async {
   );
   final flutter = HostProgram.flutter();
   await flutter.output(["pub", "get"], launcher.path);
-  final stamps = folder.pictureStamps(talks, flags.defines);
-  final defines = [
-    if (talk != null) "--dart-define=TALK=${talk.id}",
-    ...launcherDefines(
-      talks,
-      p.join(standalone.path, "build"),
-      firstPictures: stamps,
-    ),
-  ];
+  final stamps = folder.pictureStamps(talks, flags);
+  final defines = launcherDefines(
+    talks,
+    p.join(standalone.path, "build"),
+    firstPictures: stamps,
+  );
   final pictures = await folder.gatherPictures(
     launcher,
     talks,
@@ -102,7 +99,7 @@ Future<void> runBuild(List<String> arguments) async {
   );
   final described = await page;
   if (code != 0) throw CommandException.reported(code);
-  final now = folder.pictureStamps(talks, flags.defines);
+  final now = folder.pictureStamps(talks, flags);
   if (pictures.keys.any((id) => now[id] != stamps[id])) {
     throw CommandException(
       "$name changed while it was built, so the picture it opens with may be "

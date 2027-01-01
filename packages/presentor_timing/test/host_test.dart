@@ -210,4 +210,35 @@ void main(List<String> arguments) async {
     );
     expect(clock.elapsed, lessThan(30.seconds), reason: "Nobody waits for it");
   });
+
+  test(
+    "the clock also stops the wait for what a program left behind",
+    () async {
+      final folder = Directory.systemTemp.createTempSync("host");
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final program = File(p.join(folder.path, "leaves.dart"))
+        ..writeAsStringSync("""
+import "dart:io";
+
+void main() async {
+  await Process.start("/bin/sh", ["-c", "sleep 20 &"],
+      mode: ProcessStartMode.inheritStdio);
+  await Future<void>.delayed(const Duration(milliseconds: 200));
+  exit(0);
+}
+""");
+      final clock = Stopwatch()..start();
+      expect(
+        await HostProgram.dart().runWithin(6.seconds, [program.path]),
+        isNull,
+        reason: "What it started holds its output open",
+      );
+      expect(
+        clock.elapsed,
+        lessThan(15.seconds),
+        reason: "Nobody waits for it",
+      );
+    },
+    testOn: "!windows",
+  );
 }

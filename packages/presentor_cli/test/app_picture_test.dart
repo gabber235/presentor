@@ -7,6 +7,7 @@ import "dart:isolate";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/standalone/app_picture.dart";
+import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
@@ -27,6 +28,15 @@ void main(List<String> arguments) async {
   if (does == "fails") {
     print("It does not compile");
     exit(1);
+  }
+  if (does == "breaks") {
+    print("It ran out of room");
+    File(request["report"]).writeAsStringSync("{");
+    exit(1);
+  }
+  if (does == "lies") {
+    File(request["report"]).writeAsStringSync('{"room": ["has"]}');
+    exit(0);
   }
   File(request["report"]).writeAsStringSync(
     jsonEncode({
@@ -126,28 +136,131 @@ void main() {
     }
   }, timeout: Timeout(2.minutes));
 
-  test("only what reaches the code is given on", () {
+  test("a report that is not whole stops no build", () async {
+    for (final (does, said) in [
+      ("breaks", "It ran out of room"),
+      ("lies", "none, as making it failed"),
+    ]) {
+      expect(
+        await gather(does),
+        allOf(contains(said), contains("FOUND ()")),
+        reason: "The run $does, and the app can do without a picture",
+      );
+    }
+  });
+
+  test("a picture that cannot be asked for stops no build", () async {
+    write("launcher/build/first_pictures", "This is no folder");
     expect(
-      [
-        "--release",
-        "--dart-define=A=1",
-        "--dart-define",
-        "B=2",
+      await gather("makes"),
+      allOf(contains("none, as making it failed"), contains("FOUND ()")),
+      reason: "The app can do without a picture",
+    );
+  });
+
+  group("what the app is given", () {
+    test("is one list, however it is written", () {
+      for (final flags in [
+        ["--release", "--dart-define=A=1=2"],
+        ["--release", "--dart-define", "A=1=2"],
+        ["--release", "-DA=1=2"],
+        ["--release", "-D", "A=1=2"],
+      ]) {
+        final given = flags.givenTo(null, "/launcher");
+        expect(given, [
+          "--release",
+          "--dart-define=A=1=2",
+        ], reason: "Flutter reads $flags the same way");
+        expect(given.areKnown, isTrue, reason: "All of $flags is known");
+      }
+    });
+
+    test("has the talk that opens and the files it names", () {
+      final talk = TalksFolder.read(root.path).talks.single;
+      final given = [
+        "--dart-define-from-file",
+        "given.json",
         "-d",
         "linux",
-        "--dart-define-from-file=given.json",
         "--flavor",
         "venue",
-      ].defines,
-      [
-        "--dart-define=A=1",
-        "--dart-define",
-        "B=2",
-        "--dart-define-from-file=given.json",
-        "--flavor",
-        "venue",
-      ],
-      reason: "flutter test knows no others",
-    );
+      ].givenTo(talk, "/launcher");
+      expect(given.defines, [
+        "--dart-define=TALK=room",
+        "--dart-define-from-file=/launcher/given.json",
+        "--flavor=venue",
+      ], reason: "flutter test knows no others");
+      expect(given.givenTo(null, "/elsewhere"), given, reason: "It is whole");
+    });
+
+    test("is not known when the code comes from elsewhere", () {
+      for (final flags in [
+        ["-D"],
+        ["--dart-define"],
+        ["-t", "lib/other.dart"],
+        ["--target=lib/other.dart"],
+        ["--extra-front-end-options=-DA=1"],
+      ]) {
+        expect(flags.areKnown, isFalse, reason: "$flags may change anything");
+      }
+      expect(
+        ["--dart-define=FILE=a.dart", "-d", "linux"].areKnown,
+        isTrue,
+        reason: "That is only a value",
+      );
+    });
+
+    test("decides which picture is right", () {
+      write(
+        ".dart_tool/package_config.json",
+        jsonEncode({
+          "configVersion": 2,
+          "flutterVersion": "1.0.0",
+          "packages": [
+            {"name": "room", "rootUri": "../talks/room", "packageUri": "lib/"},
+          ],
+        }),
+      );
+      write(
+        ".dart_tool/package_graph.json",
+        jsonEncode({
+          "roots": ["room"],
+          "packages": [
+            {"name": "room", "dependencies": [], "devDependencies": []},
+          ],
+        }),
+      );
+      final folder = TalksFolder.read(root.path);
+      final talk = folder.talks.single;
+      String? stamp(List<String> flags, {Talk? opens}) => folder.pictureStamps([
+        talk,
+      ], flags.givenTo(opens, "/launcher"))[talk.id];
+      final plain = stamp([]);
+      expect(plain, isNotNull, reason: "Setup: the talk has 3D");
+      expect(
+        {
+          for (final flags in [
+            ["--dart-define=BLUE=true"],
+            ["--dart-define", "BLUE=true"],
+            ["-DBLUE=true"],
+            ["-D", "BLUE=true"],
+          ])
+            stamp(flags),
+        },
+        allOf(hasLength(1), isNot(contains(plain)), isNot(contains(null))),
+        reason: "Each way gives the code the same",
+      );
+      expect(
+        stamp([], opens: talk),
+        isNot(plain),
+        reason: "The code can ask which talk the app is of",
+      );
+      for (final flags in [
+        ["-t", "lib/other.dart"],
+        ["--dart-define-from-file=gone.json"],
+      ]) {
+        expect(stamp(flags), isNull, reason: "$flags cannot be matched");
+      }
+    });
   });
 }

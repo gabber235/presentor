@@ -8,6 +8,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_test/src/fonts.dart";
+import "package:presentor_timing/host.dart";
 
 /// Makes the picture that each of [talks] with 3D opens with until that is ready
 /// ([FirstPicture]), as `presentor build` asks in the JSON file at [request]:
@@ -44,7 +45,7 @@ void runFirstPictures(Map<String, Deck> talks, {required String request}) {
         stamp: stamp,
       );
       report[id] = {"has": made.has, "said": made.said};
-      File(asked["report"]! as String).writeAsStringSync(jsonEncode(report));
+      File(asked["report"]! as String).replaceWithString(jsonEncode(report));
     }
   });
 }
@@ -122,7 +123,9 @@ extension FirstPictureTester on WidgetTester {
     }
     return (
       has: false,
-      said: "none, as it does not open with one still space in 3D",
+      said:
+          "none, as it does not open with one still space in 3D, or a page in "
+          "that may look different on another screen",
     );
   }
 }

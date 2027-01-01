@@ -65,7 +65,8 @@ class StandaloneApp {
 
   /// Brings the app up to date with the launcher and its talks, with their
   /// sound in a form that plays on [platform] and the picture each opens its 3D
-  /// with from [pictures], by talk id.
+  /// with from [pictures], by talk id. One that is gone by now is left out, as
+  /// the app can do without.
   ///
   /// Throws a [CommandException] when it cannot be built.
   Future<void> prepare(
@@ -80,9 +81,14 @@ class StandaloneApp {
     }
     await _gatherSound(p.join(path, soundFolder), platform);
     for (final MapEntry(key: id, value: picture) in pictures.entries) {
-      final target = File(p.join(path, pictureFolder, "$id.picture"));
-      target.parent.createSync(recursive: true);
-      picture.copySync(target.path);
+      final bytes = picture._bytes;
+      if (bytes == null) {
+        stdout.writeln("The picture $id opens its 3D with is gone: none");
+        continue;
+      }
+      File(p.join(path, pictureFolder, "$id.picture"))
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(bytes);
     }
     File(p.join(path, talksFile)).writeAsStringSync(talksSource(talks));
     File(
@@ -362,4 +368,15 @@ extension on BuildPlatform {
   /// Whether an app for this platform is built with the runner file at [path]
   /// in the launcher.
   bool _builds(String path) => path.startsWith("$name/");
+}
+
+extension on File {
+  /// What it holds, or null when it cannot be read.
+  Uint8List? get _bytes {
+    try {
+      return readAsBytesSync();
+    } on FileSystemException {
+      return null;
+    }
+  }
 }

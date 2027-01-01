@@ -18,29 +18,30 @@ class FirstPictureFile {
   final File file;
 
   /// What stands for the app that is built now from [talk] in the talks folder
-  /// at [root] with [defines], or null where pub has not resolved the talk.
+  /// at [root] with [defines], each a flag of Flutter as `--name=value`. Null
+  /// where pub has not resolved the talk or a file they name cannot be read.
   ///
   /// It follows from the content of every file the talk is built from and of
-  /// those the defines name, which are found from [folder].
+  /// those the defines name.
   static String? stampOf(
     String root,
     String talk, {
     List<String> defines = const [],
-    String? folder,
   }) {
     final sources = _sourcesOf(root, talk);
     if (sources == null) return null;
-    final said = [
-      for (final define in defines) ...[
-        define,
-        for (final name in [define, define.split("=").skip(1).join("=")])
-          if (name.isNotEmpty)
-            if (File(p.join(folder ?? root, name)) case final file
-                when file.existsSync())
-              "${sha256.convert(file.readAsBytesSync())}",
-      ],
-    ];
-    return "$sources ${sha256.convert(utf8.encode(jsonEncode(said)))}";
+    try {
+      final said = [
+        for (final define in defines) ...[
+          define,
+          if (define.split("=") case ["--dart-define-from-file", ...final name])
+            "${sha256.convert(File(name.join("=")).readAsBytesSync())}",
+        ],
+      ];
+      return "$sources ${sha256.convert(utf8.encode(jsonEncode(said)))}";
+    } on FileSystemException {
+      return null;
+    }
   }
 
   /// Whether the files of [talk] in the talks folder at [root] are still those

@@ -134,6 +134,14 @@ presentor: {launcher: true}
       reason: "That of an earlier build is not that of this app",
     );
     expect(assets(), isEmpty, reason: "Nothing is left of it");
+
+    picture.deleteSync();
+    await app.prepare(BuildPlatform.web, pictures: {"shown": picture});
+    expect(
+      assets(),
+      isEmpty,
+      reason: "The app can do without one that is gone",
+    );
   });
 
   test("a folder without 3D keeps what its runner switches on itself", () async {

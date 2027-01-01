@@ -106,7 +106,8 @@ class HostProgram {
 
   /// Runs it with [arguments] in [folder] to its end, or for [limit] by the
   /// clock: then it is stopped and this gives null. It has a moment to end what
-  /// it started itself.
+  /// it started itself. The limit holds for its output too, which something it
+  /// left behind can keep open.
   ///
   /// Throws a [ProcessException] when the program is not on the path.
   Future<ProcessResult?> runWithin(
@@ -121,22 +122,29 @@ class HostProgram {
       environment: environment,
       runInShell: runInShell,
     );
-    final said = [
-      for (final stream in [process.stdout, process.stderr])
-        stream.transform(systemEncoding.decoder).join(),
+    final said = [StringBuffer(), StringBuffer()];
+    final reads = [
+      for (final (index, stream) in [process.stdout, process.stderr].indexed)
+        stream.transform(systemEncoding.decoder).listen(said[index].write),
     ];
-    var isLate = false;
-    late Timer timer;
-    timer = Timer(limit, () {
-      isLate = true;
+    final ends = Future.wait([
+      process.exitCode,
+      for (final read in reads) read.asFuture(0),
+    ]);
+    try {
+      final [code, ...] = await ends.timeout(limit);
+      return ProcessResult(process.pid, code, "${said.first}", "${said.last}");
+    } on TimeoutException {
       process.kill();
-      timer = Timer(_toEnd, () => process.kill(ProcessSignal.sigkill));
-    });
-    final code = await process.exitCode;
-    timer.cancel();
-    if (isLate) return null;
-    final [out, error] = await Future.wait(said);
-    return ProcessResult(process.pid, code, out, error);
+      final timer = Timer(_toEnd, () => process.kill(ProcessSignal.sigkill));
+      await process.exitCode;
+      timer.cancel();
+      return null;
+    } finally {
+      for (final read in reads) {
+        unawaited(read.cancel());
+      }
+    }
   }
 
   /// Runs it with [arguments] in [folder] in this terminal, and returns its
