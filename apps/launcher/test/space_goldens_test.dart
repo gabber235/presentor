@@ -8,6 +8,6 @@ import "support/talk_lists.dart";
 
 void main() {
   for (final MapEntry(key: id, value: deck) in talksWithSpace.entries) {
-    deck.testGoldens(directory: "goldens/$id", stages: true);
+    deck.testGoldens(directory: "goldens/$id", stages: true, apart: true);
   }
 }

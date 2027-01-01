@@ -2552,6 +2552,10 @@ a change that moves a pixel on any slide shows up in CI. In this repository
 deck.testGoldens(directory: "goldens/starlink", stages: true);
 ```
 
+With `apart: true` as well, every stage has a test of its own, so that several
+machines can share pictures that take minutes each, such as those of 3D without
+a graphics card.
+
 Each image is named after the slide's number and its `id`, such as
 `03_problem_gap_slide_2.png` for the id `ProblemGapSlide` or
 `03_goals_2.png` for the id `goals`; `skip:` takes slide ids. Every tool

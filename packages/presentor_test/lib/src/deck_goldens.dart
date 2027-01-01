@@ -22,6 +22,10 @@ extension DeckGoldens on Deck {
   /// seeded, as [DeckStills.repeatable] does, so every run draws the same
   /// image.
   ///
+  /// A slide has one test for all its stages. With [apart] each stage has a test
+  /// of its own, such as `slide 4 (ProblemGapSlide) stage 2`, so that machines
+  /// can share pictures that take minutes each.
+  ///
   /// Slides whose id is a key of [skip] get a skipped test that names the
   /// reason, for slides that differ on every run. A layout overflow does not
   /// fail the test, since the image shows it and lint reports it as an
@@ -31,30 +35,54 @@ extension DeckGoldens on Deck {
   void testGoldens({
     required String directory,
     bool stages = false,
+    bool apart = false,
     double scale = 0.5,
     bool dark = true,
     Map<String, String> skip = const {},
     DateTime? now,
   }) {
     final fixedNow = now ?? Take.now;
+    final play = stages && apart
+        ? Playthrough(slides, overrides: playedOverrides)
+        : null;
     for (final (index, slide) in slides.indexed) {
       final id = slide.id;
       final name = pictureName(index);
       final reason = skip[id];
       final skipped = reason == null ? "" : ": $reason";
-      testWidgets(
-        "$title slide ${index + 1} ($id)$skipped",
-        skip: reason != null,
-        timeout: _timeout,
-        (tester) => tester.compareGoldens(
-          this,
-          index,
-          "$directory/$name",
-          now: fixedNow,
-          stages: stages,
-          scale: scale,
-        ),
-      );
+      final stageCount = reason == null && play != null
+          ? repeatable(index, now: fixedNow, () => play.stageCount(index))
+          : null;
+      if (stageCount == null) {
+        testWidgets(
+          "$title slide ${index + 1} ($id)$skipped",
+          skip: reason != null,
+          timeout: _timeout,
+          (tester) => tester.compareGoldens(
+            this,
+            index,
+            "$directory/$name",
+            now: fixedNow,
+            stages: stages,
+            scale: scale,
+          ),
+        );
+      }
+      for (var stage = 0; stage < (stageCount ?? 0); stage++) {
+        testWidgets(
+          "$title slide ${index + 1} ($id) stage $stage",
+          timeout: _timeout,
+          (tester) => tester.compareStage(
+            this,
+            index,
+            "$directory/${name}_$stage.png",
+            now: fixedNow,
+            stage: stage,
+            stageCount: stageCount!,
+            scale: scale,
+          ),
+        );
+      }
       if (!dark) continue;
       testWidgets(
         "$title slide ${index + 1} ($id) dark$skipped",
@@ -120,6 +148,31 @@ extension on WidgetTester {
         matchesGoldenFile(stage == null ? "$path.png" : "${path}_$stage.png"),
       );
     }
+  }
+
+  /// Compares slide [index] of [deck] at [stage] with [path], and its number of
+  /// stages with [stageCount], so that none goes without a picture.
+  Future<void> compareStage(
+    Deck deck,
+    int index,
+    String path, {
+    required DateTime now,
+    required int stage,
+    required int stageCount,
+    required double scale,
+  }) async {
+    view
+      ..physicalSize = deck.canvasSize * scale
+      ..devicePixelRatio = 1;
+    addTearDown(view.reset);
+
+    final shown = await showSlide(deck, index, now: now, stage: stage);
+    expect(
+      shown ?? 1,
+      stageCount,
+      reason: "Every stage of the slide should have a test",
+    );
+    await expectLater(find.byKey(stillKey), matchesGoldenFile(path));
   }
 
   /// Shows slide [index] of [deck] at [stage], or at its last stage, in
