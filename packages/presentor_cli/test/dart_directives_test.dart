@@ -80,6 +80,52 @@ library some.name;
 
 import "a.dart";
 """,
+  "an annotation with types": """
+@Badge<int>()
+library;
+export "a.dart";
+@Badge<int, Map<String, List<List<int?>>>>() import "b.dart";
+@Badge<void Function<T extends List<int>>({T a, List<int> b})>()
+import "c.dart";
+@Badge<(int, {List<String> names})>.named(1)
+import "d.dart";
+""",
+  "an annotation of a package with a name": """
+@kit.Badge<int>.named("import 'one.dart';")
+import "a.dart";
+@ kit /* one */ . Badge . named // two
+()
+import "b.dart";
+@kit.badge
+import "c.dart";
+""",
+  "an annotation that compares and holds lists": r"""
+@Badge(1 < 2, [3 > 2, {"a": (1, b: 2)}], <int>[1 >> 2], "$name)", r'${')
+@Badge<int>(const Badge<String>(")"), <String, List<int>>{})
+import "a.dart";
+""",
+  "an annotation on what comes after them": """
+import "a.dart";
+@Badge<int>()
+@badge
+(int, int) pair() => (1, 2);
+""",
+  "escapes":
+      r"""
+import "\u0061.dart";
+import '\x62\u{2e}d\art';
+export "a\"b" '\'' r"\x.dart";
+part """
+      '"""c\u{00002E}dart""";'
+      """
+import "é.dart";
+""",
+  "a text that starts on the next line": """
+import '''  
+a.dart''';
+export r'''
+b.dart''';
+""",
   "a part of another file": """
 part of "one.dart";
 part of some.name;
@@ -126,13 +172,34 @@ void main() {
   });
 
   for (final source in [
-    r'import "a\u002edart";',
+    r'import "$name.dart";',
+    r'import "${name("b.dart")}";',
+    r'import "a\u00zz.dart";',
+    r'import "a\u{110000}.dart";',
     'import "a.dart',
+    'import "a.dart"',
     "import later;",
     '/* import "a.dart";',
     '@Tags(["slow"',
+    '@Badge(["slow"))\nimport "a.dart";',
+    '@Badge<int()\nimport "a.dart";',
+    '@Badge<int>>()\nimport "a.dart";',
+    '@Badge("\${name("b")}")\nimport "a.dart";',
+    '@Badge(1)?\nimport "a.dart";',
+    '@"badge"\nimport "a.dart";',
+    '# Talk\nimport "a.dart";',
   ]) {
-    test("a check says that it cannot read $source", () {
+    final said = source.replaceAll("\n", " ");
+
+    test("says that it cannot read $said", () {
+      expect(
+        directiveUris(source),
+        isNull,
+        reason: "What it does not know should not look like no import",
+      );
+    });
+
+    test("a check says that it cannot read $said", () {
       final file = p.join(folder.path, "top.dart");
       File(file).writeAsStringSync(source);
       final (_, unclear) = _asTheChecksRead([file]);
@@ -141,6 +208,22 @@ void main() {
       ], reason: "What it does not know should not look like no import");
     }, testOn: "!windows");
   }
+
+  test("reads a letter of any language that is written as an escape", () {
+    const source = r'import "\u00e9\u{1F600}\uD83D\uDE00.dart";';
+    expect(
+      directiveUris(source),
+      _asDartReads(source),
+      reason: "Dart finds the file by that name",
+    );
+  });
+
+  test("a check says that it cannot read a letter it does not know", () {
+    final file = p.join(folder.path, "top.dart");
+    File(file).writeAsStringSync(r'import "\u00e9.dart";');
+    final (_, unclear) = _asTheChecksRead([file]);
+    expect(unclear, [file], reason: "Then it runs more tests, never less");
+  }, testOn: "!windows");
 
   test("finds what Dart finds in every file of this repository", () {
     final listed = Process.runSync("git", [

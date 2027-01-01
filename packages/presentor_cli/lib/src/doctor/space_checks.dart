@@ -27,7 +27,8 @@ extension TalksWithSpace on TalksFolder {
       needed(talk.package.dependencies).contains(spacePackage);
 
   /// Whether the Dart file [sketch] can show 3D by the packages that it, and
-  /// every file it takes in from beside it, imports.
+  /// every file it takes in from beside it, imports. It can when that cannot be
+  /// read: 3D does not draw at all without [spaceTestFlags].
   bool sketchHasSpace(File sketch) {
     final packages = <String>{};
     final seen = <String>{};
@@ -36,7 +37,9 @@ extension TalksWithSpace on TalksFolder {
       final uri = open.removeLast().normalizePath();
       final file = File.fromUri(uri);
       if (!seen.add(file.path) || !file.existsSync()) continue;
-      for (final text in directiveUris(file.readAsStringSync())) {
+      final uris = directiveUris(file.readAsStringSync());
+      if (uris == null) return true;
+      for (final text in uris) {
         final target = Uri.tryParse(text);
         switch (target) {
           case Uri(scheme: "package", pathSegments: [final name, ...]):

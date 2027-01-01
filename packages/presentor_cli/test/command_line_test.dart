@@ -628,6 +628,8 @@ void main() {
         );
         for (final (text, drawn) in [
           ('export r"room.dart";\n', true),
+          (r'export "\u0072oom.dart";', true),
+          ('@Badge<int>()\nlibrary;\nexport "room.dart";\n', true),
           ("const help = '''\nimport \"room.dart\";\n''';\n", false),
         ]) {
           File(p.join(folder, "sketch.dart")).writeAsStringSync(text);
@@ -637,6 +639,19 @@ void main() {
             reason: "Dart decides what $text takes in",
           );
         }
+      });
+
+      test("a sketch of which the top cannot be read", () async {
+        final folder = await made();
+        File(p.join(folder, "sketch.dart")).writeAsStringSync(
+          '@Badge("\${name("a")}")\nlibrary;\n'
+          'import "package:presentor_3d/presentor_3d.dart";\n',
+        );
+        expect(
+          await draws(folder, ["shoot", "--sketch", "sketch.dart"]),
+          isTrue,
+          reason: "Flat slides also draw with the switches, and 3D only so",
+        );
       });
     });
 
