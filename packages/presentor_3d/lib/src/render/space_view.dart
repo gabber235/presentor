@@ -1143,6 +1143,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         (solid) => _views.containsKey(solid) ? pictureOf(solid) : null,
         isMoving: _screen.isLive && _drawn != null,
         takesTurns: _drawn != null && (_screen.isLive || !_settlesMirror),
+        standsAlone: _screen.use == DrawnFor.still,
         isExact: !_screen.isLive,
         dotsPerUnit: ratio * size.height / now.view.height,
         page: size,
@@ -1163,7 +1164,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     }
     final standsAlone =
         _screen.use == DrawnFor.still && !identical(now, _drawn);
-    if (standsAlone) scene.startAnew();
+    if (standsAlone) scene.startAnew(now.light);
     if (standsAlone || now.isFarFrom(_drawn)) {
       _unsettled = _settling;
       _isAnew = true;
