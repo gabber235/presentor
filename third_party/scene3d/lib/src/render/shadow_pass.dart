@@ -70,7 +70,11 @@ bool debugDisableSharedShadowTiles = false;
 // from its own camera (a distant monitor view, say) render its own tiles.
 class SharedShadowAtlas {
   /// Creates an empty atlas whose casters are drawn from [cameraPosition].
-  SharedShadowAtlas(this.cameraPosition);
+  SharedShadowAtlas(this.cameraPosition, {this.isKept = false});
+
+  /// Whether later frames sample [atlas] too. It then has a texture of its own,
+  /// which its owner lets go of, and is none of the pool that frames reuse.
+  final bool isKept;
 
   /// The camera position every sharing view's casters are drawn from.
   final Vector3 cameraPosition;
@@ -323,18 +327,28 @@ class ShadowPass extends RenderGraphPass {
         _hasColoredShadowCasters &&
         _directionalFilter != DirectionalShadowFilter.vsm &&
         layout.cascadeTransmissionTiles.length >= _cascades.length;
-    final color = context.texturePool.acquire(
-      TransientTextureDescriptor.color(
-        width: layout.width,
-        height: layout.height,
-        format: useColoredAtlas
-            ? gpu.PixelFormat.r32g32b32a32Float
-            : gpu.PixelFormat.r32Float,
-        debugName: useColoredAtlas
-            ? 'directional_shadow_map_colored'
-            : 'directional_shadow_map',
-      ),
-    );
+    final format = useColoredAtlas
+        ? gpu.PixelFormat.r32g32b32a32Float
+        : gpu.PixelFormat.r32Float;
+    final color = shared != null && shared.isKept
+        ? gpu.gpuContext.createTexture(
+            gpu.StorageMode.devicePrivate,
+            layout.width,
+            layout.height,
+            format: format,
+            enableRenderTargetUsage: true,
+            enableShaderReadUsage: true,
+          )
+        : context.texturePool.acquire(
+            TransientTextureDescriptor.color(
+              width: layout.width,
+              height: layout.height,
+              format: format,
+              debugName: useColoredAtlas
+                  ? 'directional_shadow_map_colored'
+                  : 'directional_shadow_map',
+            ),
+          );
     final depth = context.texturePool.acquire(
       TransientTextureDescriptor.depth(
         width: layout.width,

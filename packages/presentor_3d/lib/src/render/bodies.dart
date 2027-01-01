@@ -324,7 +324,8 @@ class SpaceScene {
   void startAnew() {
     _scene
       ..invalidateGlobalIllumination()
-      ..resetDrawOrder();
+      ..resetDrawOrder()
+      ..holdShadows();
     _room?.discardCapture();
     _mirrored = null;
   }
@@ -333,6 +334,7 @@ class SpaceScene {
   /// card is late, and those are no turn of the room that mirrors itself.
   void hasDrawn() {
     if (isMirroring) _toMirror = max(0, _toMirror - _step);
+    if (!isMirroring) _scene.releaseShadows();
   }
 
   /// Whether a room still takes pictures of itself.

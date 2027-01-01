@@ -403,6 +403,7 @@ base class Scene implements SceneGraph {
       store.dispose();
     }
     _loseIrradiance();
+    releaseShadows();
     _autoExposureState = null;
     _directionalShadowCache?.dispose();
     _directionalShadowCache = null;
@@ -1222,6 +1223,7 @@ base class Scene implements SceneGraph {
     _spotShadowCache = null;
     _pointShadowCache?.dispose();
     _pointShadowCache = null;
+    releaseShadows();
     _ssgiHistoryColor = null;
     _ssgiHistoryViewProjection = null;
     _probeCapturePool?.clear();
@@ -1997,6 +1999,7 @@ base class Scene implements SceneGraph {
     required PunctualLighting punctualLighting,
     required SpotShadowFrame? spotShadowFrame,
     required PointShadowFrame? pointShadowFrame,
+    SharedShadowAtlas? heldShadows,
   }) {
     final pool = _probeCapturePool ??= TransientTexturePool();
     // Faces render with the cube-seam overscan widening so the assembled
@@ -2029,6 +2032,7 @@ base class Scene implements SceneGraph {
       pointShadowFrame: pointShadowFrame,
       captureLinearColor: true,
       excludeNodes: excludeNodes,
+      heldShadows: heldShadows,
     );
   }
 
@@ -2421,6 +2425,26 @@ base class Scene implements SceneGraph {
   /// was in view before, so that a picture by itself does not depend on the
   /// pictures before it.
   void resetDrawOrder() => renderScene.places.clear();
+
+  // The shadows each side of a probe's capture is lit with, while they are held.
+  Map<(ReflectionProbeComponent, int), SharedShadowAtlas>? _heldShadows;
+
+  /// Says that nothing that throws a shadow changes from here on, nor the light
+  /// it is thrown by, until this is called again or [releaseShadows] is. What a
+  /// probe captures then draws its shadows once for each side.
+  void holdShadows() {
+    releaseShadows();
+    _heldShadows = {};
+  }
+
+  /// Draws the shadows of every capture anew again.
+  void releaseShadows() {
+    for (final shadows in _heldShadows?.values ?? const <SharedShadowAtlas>[]) {
+      final atlas = shadows.atlas;
+      if (atlas != null) gpu.gpuHost.releaseTexture(atlas);
+    }
+    _heldShadows = null;
+  }
 
   /// Whether nobody looks at the pictures from here on. Each only brings the
   /// light and what a room mirrors further, for a later one to build on, and
@@ -3657,6 +3681,10 @@ base class Scene implements SceneGraph {
       if (!probe.capturePending || _probesAwaitRadiance) {
         continue;
       }
+      SharedShadowAtlas? heldShadowsOf(int side) => _heldShadows?.putIfAbsent((
+        probe,
+        side,
+      ), () => SharedShadowAtlas(probe.worldCenter, isKept: true));
       final specularOnly = !probe.affectDiffuse;
       final fallbackDiffuseSh = specularOnly
           ? environmentMap.diffuseShTexture
@@ -3696,6 +3724,7 @@ base class Scene implements SceneGraph {
           position: probe.worldCenter,
           faceIndex: faceIndex,
           face: targets.faces[faceIndex],
+          heldShadows: heldShadowsOf(faceIndex),
           faceResolution: probe.faceResolution,
           layerMask: probe.layerMask,
           excludeNodes: probe.excludeNodes,
@@ -3732,6 +3761,7 @@ base class Scene implements SceneGraph {
           position: probe.worldCenter,
           faceIndex: i,
           face: targets.faces[i],
+          heldShadows: heldShadowsOf(i),
           faceResolution: probe.faceResolution,
           layerMask: probe.layerMask,
           excludeNodes: probe.excludeNodes,
@@ -4979,6 +5009,9 @@ base class Scene implements SceneGraph {
     _GroupShared? groupShared,
     // Optional nodes (and subtrees) skipped while encoding the scene pass.
     Set<Node>? excludeNodes,
+    // The shadows of this same view from an earlier frame, or where to leave
+    // them for a later one.
+    SharedShadowAtlas? heldShadows,
   }) {
     // Captures and bakes render outside the frame, so their pending
     // LiveTexture mipmaps are generated here.
@@ -5628,6 +5661,7 @@ base class Scene implements SceneGraph {
           canvasCamera: camera,
           shared:
               groupShadows?.atlas ??
+              heldShadows ??
               (cascades.isEmpty &&
                       (view.target != null ||
                           identical(view, _sharedShadowAnchor))
