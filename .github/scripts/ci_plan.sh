@@ -204,7 +204,7 @@ scene_jobs=$(
 )
 
 desktop=false
-if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio|test|video)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
+if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio|test|timing|video)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
   desktop=true
 fi
 

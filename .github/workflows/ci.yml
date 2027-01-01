@@ -227,6 +227,10 @@ jobs:
         if: success() || failure()
         run: flutter test test/shared_work_test.dart
         working-directory: packages/presentor_test
+      - name: Tests of programs that wait for each other
+        if: success() || failure()
+        run: dart test test/file_lock_test.dart
+        working-directory: packages/presentor_timing
 
   desktop:
     name: talk app (${{ matrix.platform }})
