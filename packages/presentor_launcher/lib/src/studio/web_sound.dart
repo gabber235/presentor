@@ -8,7 +8,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/standalone/sound_bundle.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/scheduled_voice.dart";
-import "package:presentor_launcher/src/studio/studio_session.dart";
+import "package:presentor_launcher/src/studio/studio_playback_queue.dart";
 import "package:web/web.dart";
 
 /// Plays the sound of a talk in a browser, on the audio thread of the page,

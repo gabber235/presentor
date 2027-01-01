@@ -10,6 +10,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/playback.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/scheduled_voice.dart";
+import "package:presentor_launcher/src/studio/studio_playback_queue.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_studio/presentor_studio.dart";
 
