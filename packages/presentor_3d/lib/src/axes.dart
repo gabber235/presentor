@@ -22,6 +22,20 @@ Vector3 engineWayAt(double turn, double tilt) => Matrix3.rotationY(
   turn * degrees2Radians,
 ).transformed(Vector3(0, cosOf(tilt), sinOf(tilt)));
 
+/// The way back from [enginePoint] and [engineWayAt].
+extension SlideAxes on Vector3 {
+  /// This point of the engine in pixels of the slide.
+  (double, double, double) get onSlide =>
+      (x / unitsPerPixel, z / unitsPerPixel, y / unitsPerPixel);
+
+  /// The turn and the tilt in degrees of this direction of the engine, for
+  /// which the caller knows its [length].
+  (double, double) turnAndTilt({double length = 1}) => (
+    atan2(x, z) / degrees2Radians,
+    acos((y / length).clamp(-1.0, 1.0)) / degrees2Radians,
+  );
+}
+
 /// The sine of [degrees].
 double sinOf(double degrees) => sin(degrees * degrees2Radians);
 

@@ -553,10 +553,11 @@ class _ExactShot extends Shot {
     final middle = enginePoint(to.$1, to.$2, to.$3);
     final back = eye - middle;
     final far = back.length;
+    final (turn, tilt) = back.turnAndTilt(length: far);
     return Sight(
       middle: middle,
-      turn: atan2(back.x, back.z) / degrees2Radians,
-      tilt: acos((back.y / far).clamp(-1.0, 1.0)) / degrees2Radians,
+      turn: turn,
+      tilt: tilt,
       height: Sight.heightAt(far, lens),
       lens: lens,
     );
@@ -581,14 +582,11 @@ class _ExactShot extends Shot {
   );
 
   /// This shot with the camera [way] from what it looks at.
-  Shot _at(Vector3 way) {
-    final eye = enginePoint(to.$1, to.$2, to.$3) + way;
-    return _ExactShot(
-      (eye.x / unitsPerPixel, eye.z / unitsPerPixel, eye.y / unitsPerPixel),
-      to: to,
-      lens: lens,
-    );
-  }
+  Shot _at(Vector3 way) => _ExactShot(
+    (enginePoint(to.$1, to.$2, to.$3) + way).onSlide,
+    to: to,
+    lens: lens,
+  );
 
   Vector3 get _way =>
       enginePoint(from.$1, from.$2, from.$3) - enginePoint(to.$1, to.$2, to.$3);
@@ -596,8 +594,7 @@ class _ExactShot extends Shot {
   @override
   Shot orbited(double turn, double tilt) {
     final way = _way;
-    final now = atan2(way.x, way.z) / degrees2Radians;
-    final high = acos((way.y / way.length).clamp(-1.0, 1.0)) / degrees2Radians;
+    final (now, high) = way.turnAndTilt(length: way.length);
     return _at(
       engineWayAt(now + turn, _tilted(high + tilt)).scaled(way.length),
     );
@@ -700,8 +697,7 @@ class _RelativeShot extends _MadeShot {
     Vector3 way(Vector3 way) => into.rotated3(way).normalized();
     final back = way(sight.back);
     final up = way(sight.up);
-    final turn = atan2(back.x, back.z) / degrees2Radians;
-    final tilt = acos(back.y.clamp(-1.0, 1.0)) / degrees2Radians;
+    final (turn, tilt) = back.turnAndTilt();
     final level = engineWayAt(turn, tilt - 90);
     return Sight(
       middle: into.transformed3(sight.middle),

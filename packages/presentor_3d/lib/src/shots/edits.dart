@@ -308,13 +308,12 @@ extension SightEdits on Sight {
   Sight _aheadAt(Offset by) {
     final wide = height / distance;
     final way = back + right.scaled(by.dx * wide) - up.scaled(by.dy * wide);
-    final to = way.normalized();
-    final turned = atan2(to.x, to.z) / degrees2Radians;
+    final (turned, tilt) = way.normalized().turnAndTilt();
     return Sight.from(
       eye,
       far: distance,
       turn: turned + ((turn - turned) / 360).round() * 360,
-      tilt: acos(to.y.clamp(-1.0, 1.0)) / degrees2Radians,
+      tilt: tilt,
       lens: lens,
       roll: roll,
     );
