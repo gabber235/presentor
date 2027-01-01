@@ -92,7 +92,9 @@ jobs:
           - { tag: golden, shard: 3, shards: 6 }
           - { tag: golden, shard: 4, shards: 6 }
           - { tag: golden, shard: 5, shards: 6 }
-          - { tag: guard, shard: 0, shards: 1 }
+          - { tag: guard, shard: 0, shards: 3 }
+          - { tag: guard, shard: 1, shards: 3 }
+          - { tag: guard, shard: 2, shards: 3 }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/flutter-pinned
