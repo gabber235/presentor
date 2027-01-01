@@ -62,7 +62,7 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
 
   final hasDepth = talk != null
       ? folder.hasSpace(talk)
-      : sketch != null && folder.sketchHasSpace(sketch.readAsStringSync());
+      : sketch != null && folder.sketchHasSpace(sketch);
 
   final output = DeckOutput(
     Directory(p.join(root, "build", "deck", deck ?? "every_talk")),

@@ -586,6 +586,40 @@ void main() {
           );
         }
       });
+
+      test("a sketch whose other files use it", () async {
+        final folder = await made();
+        void write(String path, String text) => File(p.join(folder, path))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(text);
+        write(
+          "sketch.dart",
+          "export\n    'scenes/room.dart'\n    show sketch;\n",
+        );
+        for (final (package, drawn) in [
+          ("presentor", false),
+          ("presentor_3d", true),
+        ]) {
+          write(
+            "scenes/room.dart",
+            'import "../sketch.dart";\n'
+                'import "gone.dart";\n'
+                'import "flat.dart" if (dart.library.io) "deep.dart";\n'
+                "Deck get sketch => look();\n",
+          );
+          write("scenes/flat.dart", "Deck look() => Deck();\n");
+          write(
+            "scenes/deep.dart",
+            'import "package:$package/$package.dart";\n'
+                "Deck look() => Deck();\n",
+          );
+          expect(
+            await draws(folder, ["shoot", "--sketch", "sketch.dart"]),
+            drawn,
+            reason: "$package comes in through files that name each other",
+          );
+        }
+      });
     });
 
     group("a film of a talk with choices that are still open", () {

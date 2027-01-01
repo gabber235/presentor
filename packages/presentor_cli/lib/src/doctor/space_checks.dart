@@ -24,16 +24,40 @@ extension TalksWithSpace on TalksFolder {
   bool hasSpace(Talk talk) =>
       needed(talk.package.dependencies).contains(spacePackage);
 
-  /// Whether the Dart file [source] can show 3D by the packages it imports.
-  bool sketchHasSpace(String source) => needed([
-    for (final found in _packageImport.allMatches(source)) found[1]!,
-  ]).contains(spacePackage);
+  /// Whether the Dart file [sketch] can show 3D by the packages that it, and
+  /// every file it takes in from beside it, imports.
+  bool sketchHasSpace(File sketch) {
+    final packages = <String>{};
+    final seen = <String>{};
+    final open = [sketch.absolute.uri];
+    while (open.isNotEmpty) {
+      final uri = open.removeLast().normalizePath();
+      final file = File.fromUri(uri);
+      if (!seen.add(file.path) || !file.existsSync()) continue;
+      for (final directive in _directive.allMatches(file.readAsStringSync())) {
+        for (final found in _quoted.allMatches(directive[0]!)) {
+          final target = Uri.tryParse(found[1] ?? found[2]!);
+          switch (target) {
+            case Uri(scheme: "package", pathSegments: [final name, ...]):
+              packages.add(name);
+            case Uri(scheme: "" || "file", hasEmptyPath: false):
+              open.add(uri.resolveUri(target));
+            case _:
+          }
+        }
+      }
+    }
+    return needed(packages).contains(spacePackage);
+  }
 }
 
-final _packageImport = RegExp(
-  r"""^\s*(?:import|export)\s+["']package:([a-z0-9_]+)/""",
+/// An import, export or part, with the other files it has for some platforms.
+final _directive = RegExp(
+  r"""^\s*(?:import|export|part)\s+["'][^;]*;""",
   multiLine: true,
 );
+
+final _quoted = RegExp("\"([^\"]*)\"|'([^']*)'");
 
 /// The runner files of the launcher at [path] that do not switch on Flutter
 /// GPU, which 3D is drawn with, by their path in it.
