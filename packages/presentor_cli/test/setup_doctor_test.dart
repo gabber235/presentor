@@ -300,6 +300,130 @@ void main() {
         );
       });
 
+      group("that is gone, where the Linux runner was changed here", () {
+        const header = "launcher/$amdHeader";
+        late String plainPubspec;
+        DoctorFinding runnerFinding() => doctorFolder(
+          root.path,
+          flutterVersion: "3.50.3",
+        ).where((finding) => finding.check == "Runner files").single;
+
+        setUp(() {
+          makeFolder();
+          write(linux, plainLinuxRunner);
+          plainPubspec = read("talks/intro/pubspec.yaml");
+          useSpace();
+          syncRunnerFiles(TalksFolder.read(root.path));
+          write(linux, "${read(linux)}\nint own = 1;\n");
+          write("talks/intro/pubspec.yaml", plainPubspec);
+        });
+
+        test("keeps the header until the runner no longer includes it", () {
+          syncRunnerFiles(TalksFolder.read(root.path));
+          syncRunnerFiles(TalksFolder.read(root.path));
+          expect(
+            exists(header),
+            isTrue,
+            reason: "the runner that was kept does not build without it",
+          );
+          expect(
+            read("$linux$proposalSuffix"),
+            plainLinuxRunner,
+            reason: "the plain runner waits to be merged",
+          );
+          expect(
+            spaceFindings(),
+            isEmpty,
+            reason: "no talk of the folder has 3D",
+          );
+          final waiting = runnerFinding();
+          expect(
+            waiting.level,
+            DoctorLevel.problem,
+            reason: "doctor says that a merge waits, without any 3D",
+          );
+          expect(
+            waiting.message,
+            contains(linux),
+            reason: "the file to merge is named",
+          );
+
+          File(p.join(root.path, header)).deleteSync();
+          syncRunnerFiles(TalksFolder.read(root.path));
+          expect(
+            exists(header),
+            isTrue,
+            reason: "what the kept runner includes comes back",
+          );
+
+          write(linux, "$plainLinuxRunner\nint own = 1;\n");
+          File(p.join(root.path, "$linux$proposalSuffix")).deleteSync();
+          expect(
+            runnerFinding().message,
+            contains(header),
+            reason: "doctor says that the header can go now",
+          );
+          syncRunnerFiles(TalksFolder.read(root.path));
+          expect(
+            exists(header),
+            isFalse,
+            reason: "nothing includes it any more",
+          );
+          expect(
+            runnerFinding().level,
+            DoctorLevel.ok,
+            reason: "then doctor is content",
+          );
+        });
+
+        test("keeps the header when the plain runner is turned down", () {
+          syncRunnerFiles(TalksFolder.read(root.path));
+          File(p.join(root.path, "$linux$proposalSuffix")).deleteSync();
+          syncRunnerFiles(TalksFolder.read(root.path));
+          expect(
+            read(linux).includesAmdHeader && exists(header),
+            isTrue,
+            reason: "the runner still includes it, so it still has to build",
+          );
+          expect(
+            runnerFinding().level,
+            DoctorLevel.ok,
+            reason: "what was decided is not asked again",
+          );
+        });
+      });
+
+      test("is gone from runners with the line endings of Windows", () {
+        makeFolder();
+        write(linux, plainLinuxRunner);
+        final plainPubspec = read("talks/intro/pubspec.yaml");
+        useSpace();
+        syncRunnerFiles(TalksFolder.read(root.path));
+        final files = [
+          for (final path in spaceRunnerFiles.keys) "launcher/$path",
+        ];
+        for (final path in files) {
+          write(path, read(path).replaceAll("\n", "\r\n"));
+        }
+        write("talks/intro/pubspec.yaml", plainPubspec);
+        syncRunnerFiles(TalksFolder.read(root.path));
+        for (final path in files) {
+          expect(
+            exists(path) &&
+                read(path).contains(
+                  RegExp("lutter_?gpu|amd_lost", caseSensitive: false),
+                ),
+            isFalse,
+            reason: "$path was only written anew by git, not changed here",
+          );
+          expect(
+            exists("$path$proposalSuffix"),
+            isFalse,
+            reason: "nobody has to merge $path by hand",
+          );
+        }
+      });
+
       test("changes the runners when it comes and when it goes", () {
         makeFolder();
         write(linux, plainLinuxRunner);

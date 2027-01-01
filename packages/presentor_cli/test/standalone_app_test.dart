@@ -144,6 +144,151 @@ presentor: {launcher: true}
       );
     });
 
+    for (final (writing, change) in <(String, String Function(String))>[
+      ("line endings of Windows", (text) => text.replaceAll("\n", "\r\n")),
+      (
+        "spaces and line breaks of their own",
+        (text) => text
+            .replaceAll("(project, TRUE)", "(\n      project , TRUE )")
+            .replaceAll("KeepDepthOnAmdCards()", "KeepDepthOnAmdCards ( )")
+            .replaceAll('#include "amd', '# include  "amd')
+            .replaceAll(
+              "project.set_enable_flutter_gpu(true);",
+              "project.set_enable_flutter_gpu( true );  // for 3D",
+            )
+            .replaceAll(
+              "FLTEnableFlutterGPU</key>\n\t<true/>",
+              "FLTEnableFlutterGPU</key>  <true />",
+            ),
+      ),
+      (
+        "code of the presenter's own",
+        (text) => text
+            .replaceAll(
+              "MyApplication* my_application_new() {\n",
+              "int own = 1;\n\nMyApplication* my_application_new() {\n",
+            )
+            .replaceAll("<dict>\n", "<dict>\n\t<key>Own</key>\n\t<true/>\n")
+            .replaceAll(
+              "  return EXIT_SUCCESS;",
+              "  int own = 1;\n  return EXIT_SUCCESS;",
+            ),
+      ),
+    ]) {
+      test(
+        "a flat talk gets a runner without 3D from one with $writing",
+        () async {
+          useSpace();
+          writeRunners({
+            for (final MapEntry(:key, :value) in spaceRunnerFiles.entries)
+              key: change(value),
+          });
+          String flat(String text) => text.replaceAll(RegExp(r"\s+"), "");
+          for (final platform in BuildPlatform.values) {
+            final app = appOf("shown");
+            File(p.join(app.path, amdHeader))
+              ..createSync(recursive: true)
+              ..writeAsStringSync("of a build before this one");
+            await app.prepare(platform);
+            for (final path in gpuRunners) {
+              expect(
+                flat(File(p.join(app.path, path)).readAsStringSync()),
+                flat(
+                  change(
+                    path == linuxRunner ? plainLinuxRunner : runnerFiles[path]!,
+                  ),
+                ),
+                reason: "$path loses what 3D needs and nothing else",
+              );
+            }
+            expect(
+              File(p.join(app.path, amdHeader)).existsSync(),
+              isFalse,
+              reason: "nothing includes it, also when an older build had it",
+            );
+          }
+        },
+      );
+    }
+
+    for (final (platform, runner, line, from, to) in [
+      (
+        BuildPlatform.linux,
+        linuxRunner,
+        "fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+        "  fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+        "  if (own)\n    fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+      ),
+      (
+        BuildPlatform.linux,
+        linuxRunner,
+        "KeepDepthOnAmdCards();",
+        "  KeepDepthOnAmdCards();",
+        '  KeepDepthOnAmdCards("/own");',
+      ),
+      (
+        BuildPlatform.windows,
+        "windows/runner/main.cpp",
+        "project.set_enable_flutter_gpu(true);",
+        "project.set_enable_flutter_gpu(true);",
+        "project.set_enable_flutter_gpu(own);",
+      ),
+      (
+        BuildPlatform.macos,
+        "macos/Runner/Info.plist",
+        "FLTEnableFlutterGPU",
+        "<key>FLTEnableFlutterGPU</key>\n\t<true/>",
+        "<key>FLTEnableFlutterGPU</key>\n\t<!-- own -->\n\t<true/>",
+      ),
+    ]) {
+      test("a flat talk is not built for ${platform.name} with a runner that "
+          "3D cannot be taken out of: $to", () async {
+        useSpace();
+        final changed = spaceRunnerFiles[runner]!.replaceFirst(from, to);
+        expect(
+          changed,
+          isNot(spaceRunnerFiles[runner]),
+          reason: "the runner was changed",
+        );
+        writeRunners({...spaceRunnerFiles, runner: changed});
+        final at = changed
+            .split("\n")
+            .indexWhere((it) => it.contains(to.split("\n").first.trim()));
+        final firstUse = changed
+            .split("\n")
+            .indexWhere((it) => it.contains(line.split("(").first), at);
+        await expectLater(
+          appOf("shown").prepare(platform),
+          throwsA(
+            isA<CommandException>().having(
+              (error) => error.message,
+              "message",
+              allOf(
+                contains(
+                  "${p.joinAll(p.posix.split(runner))}:${firstUse + 1} ",
+                ),
+                contains(line),
+              ),
+            ),
+          ),
+          reason: "it says which line to change, and into what",
+        );
+        final other = BuildPlatform.values.firstWhere((it) => it != platform);
+        final app = appOf("shown");
+        await app.prepare(other);
+        expect(
+          File(p.join(app.path, runner)).readAsStringSync(),
+          changed,
+          reason: "an app for ${other.name} is built without $runner",
+        );
+        expect(
+          File(p.join(app.path, amdHeader)).existsSync(),
+          runner == linuxRunner,
+          reason: "a runner that stays has what it includes",
+        );
+      });
+    }
+
     test("the talk with 3D keeps what it needs, or says so", () async {
       useSpace();
       writeRunners({linuxRunner: plainLinuxRunner, ...runnerFiles});

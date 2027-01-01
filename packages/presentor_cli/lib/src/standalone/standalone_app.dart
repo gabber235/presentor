@@ -66,16 +66,18 @@ class StandaloneApp {
   ///
   /// Throws a [CommandException] when it cannot be built.
   Future<void> prepare(BuildPlatform platform) async {
-    final missing = _hasSpace
-        ? runnersWithoutSpace(launcher.path)
-        : const <String>[];
+    final missing = [
+      if (_hasSpace)
+        for (final runner in runnersWithoutSpace(launcher.path))
+          if (platform._builds(runner)) runner,
+    ];
     if (missing.isNotEmpty) {
       throw CommandException(
         "$name draws in 3D, but ${missing.join(" and ")} of the launcher "
         "cannot yet. Run presentor upgrade.",
       );
     }
-    _mirror("");
+    _mirror("", _hasSpace ? const {} : _plainRunners(platform));
     final sound = p.join(path, soundFolder);
     if (Directory(sound).existsSync()) {
       Directory(sound).deleteSync(recursive: true);
@@ -261,29 +263,32 @@ void main() => testWidgets(
   };
 
   /// Makes the app's folder [below] hold what the launcher's holds, but for
-  /// what is made in either, with the app's own identity.
-  void _mirror(String below) {
+  /// what is made in either, with the app's own identity. The files in [own],
+  /// by their path in the app, hold that instead, and those of `null` are left
+  /// out.
+  void _mirror(String below, Map<String, Uint8List?> own) {
     final from = Directory(p.join(launcher.path, below));
     final to = Directory(p.join(path, below))..createSync(recursive: true);
     bool kept(FileSystemEntity entity) {
       final name = p.basename(entity.path);
-      if (!_hasSpace && _inside(below, name).isOnlyForSpace) return false;
       return !_made.contains(name) && !(below.isEmpty && _own.contains(name));
     }
 
     final names = <String>{};
     for (final entity in from.listSync().where(kept)) {
       final name = p.basename(entity.path);
+      final inside = p.posix.joinAll([...p.split(below), name]);
+      if (own.containsKey(inside) && own[inside] == null) continue;
       names.add(name);
       final target = p.join(to.path, name);
       switch (entity) {
         case Directory():
-          _mirror(p.join(below, name));
+          _mirror(p.join(below, name), own);
         case File():
           final file = File(target);
           final source = entity.readAsBytesSync();
-          final own = _ownRunner(_inside(below, name), source);
-          final bytes = _identity?.applied(p.join(below, name), own) ?? own;
+          final plain = own[inside] ?? source;
+          final bytes = _identity?.applied(p.join(below, name), plain) ?? plain;
           if (file.existsSync() && _same(file.readAsBytesSync(), bytes)) {
             continue;
           }
@@ -298,16 +303,37 @@ void main() => testWidgets(
     }
   }
 
-  static String _inside(String below, String name) =>
-      p.posix.joinAll([...p.split(below), name]);
-
-  /// [source], the file at [path] of the launcher, as the talks of the app
-  /// need it.
-  Uint8List _ownRunner(String path, Uint8List source) {
-    if (_hasSpace || !spaceRunnerFiles.containsKey(path)) return source;
-    final text = utf8.decode(source);
-    final plain = text.withoutSpace(path);
-    return plain == text ? source : utf8.encode(plain);
+  /// The runner files of the launcher without what only 3D needs, by their
+  /// path in it, with `null` for one that is not needed at all. One of another
+  /// platform than [platform] that 3D cannot be taken out of stays as it is,
+  /// with what it includes.
+  ///
+  /// Throws a [CommandException] when that is one of [platform].
+  Map<String, Uint8List?> _plainRunners(BuildPlatform platform) {
+    final plain = <String, Uint8List?>{};
+    var includesHeader = false;
+    for (final runner in gpuRunners) {
+      final file = File(
+        p.join(launcher.path, p.joinAll(p.posix.split(runner))),
+      );
+      if (!file.existsSync()) continue;
+      final source = latin1.decode(file.readAsBytesSync());
+      final (:text, :left) = source.withoutSpace(runner);
+      if (left == null) {
+        plain[runner] = latin1.encode(text);
+        continue;
+      }
+      if (platform._builds(runner)) {
+        throw CommandException(
+          "$name has no 3D, but ${file.path}:${left.line} "
+          "needs it in a way Presentor cannot take out of the app.\n"
+          "Write ${left.standsAlone} there on lines of its own, not in a "
+          "condition, then build again.",
+        );
+      }
+      includesHeader |= source.includesAmdHeader;
+    }
+    return {...plain, if (!includesHeader) amdHeader: null};
   }
 
   static bool _same(List<int> a, List<int> b) {
@@ -317,4 +343,10 @@ void main() => testWidgets(
     }
     return true;
   }
+}
+
+extension on BuildPlatform {
+  /// Whether an app for this platform is built with the runner file at [path]
+  /// in the launcher.
+  bool _builds(String path) => path.startsWith("$name/");
 }

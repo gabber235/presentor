@@ -264,6 +264,26 @@ void main() {
       );
     });
 
+    test("takes other line endings for no change, but not other bytes", () {
+      sync({"app/a.txt": "one\ntwo\n", "app/b.bin": "one\u0000\ntwo\n"});
+      write("app/a.txt", "one\r\ntwo\r\n");
+      write("app/b.bin", "one\u0000\r\ntwo\n");
+      expect(
+        {
+          for (final change in sync({
+            "app/a.txt": "three\n",
+            "app/b.bin": "three\n",
+          }))
+            change.path: change.outcome,
+        },
+        {
+          "app/a.txt": ManagedOutcome.replaced,
+          "app/b.bin": ManagedOutcome.needsMerge,
+        },
+        reason: "git writes a text with the line endings of the system",
+      );
+    });
+
     test("removes files that left the group, but only its own", () {
       sync({"app/a.txt": "a1", "app/gone.txt": "g1"});
       ManagedState.read(root.path)

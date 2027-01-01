@@ -3,14 +3,16 @@ import "package:presentor_cli/src/create/runner_files.dart";
 /// The Linux runner, which only a launcher that draws 3D changes.
 const linuxRunner = "linux/runner/my_application.cc";
 
-const _amdHeader = "linux/runner/amd_lost_depth.h";
+/// The header only a launcher that draws 3D has, which [linuxRunner] includes
+/// then.
+const amdHeader = "linux/runner/amd_lost_depth.h";
 
 /// The runner files by their path in the launcher, for a launcher whose talks
 /// draw in 3D: those of every launcher ([runnerFiles]) with the lines that
 /// switch on Flutter GPU, which 3D is drawn with, and on Linux what keeps
 /// blocks of depth from getting lost on an AMD card.
 final Map<String, String> spaceRunnerFiles = {
-  _amdHeader: _keepsDepth,
+  amdHeader: _keepsDepth,
   for (final MapEntry(key: path, value: text) in {
     linuxRunner: plainLinuxRunner,
     ...runnerFiles,
@@ -18,17 +20,74 @@ final Map<String, String> spaceRunnerFiles = {
     path: text._withSpace(path),
 };
 
-/// Takes 3D out of runner files, for an app whose talks do not draw in it.
-extension PlainRunner on String {
-  /// Whether the runner file at this path in the launcher is there only for
-  /// 3D.
-  bool get isOnlyForSpace => this == _amdHeader;
+/// The runner files that switch on Flutter GPU for 3D, by their path in the
+/// launcher.
+Iterable<String> get gpuRunners => _gpuSwitches.keys;
 
-  /// This text of the runner file at [path] without the lines that
-  /// [spaceRunnerFiles] adds.
-  String withoutSpace(String path) => [
-    ...?_lines[path],
-  ].fold(this, (text, part) => text.replaceFirst(part.lines, ""));
+/// Finds 3D in runner files and takes it out, for an app whose talks do not
+/// draw in it. None of it minds line endings, spaces or comments of the
+/// presenter's own.
+extension PlainRunner on String {
+  /// Whether this text of a runner file includes [amdHeader], and so does not
+  /// build without it.
+  bool get includesAmdHeader => _code.contains(_amdInclude.used);
+
+  /// Whether this text of a runner file keeps blocks of depth from getting
+  /// lost on an AMD card.
+  bool get keepsDepth => _code.contains(_amdCall.used);
+
+  /// Whether this text of the runner file at [path] switches on Flutter GPU.
+  bool switchesOnGpu(String path) =>
+      [?_gpuSwitches[path]].any((use) => _code.contains(use.used));
+
+  /// This text of the runner file at [path] without what 3D needs, and where
+  /// it still needs 3D after that, if anywhere. Only what stands on lines of its
+  /// own is taken out, so what is around it keeps its meaning.
+  ({String text, SpaceLeft? left}) withoutSpace(String path) {
+    final marked = _usesIn(path).fold(
+      [
+        ?_notes[path],
+      ].fold(this, (text, note) => text.replaceFirstMapped(note, _mark)),
+      (text, use) => text.replaceAllMapped(
+        use.whole,
+        (match) =>
+            use.isStatement && !text.substring(0, match.start)._endsStatement
+            ? match[0]!
+            : _mark(match),
+      ),
+    );
+    final code = marked._code;
+    return (
+      text: marked.replaceAll(_taken, ""),
+      left: [
+        for (final use in _usesIn(path))
+          if (code.indexOf(use.used) case final at when at >= 0)
+            SpaceLeft._(
+              RegExp("[\n$_taken]").allMatches(code.substring(0, at)).length +
+                  1,
+              use.standsAlone,
+            ),
+      ].firstOrNull,
+    );
+  }
+
+  static String _mark(Match match) =>
+      _taken * "\n".allMatches(match[0]!).length;
+
+  /// This text with its comments blanked out, each line where it was.
+  String get _code => replaceAllMapped(
+    _comment,
+    (match) => match[1] ?? match[0]!.replaceAll(RegExp("[^\n$_taken]"), " "),
+  );
+
+  /// Whether a statement can be left out after this text: an `if` without
+  /// braces would take the next one.
+  bool get _endsStatement {
+    final code = _code.trimRight();
+    return code.isEmpty ||
+        ";{}".contains(code[code.length - 1]) ||
+        code.split("\n").last.trimLeft().startsWith("#");
+  }
 
   String _withSpace(String path) => [...?_lines[path]].fold(this, (text, part) {
     final at = text.indexOf(part.after);
@@ -37,6 +96,100 @@ extension PlainRunner on String {
     return text.replaceRange(end, end, part.lines);
   });
 }
+
+/// Where a runner file needs 3D in a way that cannot be taken out of it.
+class SpaceLeft {
+  const SpaceLeft._(this.line, this.standsAlone);
+
+  /// The line of the file, from 1.
+  final int line;
+
+  /// What can be taken out when it stands on lines of its own.
+  final String standsAlone;
+}
+
+/// Stands for a line that was taken out, so the others keep their number. It
+/// counts as the end of a line, and no runner file holds it.
+const _taken = "\u2028";
+
+/// One thing 3D needs of a runner file.
+class _Use {
+  /// What is found in code as [used], and taken out as [whole] where it is
+  /// written like [standsAlone].
+  _Use(this.standsAlone, {required this.used, required String whole})
+    : whole = RegExp(whole, multiLine: true);
+
+  final RegExp used;
+  final RegExp whole;
+  final String standsAlone;
+
+  bool get isStatement => standsAlone.endsWith(";");
+}
+
+const _blank = r"[ \t]*";
+const _lineEnd = "$_blank(?://[^\n]*)?\r?\n";
+const _emptyLine = "(?:$_blank\r?\n)?";
+const _gpuNote = "(?:^$_blank// Presentor: a talk with 3D[^\n]*\n)?";
+
+final _comment = RegExp(
+  r'("(?:\\.|[^"\\\n])*")|//[^\n]*|/\*[\s\S]*?\*/|<!--[\s\S]*?-->',
+);
+
+final _amdInclude = _Use(
+  '#include "amd_lost_depth.h"',
+  used: RegExp(r'#\s*include\s*["<][^">\n]*\bamd_lost_depth\.h[">]'),
+  whole:
+      "^$_blank#${_blank}include$_blank"
+      '["<](?:runner/)?amd_lost_depth\\.h[">]$_lineEnd',
+);
+
+final _amdCall = _Use(
+  "KeepDepthOnAmdCards();",
+  used: RegExp(r"\bKeepDepthOnAmdCards\b"),
+  whole: "^${_blank}KeepDepthOnAmdCards\\s*\\(\\s*\\)\\s*;$_lineEnd$_emptyLine",
+);
+
+/// What switches on Flutter GPU, which 3D is drawn with, by the runner file it
+/// is in. The web needs nothing.
+final _gpuSwitches = {
+  linuxRunner: _Use(
+    "fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+    used: RegExp(
+      r"\bfl_dart_project_set_enable_flutter_gpu\s*\((?!\s*\w+\s*,\s*FALSE\b)",
+    ),
+    whole:
+        "$_gpuNote^${_blank}fl_dart_project_set_enable_flutter_gpu"
+        "\\s*\\(\\s*\\w+\\s*,\\s*TRUE\\s*\\)\\s*;$_lineEnd",
+  ),
+  "macos/Runner/Info.plist": _Use(
+    "<key>FLTEnableFlutterGPU</key> and <true/>",
+    used: RegExp(r"<key>\s*FLTEnableFlutterGPU\s*</key>(?!\s*<false\b)"),
+    whole:
+        "^$_blank<key>\\s*FLTEnableFlutterGPU\\s*</key>"
+        "\\s*<true\\s*(?:/>|>\\s*</true>)$_blank\r?\n",
+  ),
+  "windows/runner/main.cpp": _Use(
+    "project.set_enable_flutter_gpu(true);",
+    used: RegExp(r"\bset_enable_flutter_gpu\s*\((?!\s*false\b)"),
+    whole:
+        "$_gpuNote^$_blank\\w+\\s*\\.\\s*set_enable_flutter_gpu"
+        "\\s*\\(\\s*true\\s*\\)\\s*;$_lineEnd$_emptyLine",
+  ),
+};
+
+List<_Use> _usesIn(String path) => [
+  if (path == linuxRunner) ...[_amdInclude, _amdCall],
+  ?_gpuSwitches[path],
+];
+
+/// What Presentor writes at the top of a runner file only for 3D.
+final _notes = {
+  linuxRunner: RegExp(
+    "^// Managed by Presentor: presentor create wrote this file so a talk can"
+    "$_blank\r?\n// draw in 3D\\.[^\n]*\n",
+    multiLine: true,
+  ),
+};
 
 /// The lines each runner file gets, and what they come right after.
 const _lines = <String, List<({String after, String lines})>>{

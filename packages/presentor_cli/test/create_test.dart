@@ -487,7 +487,7 @@ void main() {
         final text = spaceRunnerFiles[path]!;
         expect(text, contains(line), reason: "$path lets the launcher draw 3D");
         expect(
-          text.withoutSpace(path),
+          text.withoutSpace(path).text,
           runnerFiles[path] ?? plainLinuxRunner,
           reason: "$path without 3D is the one of a plain launcher",
         );

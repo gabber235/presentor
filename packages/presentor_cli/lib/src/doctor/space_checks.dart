@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
@@ -34,28 +35,12 @@ final _packageImport = RegExp(
   multiLine: true,
 );
 
-/// The runner files that switch on Flutter GPU, which 3D draws with, by
-/// their path in the launcher, and what they say then. The web needs nothing.
-final _gpuSwitches = {
-  "linux/runner/my_application.cc": RegExp(
-    r"^\s*fl_dart_project_set_enable_flutter_gpu\(\s*\w+,\s*TRUE\)",
-    multiLine: true,
-  ),
-  "macos/Runner/Info.plist": RegExp(
-    r"<key>FLTEnableFlutterGPU</key>\s*<true\s*/>",
-  ),
-  "windows/runner/main.cpp": RegExp(
-    r"^\s*\w+\.set_enable_flutter_gpu\(true\)",
-    multiLine: true,
-  ),
-};
-
 /// The runner files of the launcher at [path] that do not switch on Flutter
-/// GPU, by their path in it.
+/// GPU, which 3D is drawn with, by their path in it.
 List<String> runnersWithoutSpace(String path) => [
-  for (final MapEntry(key: runner, value: isOn) in _gpuSwitches.entries)
+  for (final runner in gpuRunners)
     if (File(p.join(path, runner)) case final file when file.existsSync())
-      if (!isOn.hasMatch(file.readAsStringSync())) runner,
+      if (!latin1.decode(file.readAsBytesSync()).switchesOnGpu(runner)) runner,
 ];
 
 /// Whether the Linux runner of the launcher at [path] lost what keeps depth
@@ -63,10 +48,8 @@ List<String> runnersWithoutSpace(String path) => [
 bool _losesDepth(String path) {
   final runner = File(p.join(path, linuxRunner));
   return runner.existsSync() &&
-      !_keepsDepth.hasMatch(runner.readAsStringSync());
+      !latin1.decode(runner.readAsBytesSync()).keepsDepth;
 }
-
-final _keepsDepth = RegExp(r"^\s*KeepDepthOnAmdCards\(", multiLine: true);
 
 /// Whether the launcher of [folder] can draw the 3D its talks hold, or `null`
 /// when no talk holds any.

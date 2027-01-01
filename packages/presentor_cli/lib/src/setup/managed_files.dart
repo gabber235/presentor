@@ -437,8 +437,19 @@ extension on String {
       !contains(RegExp(r"[\\:]"));
 }
 
+/// The hash of the file at [path], or `null` when it is missing. Git can write
+/// a text with the line endings of Windows, which is no change of a person, so
+/// that hashes as the text Presentor wrote.
 String? _hashOfFile(String path) {
   final file = File(path);
   if (!file.existsSync()) return null;
-  return hashOf(file.readAsBytesSync());
+  final bytes = file.readAsBytesSync();
+  if (bytes.contains(0)) return hashOf(bytes);
+  return hashOf([
+    for (final (at, byte) in bytes.indexed)
+      if (byte != _cr || at + 1 == bytes.length || bytes[at + 1] != _lf) byte,
+  ]);
 }
+
+const _cr = 13;
+const _lf = 10;
