@@ -385,6 +385,8 @@ class PresentationView extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isLive = DrawnFor.of(context) == DrawnFor.audience;
+    useEffect(() => isLive ? presentor.watch() : null, [presentor, isLive]);
     useTicker(presentor.tick, running: presentor.awake);
     return Scaffold(
       body: Interaction(

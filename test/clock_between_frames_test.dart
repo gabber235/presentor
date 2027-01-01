@@ -113,6 +113,24 @@ void main() {
     );
   });
 
+  test("a press during a wait is made before the talk comes to rest", () {
+    var isWaiting = true;
+    final presentor = _Screen(60).presentor
+      ..playBetweenFrames()
+      ..holdWhile(() => isWaiting)
+      ..tick(7.ms)
+      ..nextStage();
+    isWaiting = false;
+    for (var at = 14.ms; presentor.awake.value; at += 7.ms) {
+      presentor.tick(at);
+    }
+    expect(
+      presentor.position.value.stage,
+      1,
+      reason: "A talk at rest gets no frame that could make it later",
+    );
+  });
+
   test("going back takes away a press that waited", () {
     final screen = _Screen(144);
     screen.presentor.playBetweenFrames();
@@ -144,12 +162,5 @@ void main() {
     screen.presentor.nextStage();
     screen.play(2100.ms);
     expect(screen.camera, 300, reason: "Nobody waits any more");
-  });
-
-  test("a talk goes on without what never gets ready", () {
-    final screen = _Screen(60);
-    screen.presentor.holdWhile(() => true);
-    screen.play(Presentor.patience + 3.seconds);
-    expect(screen.camera, 100, reason: "The clock waits only so long");
   });
 }

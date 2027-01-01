@@ -101,6 +101,9 @@ class Space extends BoxActor {
     Curve curve = const FlowCurve(),
   }) => this.light.flow(light, duration, builder: Light.tween, curve: curve);
 
+  @override
+  bool get takesTime => true;
+
   static Widget _nothing(BuildContext context) => const SizedBox.shrink();
 
   @override

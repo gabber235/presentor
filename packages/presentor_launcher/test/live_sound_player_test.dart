@@ -170,7 +170,167 @@ class _Show {
   }
 }
 
+/// Something that takes its time before it can show itself.
+class _Slow extends BoxActor {
+  _Slow() : super("slow", Place.fill, _nothing);
+
+  static Widget _nothing(BuildContext context) => const SizedBox();
+
+  @override
+  bool get takesTime => true;
+}
+
+/// A slide that opens with something slow and then moves.
+class _Opens extends Slide {
+  const _Opens();
+
+  @override
+  String get id => "Opens";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _slow.fadeIn(duration: 0.ms);
+      yield ref.beat("move", 400.ms, (time) => _height(1, time));
+      yield ref.beat("rest", 400.ms, (time) => _height(0, time));
+    });
+  }
+}
+
+final _slow = _Slow();
+
 void main() {
+  group("while the talk waits for what it cannot show yet", () {
+    final opening = [
+      _clip("song", "Opens/one", track: ClipTrack.music, length: 1.minutes),
+      _clip("Opens/one", "Opens/one", track: ClipTrack.voice),
+      _clip("ring", "Opens/one/move", offset: 100.ms),
+      _clip(
+        "late",
+        "Opens/one/rest",
+        track: ClipTrack.music,
+        length: 1.minutes,
+      ),
+    ];
+
+    /// A talk that is seen, and what lets it go on.
+    (_Show, VoidCallback) waiting(
+      WidgetTester tester,
+      List<StudioClip> clips, {
+      List<Slide> slides = const [_Opens()],
+      bool isPlayed = true,
+    }) {
+      final show = _Show(tester, clips, slides: slides, isPlayed: isPlayed);
+      var isReady = false;
+      addTearDown(show.presentor.watch());
+      addTearDown(
+        show.presentor.holdWhile(
+          () =>
+              !isReady &&
+              show.presentor.signals.read(Cast.onStage).actors.contains(_slow),
+        ),
+      );
+      return (show, () => isReady = true);
+    }
+
+    testWidgets("nothing of the first slide sounds", (tester) async {
+      final (show, ready) = waiting(tester, opening, isPlayed: false);
+      await show.run(3.seconds);
+      expect(
+        show.output.voices,
+        isEmpty,
+        reason: "The audience still looks at a picture that stands still",
+      );
+      ready();
+      await show.run(30.ms);
+      expect(
+        show.output.playing,
+        unorderedEquals(["song", "Opens/one", "ring"]),
+        reason: "Everything starts with the movement",
+      );
+      await show.run(50.ms);
+      expect(
+        show.output["ring"].started,
+        isFalse,
+        reason: "The effect keeps its place in the stage",
+      );
+      await show.run(60.ms);
+      expect(show.output["ring"].started, isTrue, reason: "It is its turn");
+      await show.run(500.ms);
+      expect(show.output.playing, ["late"], reason: "The beat changes it");
+    });
+
+    testWidgets("the music of the slide before plays on", (tester) async {
+      final (show, ready) = waiting(
+        tester,
+        [
+          ...opening,
+          _clip("calm", "Still/one", track: ClipTrack.music, loop: true),
+        ],
+        slides: const [_Still(), _Opens()],
+      );
+      await show.run(200.ms);
+      await show.next();
+      await show.next();
+      await show.run(2.seconds);
+      expect(show.output.ids, ["calm"], reason: "The next slide waits");
+      ready();
+      await show.run(20.ms);
+      expect(show.output.playing, contains("song"), reason: "It goes on");
+      expect(show.output.ids, isNot(contains("late")), reason: "Not yet");
+      await show.run(600.ms);
+      expect(show.output.playing, ["late"], reason: "The beat changes it");
+    });
+
+    testWidgets("a jump starts no music before its slide", (tester) async {
+      final (show, ready) = waiting(
+        tester,
+        opening,
+        slides: const [_Still(), _Opens()],
+      );
+      await show.run(200.ms);
+      show.presentor.jumpTo(const PresentationPosition(1));
+      await show.run(1.seconds);
+      expect(show.output.voices, isEmpty, reason: "The slide waits");
+      ready();
+      await show.run(100.ms);
+      expect(show.output.playing, isNotEmpty, reason: "The slide is there");
+    });
+
+    testWidgets("a stage that stands still takes its voice along", (
+      tester,
+    ) async {
+      final show = _Show(tester, [
+        _clip(
+          "Talk/one",
+          "Talk/one",
+          track: ClipTrack.voice,
+          length: 5.seconds,
+        ),
+        _clip("ring", "Talk/one/rest"),
+        _clip("song", "Talk/one", track: ClipTrack.music, length: 1.minutes),
+        _clip("late", "Talk/one/rest", track: ClipTrack.music),
+      ]);
+      var isWaiting = false;
+      addTearDown(show.presentor.holdWhile(() => isWaiting));
+      await show.run(200.ms);
+      isWaiting = true;
+      await show.run(1.seconds);
+      expect(show.output.playing, ["song"], reason: "Only the music goes on");
+      expect(show.output["ring"].started, isFalse, reason: "Not its turn yet");
+      isWaiting = false;
+      await show.run(100.ms);
+      expect(show.output.playing, contains("Talk/one"), reason: "It goes on");
+      expect(show.output["ring"].started, isFalse, reason: "Not its turn yet");
+      await show.run(150.ms);
+      expect(show.output["ring"].started, isTrue, reason: "Now it is");
+      expect(show.output.playing, contains("late"), reason: "With its beat");
+    });
+  });
+
   group("an edit while a later beat changes the music", () {
     final clips = [
       _clip("calm", "Talk/one", track: ClipTrack.music, length: 1.minutes),

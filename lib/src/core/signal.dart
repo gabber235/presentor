@@ -1385,6 +1385,19 @@ class Signals {
       },
   };
 
+  /// Whether these signals show the same values as [other]. What follows from
+  /// others, such as a derived signal, is the same when they are.
+  bool hold(Signals other) {
+    bool isOwn(SignalData data) => data is! ReactiveSignalData;
+    final own = {
+      for (final signals in [this, other])
+        for (final MapEntry(key: signal, value: data)
+            in signals._signals.entries.toList())
+          if (isOwn(data) || signals._topLayer(signal) != null) signal,
+    };
+    return own.every((signal) => read(signal) == other.read(signal));
+  }
+
   /// The signals a binding lies over now.
   Iterable<Signal> get _bound =>
       _layers.keys.where((signal) => _topLayer(signal) != null);
