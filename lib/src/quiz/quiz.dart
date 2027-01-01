@@ -43,26 +43,26 @@ class Quiz extends PresentationExtension with QuizOutcomes {
   /// The quiz configured on [deck], when it has one.
   static Quiz? of(Deck deck) => deck.extensions.whereType<Quiz>().firstOrNull;
 
-  @override
-  Iterable<SoundTrack> liveEffects(Deck deck) sync* {
-    if (players.isEmpty) return;
+  /// The sound a right answer lands with on each slide of [deck] that plays
+  /// one, with the id of the slide.
+  static Iterable<(String, SoundTrack)> _landings(Deck deck) sync* {
     for (final slide in deck.slides) {
       if (slide.question?.landing case CueScript(
         payload: final SoundTrack track,
       )) {
-        yield track;
+        yield (slide.id, track);
       }
     }
   }
 
   @override
+  Iterable<SoundTrack> liveEffects(Deck deck) =>
+      players.isEmpty ? const [] : _landings(deck).map((it) => it.$2);
+
+  @override
   Map<SoundTrack, String> recurringEffects(Deck deck) => {
     if (players.length >= 3)
-      for (final slide in deck.slides)
-        if (slide.question?.landing case CueScript(
-          payload: final SoundTrack track,
-        ))
-          track: slide.id,
+      for (final (slide, track) in _landings(deck)) track: slide,
   };
 
   @override
