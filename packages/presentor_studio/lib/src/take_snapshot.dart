@@ -104,6 +104,20 @@ bool takeSourcesMatch(String directory, String workspace) {
       );
 }
 
+/// What stands for the code and assets [talk] of [workspace] runs with: the
+/// name, size and time of every file, and the Flutter that builds them.
+String sourceStamp(String workspace, {required String talk}) {
+  final sources = _Sources.of(workspace, talk: talk);
+  final config = sources.resolution[_config]! as Map<String, Object?>;
+  final said = [
+    "${config["flutterVersion"]}",
+    for (final MapEntry(key: name, value: file) in sources.files.entries)
+      if (file.statSync() case final stat)
+        "$name ${stat.size} ${stat.modified.microsecondsSinceEpoch}",
+  ]..sort();
+  return sha256.convert(utf8.encode(said.join("\n"))).toString();
+}
+
 const _manifest = "snapshot.json";
 const _config = ".dart_tool/package_config.json";
 const _graph = ".dart_tool/package_graph.json";
