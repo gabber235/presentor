@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Usage: tool/check.sh [all | changed [base]] [--list]
+#
+# Checks this repository and prints one line for each part and one for the
+# result. What a part printed is in build/check/<part>.log, and a part that fails
+# shows what failed.
+#
+#   all      locked dependencies, formatting, analysis and every test. The default
+#   changed  formatting of what changed since <base>, analysis, and the tests the
+#            change can affect (.github/scripts/affected_tests.sh). <base> is where
+#            this branch left origin/main, unless given. Work that is not committed
+#            counts
+#   --list   only tell what would run
+#
+# The parts run side by side, as many as the cores carry; CHECK_JOBS sets another
+# number.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+mode=all base='' list=false
+for argument in "$@"; do
+  case $argument in
+    --list) list=true ;;
+    all | changed) mode=$argument ;;
+    -*) sed -n '2,/^set /s/^# \{0,1\}//p' "$0"; exit 2 ;;
+    *) base=$argument ;;
+  esac
+done
+
+logs=build/check
+mkdir -p "$logs"
+find "$logs" -type f -delete
+all_tests=$logs/all_tests
+tests=$logs/tests
+git ls-files --cached --others --exclude-standard -- '*_test.dart' ':!third_party' |
+  while read -r file; do if [[ -f $file ]]; then echo "$file"; fi; done | sort >"$all_tests"
+if [[ $mode == all ]]; then
+  cp "$all_tests" "$tests"
+  git ls-files --cached --others --exclude-standard -- '*.dart' >"$logs/changed"
+else
+  base=$(git merge-base "${base:-origin/main}" HEAD)
+  {
+    git diff --name-only --no-renames "$base"
+    git ls-files --others --exclude-standard
+  } | sort -u >"$logs/changed"
+  .github/scripts/affected_tests.sh "$logs/changed" >"$tests"
+fi
+
+space_flags=(--enable-impeller --enable-flutter-gpu)
+
+# The command of a part, which starts with the folder it runs in.
+parts=() commands=()
+part() {
+  parts+=("$1")
+  shift
+  commands+=("$(printf '%q ' "$@")")
+}
+
+# The tests of one package, by name when only some of them are affected.
+package_part() {
+  local dir=$1 name=$2 tool=flutter flags=(--no-pub)
+  shift 2
+  local wanted=() count
+  while read -r file; do wanted+=("${file#"$dir"/}"); done < <(tests_of "$dir" "$tests")
+  ((${#wanted[@]})) || return 0
+  count=$(tests_of "$dir" "$all_tests" | wc -l)
+  grep -q "sdk: flutter" "$dir/pubspec.yaml" || { tool=dart flags=(); }
+  if ((${#wanted[@]} == count)); then wanted=(); fi
+  part "$name" "$dir" "$tool" test "${flags[@]}" --reporter failures-only "$@" "${wanted[@]}"
+}
+
+packages=$(echo .; sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - ([^ ]+)$/\1/p')
+
+# The test files of a package, without those of the packages inside it.
+tests_of() {
+  if [[ $1 == . ]]; then grep '^test/' "$2" || true; return; fi
+  grep "^$1/test/" "$2" || true
+}
+
+mapfile -t dart_files < <(while read -r file; do
+  if [[ $file == *.dart && -f $file ]]; then echo "$file"; fi
+done <"$logs/changed")
+if ((${#dart_files[@]})); then
+  part format . dart format --output=none --set-exit-if-changed "${dart_files[@]}"
+fi
+if [[ -s $logs/changed ]]; then part analyze . flutter analyze --no-pub; fi
+for dir in $packages; do
+  name=${dir//\//_}
+  [[ $dir == . ]] && name=presentor
+  if grep -qs "^  space:" "$dir/dart_test.yaml"; then
+    package_part "$dir" "$name" --exclude-tags space
+    package_part "$dir" "$name-3d" --tags space "${space_flags[@]}"
+  elif grep -q "^  presentor_3d:\|^name: presentor_3d$" "$dir/pubspec.yaml"; then
+    package_part "$dir" "$name" "${space_flags[@]}"
+  else
+    package_part "$dir" "$name"
+  fi
+done
+
+echo "$(wc -l <"$tests" | tr -d ' ') of $(wc -l <"$all_tests" | tr -d ' ') test files, ${#parts[@]} parts"
+if $list; then
+  for at in "${!parts[@]}"; do echo "  ${parts[at]}: ${commands[at]}"; done
+  exit
+fi
+
+started=$SECONDS
+flutter pub get --enforce-lockfile >"$logs/packages.log" 2>&1 || {
+  cat "$logs/packages.log"
+  exit 1
+}
+
+run_part() {
+  local name=$1 began=$SECONDS folder
+  eval "set -- $2"
+  folder=$1
+  shift
+  if (cd "$folder" && "$@") >"$logs/$name.log" 2>&1; then
+    printf 'ok      %-28s %4ds\n' "$name" $((SECONDS - began))
+    return
+  fi
+  printf 'FAILED  %-28s %4ds  %s\n' "$name" $((SECONDS - began)) "$logs/$name.log"
+  touch "$logs/$name.failed"
+  tail -n "${CHECK_LINES:-15}" "$logs/$name.log" | sed 's/^/        /'
+}
+
+cores=$(getconf _NPROCESSORS_ONLN)
+jobs=${CHECK_JOBS:-$((cores / 4 > 1 ? cores / 4 : 1))}
+running=0
+for at in "${!parts[@]}"; do
+  if ((running >= jobs)); then
+    wait -n || true
+    running=$((running - 1))
+  fi
+  run_part "${parts[at]}" "${commands[at]}" &
+  running=$((running + 1))
+done
+wait
+
+failed=$(find "$logs" -name '*.failed' | wc -l | tr -d ' ')
+if ((failed)); then
+  echo "$failed of ${#parts[@]} parts failed, $((SECONDS - started))s"
+  exit 1
+fi
+echo "All ${#parts[@]} parts passed, $((SECONDS - started))s"

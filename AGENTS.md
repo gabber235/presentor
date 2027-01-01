@@ -13,8 +13,9 @@ Guidance for coding agents working on the Presentor repository itself. People st
 
 ## Commands
 
-With the optional devenv shell (`devenv shell`), the pinned Flutter and these commands are on the path: `check` (what CI runs), `tests`, `fmt`, `presentor` (the command line from source), `run`, `deck` and `goldens`. Without devenv, use the Flutter release in `.flutter-version` and the plain commands from CONTRIBUTING.md.
+With the optional devenv shell (`devenv shell`), the pinned Flutter and these commands are on the path: `check` (formatting, analysis and every test), `fmt`, `presentor` (the command line from source), `run`, `deck` and `goldens`. Without devenv, use the Flutter release in `.flutter-version` and the plain commands from CONTRIBUTING.md; `tool/check.sh` is `check`.
 
+- **After a change**, run `check changed`: formatting, analysis and the tests the change can affect, found through the imports, in one short result. `check changed --list` only tells what would run. Run `check` before the change goes to review.
 - **Golden images** are redrawn on CI for the pushed branch (the `goldens` devenv script or the `update goldens` label on a pull request), never by hand: they only match on Linux.
 - **Before saying a slide looks right**, render it with `presentor deck shoot` and look at the picture.
 
