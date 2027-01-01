@@ -12,6 +12,10 @@ import "package:vector_math/vector_math.dart" show Vector3;
 
 const _size = Size(960, 540);
 
+/// How long a test may take that waits for the light of the room. Without a
+/// card that takes minutes, and longer when tests run side by side.
+const _roomTime = Timeout(Duration(minutes: 30));
+
 /// The talk, played a frame at a time.
 class _Show {
   _Show(this.tester, {Map<String, double> speeds = const {}})
@@ -202,5 +206,5 @@ void main() {
       greaterThan(.7),
       reason: "The port that was clicked should light up",
     );
-  });
+  }, timeout: _roomTime);
 }

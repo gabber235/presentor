@@ -5,6 +5,7 @@ import "package:presentor_3d/presentor_3d.dart";
 import "package:presentor_3d/src/render/space_view.dart";
 import "package:presentor_test/presentor_test.dart" hide Shape;
 
+import "room.dart";
 import "support.dart";
 
 class _Nearer extends Slide {
@@ -106,11 +107,11 @@ void main() {
           "Light that settles should not queue up before a page: "
           "it took ${settling.elapsed} to settle",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("the next test in a file gets the engine too", (tester) async {
-    await tester.waitUntilReady(await show(tester, 0), limit: 30.seconds);
-  });
+    await tester.waitUntilReady(await show(tester, 0));
+  }, timeout: roomTime);
 
   testWidgets("a still is the same whatever was drawn before it", (
     tester,
@@ -150,7 +151,7 @@ void main() {
       0,
       reason: "$count dots still show the light of the pictures before",
     );
-  });
+  }, timeout: roomTime);
 
   testWidgets("a still says what a space could not load", (tester) async {
     await tester.pumpWidget(

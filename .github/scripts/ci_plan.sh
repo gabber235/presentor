@@ -9,7 +9,8 @@
 #             test
 #   goldens   true when any example, the launcher or core changed
 #   space     true when what draws 3D changed: core or our copy of the engine
-#   space_jobs  a JSON list of the jobs its tests run in (space_tests.sh)
+#   space_jobs  a JSON list of the jobs its tests run in (space_tests.sh); its
+#             example runs with them
 #   scenes    true when the pictures of the talks with 3D can have changed
 #   web       true when the web build can have changed
 #   desktop   true when the app or the command line can have changed on one of

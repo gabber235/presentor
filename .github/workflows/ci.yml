@@ -88,8 +88,8 @@ jobs:
             exit 1
           fi
 
-  # Without a graphics card: the test engine draws in software here. The files
-  # of each job: .github/scripts/space_tests.sh.
+  # Without a graphics card: the test engine draws in software here. What each
+  # job tests: .github/scripts/space_tests.sh.
   space:
     name: 3D ${{ matrix.part }}
     needs: plan
@@ -109,15 +109,24 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Tests of the 3D package
         run: |
-          files=$(../../.github/scripts/space_tests.sh "$PART")
-          mapfile -t files <<<"$files"
-          flutter test --enable-impeller --enable-flutter-gpu "${files[@]}"
+          tests=$(../../.github/scripts/space_tests.sh "$PART")
+          mapfile -t tests <<<"$tests"
+          flutter test --enable-impeller --enable-flutter-gpu "${tests[@]}"
         working-directory: packages/presentor_3d
         env:
           PART: ${{ matrix.part }}
-      - name: Tests of its example
-        if: matrix.part == 'other' && (success() || failure())
-        run: flutter test --enable-impeller --enable-flutter-gpu
+
+  space-example:
+    name: 3D example
+    needs: plan
+    if: needs.plan.outputs.space == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter test --enable-impeller --enable-flutter-gpu
         working-directory: packages/presentor_3d/example
 
   publish:
