@@ -16,11 +16,16 @@
 #   desktop   true when the app or the command line can have changed on one of
 #             the desktops
 #
-# Usage: ci_plan.sh <base ref or sha>, or ci_plan.sh all for everything (pushes
-# to the main branch, the nightly run and manual runs).
+# A draft cannot be merged, so there a change to presentor_3d itself counts as
+# one to what draws 3D and not as one to the framework. Once the pull request is
+# ready for review everything runs.
+#
+# Usage: ci_plan.sh <base ref or sha> [draft], or ci_plan.sh all for everything
+# (pushes to the main branch, the nightly run and manual runs).
 set -euo pipefail
 
 base=${1:?base ref, or all}
+stage=${2:-}
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
 # Every package of the workspace by its name, and every example among them, from
@@ -48,14 +53,18 @@ fi
 
 matches() { grep -qE "$1" <<<"$changed"; }
 
+own_3d='^packages/presentor_3d/(lib|shaders|hook|test|example)/'
+space=false
+if matches "^third_party/|$own_3d"; then space=true; fi
+if [[ $stage == draft ]]; then changed=$(grep -vE "$own_3d" <<<"$changed" || true); fi
+
 core=false
 if [[ $base == all ]] || matches '^(lib/|test/|packages/|assets/|pubspec\.(yaml|lock)$|\.flutter-version$|analysis_options\.yaml$|\.github/|devenv\.)'; then
   core=true
 fi
 launcher=$core
 matches '^apps/launcher/' && launcher=true
-space=$core
-matches '^third_party/' && space=true
+[[ $core == true ]] && space=true
 
 dependencies_of() {
   sed -n '/^dependencies:/,/^[^ #]/p' "$1/pubspec.yaml" | sed -nE 's/^  ([a-z0-9_]+):.*/\1/p'
