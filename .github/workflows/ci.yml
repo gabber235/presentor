@@ -69,14 +69,28 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Framework tests
         run: flutter test --total-shards 2 --shard-index $(( ${{ matrix.shard }} - 1 ))
+
+  packages:
+    name: packages ${{ matrix.packages }}
+    needs: plan
+    if: needs.plan.outputs.core == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        packages: [cli, launcher, test timing studio video]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: flutter pub get --enforce-lockfile
       - name: ffmpeg, which the studio clip and film audio tests make and measure audio with
-        if: matrix.shard == 2
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Tests of every package
-        if: matrix.shard == 2
+        env:
+          PACKAGES: ${{ matrix.packages }}
         run: |
           failed=()
-          for package in launcher cli test timing studio video; do
+          for package in $PACKAGES; do
             tool=dart
             grep -q "sdk: flutter" "packages/presentor_$package/pubspec.yaml" && tool=flutter
             echo "::group::presentor_$package"
@@ -104,6 +118,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/flutter-pinned
       - run: flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/built-shaders
       - name: ffmpeg, which the film test makes a film with
         if: matrix.part == 'film'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -126,6 +141,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/flutter-pinned
       - run: flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/built-shaders
       - run: flutter test --enable-impeller --enable-flutter-gpu
         working-directory: packages/presentor_3d/example
 
@@ -157,6 +173,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/flutter-pinned
       - run: flutter pub get --enforce-lockfile
+      - if: matrix.talk.flags != ''
+        uses: ./.github/actions/built-shaders
       - run: flutter test ${{ matrix.talk.flags }} --total-shards ${{ matrix.talk.shards }} --shard-index ${{ matrix.talk.shard }}
         working-directory: ${{ matrix.talk.dir }}
 
@@ -229,6 +247,9 @@ jobs:
           key: pub-devenv-${{ hashFiles('pubspec.lock') }}
           restore-keys: pub-devenv-
       - run: devenv shell -- flutter pub get --enforce-lockfile
+      - uses: ./.github/actions/built-shaders
+        with:
+          flutter: devenv
       - name: Tests
         run: devenv shell -- bash -c "cd apps/launcher && flutter test --enable-impeller --enable-flutter-gpu --tags '${{ matrix.tag }} && space' --total-shards ${{ matrix.shards }} --shard-index ${{ matrix.shard }}"
       - name: Upload golden failures
