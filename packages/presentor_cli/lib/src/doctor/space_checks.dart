@@ -4,6 +4,7 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/space_runner_files.dart";
+import "package:presentor_cli/src/dart_directives.dart";
 import "package:presentor_cli/src/doctor/doctor_finding.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
@@ -35,30 +36,20 @@ extension TalksWithSpace on TalksFolder {
       final uri = open.removeLast().normalizePath();
       final file = File.fromUri(uri);
       if (!seen.add(file.path) || !file.existsSync()) continue;
-      for (final directive in _directive.allMatches(file.readAsStringSync())) {
-        for (final found in _quoted.allMatches(directive[0]!)) {
-          final target = Uri.tryParse(found[1] ?? found[2]!);
-          switch (target) {
-            case Uri(scheme: "package", pathSegments: [final name, ...]):
-              packages.add(name);
-            case Uri(scheme: "" || "file", hasEmptyPath: false):
-              open.add(uri.resolveUri(target));
-            case _:
-          }
+      for (final text in directiveUris(file.readAsStringSync())) {
+        final target = Uri.tryParse(text);
+        switch (target) {
+          case Uri(scheme: "package", pathSegments: [final name, ...]):
+            packages.add(name);
+          case Uri(scheme: "" || "file", hasEmptyPath: false):
+            open.add(uri.resolveUri(target));
+          case _:
         }
       }
     }
     return needed(packages).contains(spacePackage);
   }
 }
-
-/// An import, export or part, with the other files it has for some platforms.
-final _directive = RegExp(
-  r"""^\s*(?:import|export|part)\s+["'][^;]*;""",
-  multiLine: true,
-);
-
-final _quoted = RegExp("\"([^\"]*)\"|'([^']*)'");
 
 /// The text of each runner file of the launcher at [path] that 3D changes, by
 /// its path in it ([plainRunners]).
