@@ -24,6 +24,9 @@ class Stage {
   /// What its pictures are for.
   final DrawnFor use;
   final signals = Signals();
+
+  /// Whether the app it is in is light or dark the next time it starts.
+  Brightness brightness = Brightness.light;
   final _key = GlobalKey();
   late ByteData _dots;
 
@@ -58,16 +61,19 @@ class Stage {
 
   Widget get _view => SizedBox.fromSize(
     size: size,
-    child: RepaintBoundary(
-      key: _key,
-      child: ColoredBox(
-        color: const Color(0xffffffff),
-        child: PresentationData(
-          presentor: Presentor(signals: signals, slides: [_Bare()]),
-          signals: signals,
-          child: LiveMode(
-            enabled: false,
-            child: DrawingFor(use, child: const World()),
+    child: Theme(
+      data: ThemeData(brightness: brightness),
+      child: RepaintBoundary(
+        key: _key,
+        child: ColoredBox(
+          color: const Color(0xffffffff),
+          child: PresentationData(
+            presentor: Presentor(signals: signals, slides: [_Bare()]),
+            signals: signals,
+            child: LiveMode(
+              enabled: false,
+              child: DrawingFor(use, child: const World()),
+            ),
           ),
         ),
       ),

@@ -1,7 +1,7 @@
 import "dart:async";
 
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart" hide Switch;
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
 
@@ -71,6 +71,32 @@ void main() {
       isTrue,
       reason: "Its solids are plain drawings that wait for nothing",
     );
+  });
+
+  testWidgets("a page follows the theme and the knobs it reads", (
+    tester,
+  ) async {
+    final space = Space("desk");
+    final size = Knob.number("size", 1);
+    final sheet = Solid(
+      "sheet",
+      const Spot(320, 180),
+      (_) => const Shape.box(200, 80, 0, surface: Surface(_dusk)),
+      space: space,
+      page: (context) => ConsumerBuilder(
+        builder: (context, ref) =>
+            Text("${Theme.of(context).brightness.name} ${ref.watch(size)}"),
+      ),
+    );
+    final stage = Stage(tester, [space, sheet]);
+    await stage.start();
+    expect(find.text("light 1.0"), findsOne, reason: "It is as it was made");
+    stage.signals.set(size, 2.0);
+    await tester.pump();
+    expect(find.text("light 2.0"), findsOne, reason: "Studio changed the knob");
+    stage.brightness = Brightness.dark;
+    await stage.start();
+    expect(find.text("dark 2.0"), findsOne, reason: "The theme is another one");
   });
 
   testWidgets("a page stays when its slide is built again for something else", (

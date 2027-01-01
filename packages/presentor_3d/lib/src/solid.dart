@@ -75,6 +75,11 @@ class Solid extends PlacedActor<Spot> {
   /// clicks, also on a surface that is turned or bent. On a surface whose
   /// colour lets light through, what it leaves open lets light through too,
   /// as letters on a window do.
+  ///
+  /// It is built again when something it looks up changes: a signal or knob it
+  /// watches, as in a [ConsumerBuilder], or what it takes from its context, such
+  /// as the theme. A slide that is built again with the same solid leaves it as
+  /// it is, so a variable it only closes over goes stale.
   final WidgetBuilder? page;
 
   /// What a click on it does, or on a part of it that does not take clicks
