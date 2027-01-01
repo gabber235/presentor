@@ -314,6 +314,24 @@ presentor: {launcher: true}
         );
       }
     });
+
+    for (final platform in [BuildPlatform.web, BuildPlatform.windows]) {
+      test("the talk with 3D is built for ${platform.name} whatever the Linux "
+          "runner lacks", () async {
+        useSpace();
+        writeRunners({...spaceRunnerFiles, linuxRunner: plainLinuxRunner});
+        await expectLater(
+          appOf("secret").prepare(platform),
+          completes,
+          reason: "nothing of Linux is in that build",
+        );
+        await expectLater(
+          appOf("secret").prepare(BuildPlatform.linux),
+          throwsA(isA<CommandException>()),
+          reason: "the Linux app could not draw it",
+        );
+      });
+    }
   });
 
   test("a next build follows the launcher and keeps its own cache", () async {
