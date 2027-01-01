@@ -42,12 +42,23 @@ jobs:
           flutter test --enable-impeller --enable-flutter-gpu --tags 'golden && space' --update-goldens
         working-directory: apps/launcher
 
+      - name: Draw the goldens of the framework and the launcher package
+        run: |
+          for dir in . packages/presentor_launcher; do
+            (
+              cd "$dir"
+              rm -rf test/goldens
+              grep -rlE 'matchesGoldenFile|testGoldens' test --include='*_test.dart' |
+                xargs flutter test --update-goldens
+            )
+          done
+
       - name: Commit goldens
         id: commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A apps/launcher/test/goldens
+          git add -A apps/launcher/test/goldens test/goldens packages/presentor_launcher/test/goldens
           if git diff --cached --quiet; then
             echo "The goldens did not change."
             exit 0
