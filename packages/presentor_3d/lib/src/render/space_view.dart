@@ -108,11 +108,11 @@ class _SpacePicture extends LeafRenderObjectWidget {
   }
 
   static SpaceScreen _screenOf(BuildContext context) => (
+    window: View.of(context),
     ratio: max(
       MediaQuery.devicePixelRatioOf(context),
       DrawingFor.scaleOf(context) ?? 0,
     ),
-    refreshes: View.of(context).display.refreshRate,
     use: DrawnFor.of(context),
   );
 
@@ -126,9 +126,12 @@ class _SpacePicture extends LeafRenderObjectWidget {
   }
 }
 
-/// The screen a space is on: the dots of a pixel where nothing is scaled, or of
-/// the picture that is made where that has more, how often a second it refreshes, and what its pictures are for.
-typedef SpaceScreen = ({double ratio, double refreshes, DrawnFor use});
+/// Where a space is seen: the window it is in, the dots of a pixel where nothing
+/// is scaled, or of the picture that is made where that has more, and what its
+/// pictures are for.
+///
+/// The window may not know its screen before its first frame is there.
+typedef SpaceScreen = ({ui.FlutterView window, double ratio, DrawnFor use});
 
 /// Whether an audience looks at a screen now, so pictures have to be in time.
 extension LiveScreen on SpaceScreen {
@@ -1139,7 +1142,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     void Function(Duration work)? tellPace;
     if (_screen.isLive) {
       pace.open(
-        refreshes: _screen.refreshes,
+        refreshes: _screen.window.display.refreshRate,
         dots: size.width * size.height * ratio * ratio,
       );
       tellPace = pace.asked(frame: _frame, isBehind: isCardBehind);

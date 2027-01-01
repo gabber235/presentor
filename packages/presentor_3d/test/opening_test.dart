@@ -240,6 +240,20 @@ class _Show {
   }
 }
 
+/// A window before the platform has said which screen it is on, as Flutter
+/// has it on Linux until the window is made.
+class _WindowWithoutScreen extends TestFlutterView {
+  _WindowWithoutScreen(TestFlutterView window)
+    : super(
+        view: window,
+        platformDispatcher: window.platformDispatcher,
+        display: window.display,
+      );
+
+  @override
+  TestDisplay get display => throw StateError("It is on no screen yet.");
+}
+
 /// How far the most different parts of two frames are apart, of 255.
 int _gapOf(ByteData a, ByteData b) {
   var most = 0;
@@ -330,6 +344,34 @@ void main() {
       reason: "The press counts now",
     );
   }, timeout: roomTime);
+
+  testWidgets("a talk opens in a window that is on no screen yet", (
+    tester,
+  ) async {
+    final never = Completer<void>();
+    final deck = Deck(
+      title: "Talk",
+      slides: [_Opens(_Room("room", loads: () => never.future))],
+    );
+    await tester.pumpWidget(
+      View(
+        view: _WindowWithoutScreen(tester.view),
+        child: MaterialApp(home: Builder(builder: deck.build)),
+      ),
+      wrapWithView: false,
+    );
+    await tester.pump(16.ms);
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "How often the screen refreshes is not needed before the 3D is",
+    );
+    expect(
+      RenderSpace.of(tester.renderObject(find.byType(Presentation))),
+      isNotNull,
+      reason: "The space is there and gets ready",
+    );
+  });
 
   testWidgets("a picture of something else is not shown", (tester) async {
     final kept = _Kept();
