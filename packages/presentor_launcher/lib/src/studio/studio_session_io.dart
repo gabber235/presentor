@@ -66,7 +66,7 @@ bool get _desktop => switch (defaultTargetPlatform) {
 Future<void> _meter(AudioFolders folders) async {
   try {
     await Isolate.run(
-      () => folders.meterSounds(p.join(folders.talk, "studio.db")),
+      () => folders.meterSounds(p.join(folders.talk, StudioStore.file)),
     );
   } on Object catch (error) {
     debugPrint("studio: cannot measure the talk's sounds: $error");
