@@ -90,6 +90,20 @@ class Presentation extends StatefulWidget {
   /// presentations.
   final PositionMemory positionMemory;
 
+  /// Where a presentation starts that is [asked] to start there, or is not:
+  /// the first that is set of the places [initialSlide] names, with the
+  /// address of a page in [links].
+  static PresentationPosition startOf({
+    SlideLinks? links,
+    PresentationPosition? asked,
+    PositionMemory memory = const PositionMemory.debugFile(),
+  }) =>
+      PresentationPosition.fromEnvironment ??
+      links?.read() ??
+      asked ??
+      memory.read() ??
+      PresentationPosition.start;
+
   /// The logical size every slide is designed for, for example
   /// `Size(1920, 1080)`.
   ///
@@ -185,13 +199,13 @@ class _PresentationState extends State<Presentation> {
 
   PresentationPosition _startPosition() {
     final initialSlide = widget.initialSlide;
-    return PresentationPosition.fromEnvironment ??
-        _links?.read() ??
-        (initialSlide == null
-            ? null
-            : PresentationPosition(initialSlide, widget.initialStage)) ??
-        widget.positionMemory.read() ??
-        PresentationPosition.start;
+    return Presentation.startOf(
+      links: _links,
+      asked: initialSlide == null
+          ? null
+          : PresentationPosition(initialSlide, widget.initialStage),
+      memory: widget.positionMemory,
+    );
   }
 
   Presentor _createPresentor(PresentationPosition start) {

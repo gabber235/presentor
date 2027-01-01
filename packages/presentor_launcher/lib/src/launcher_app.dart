@@ -276,7 +276,6 @@ class _TalkViewState extends State<TalkView> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.picture?.load());
     _openSound();
     _exit = AppLifecycleListener(onExitRequested: _endBeforeExit);
   }

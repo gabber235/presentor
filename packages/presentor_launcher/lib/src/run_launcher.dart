@@ -2,6 +2,7 @@ import "dart:convert";
 
 import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
+import "package:presentor/browser.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
 import "package:presentor_launcher/src/opening/opening.dart";
@@ -60,7 +61,6 @@ Future<void> runLauncher(
 }) async {
   final built = studioFromDefine(_studio);
   final talksRoot = kIsWeb || _talksRoot.isEmpty ? null : _talksRoot;
-  final pictures = firstPicturesFromDefine(_firstPictures, root: talksRoot);
   final launcher = launcherOf(
     talks,
     talk: _talkId,
@@ -68,14 +68,16 @@ Future<void> runLauncher(
     talksRoot: talksRoot,
     built: built,
     bundled: await bundledStudios(built),
-    pictures: pictures,
+    pictures: firstPicturesFromDefine(_firstPictures, root: talksRoot),
+    start: Presentation.startOf(
+      links: switch (browserTab) {
+        final tab? => SlideLinks(tab),
+        null => null,
+      },
+    ),
     title: title,
   );
-  runPresentor(
-    launcher.app,
-    title: launcher.title,
-    opens: pictures[_talkId]?.load,
-  );
+  runPresentor(launcher.app, title: launcher.title, opens: launcher.opens);
 }
 
 /// The app [runLauncher] runs, and the title of its window: the picker of
@@ -85,11 +87,12 @@ Future<void> runLauncher(
 /// in [built], and only those may open a studio session that writes it;
 /// with [talksRoot] the studio follows the folder's sound library too. A
 /// talk without a followed file has its studio in [bundled], which plays the
-/// sound a built app carries. A talk with 3D opens with its picture in
-/// [pictures].
+/// sound a built app carries. A talk with 3D that can open with a picture
+/// ([Deck.opensAlike]) does so with its own in [pictures]. The app of one talk
+/// reads that before it opens, unless the talk starts at a later [start].
 ///
 /// Throws an [ArgumentError] when [talk] names no talk of [talks].
-({Widget app, String title}) launcherOf(
+({Widget app, String title, Future<void> Function()? opens}) launcherOf(
   Map<String, Deck> talks, {
   String talk = "",
   Map<String, String> folders = const {},
@@ -97,6 +100,7 @@ Future<void> runLauncher(
   Map<String, StudioLayer> built = const {},
   Map<String, TalkStudio> bundled = const {},
   Map<String, StoredPicture> pictures = const {},
+  PresentationPosition start = PresentationPosition.start,
   String title = "Presentor",
   Map<String, TalkStudio> Function(
         Map<String, String> files, {
@@ -143,16 +147,19 @@ Future<void> runLauncher(
         },
         pictures: {
           for (final MapEntry(key: id, value: deck) in recorded.entries)
-            deck: ?pictures[id],
+            if (deck.opensAlike) deck: ?pictures[id],
         },
       ),
       title: title,
+      opens: null,
     );
   }
   final deck = recorded[talk]!;
+  final picture = deck.opensAlike ? pictures[talk] : null;
   return (
-    app: TalkApp(deck: deck, studio: studios[talk], picture: pictures[talk]),
+    app: TalkApp(deck: deck, studio: studios[talk], picture: picture),
     title: deck.title,
+    opens: start == PresentationPosition.start ? picture?.load : null,
   );
 }
 

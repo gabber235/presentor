@@ -297,7 +297,10 @@ class Deck {
         child: builder == null ? presentation : builder(context, presentation),
       ),
     );
-    return opensAlike ? presented : FirstPictureScope(null, child: presented);
+    final hasPicture =
+        context.getInheritedWidgetOfExactType<FirstPictureScope>() != null;
+    if (opensAlike || !hasPicture) return presented;
+    return FirstPictureScope(null, child: presented);
   }
 
   /// Builds slide [slide] on its own, the way the presentation shows it at

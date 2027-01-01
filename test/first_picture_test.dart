@@ -1,5 +1,5 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
 final _door = Signal.constant(0.0, debugLabel: "door");
@@ -42,6 +42,8 @@ class _Room extends Slide {
     yield ref.stage("closes", (ref) => [_door.flow(0, 2.seconds)]);
   }
 }
+
+class _Kept extends Fake implements FirstPicture {}
 
 class _Extra extends PresentationExtension {
   const _Extra();
@@ -153,6 +155,37 @@ void main() {
         reason: "Moves show their end from their start on",
       );
     });
+  });
+
+  testWidgets("a talk that opens in a way of its own is kept from a picture", (
+    tester,
+  ) async {
+    final kept = _Kept();
+    final deck = Deck(
+      title: "Talk",
+      slides: const [_Room("front", [])],
+      builder: (context, child) => child,
+    );
+    Future<Element> open(Widget Function(Widget talk) around) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        MaterialApp(home: around(Builder(builder: deck.build))),
+      );
+      return tester.element(find.byType(Presentation));
+    }
+
+    final plain = await open((talk) => talk);
+    expect(
+      plain.findAncestorWidgetOfExactType<FirstPictureScope>(),
+      isNull,
+      reason: "Without a picture there is nothing to keep it from",
+    );
+    final masked = await open((talk) => FirstPictureScope(kept, child: talk));
+    expect(
+      FirstPicture.maybeOf(masked),
+      isNull,
+      reason: "It may show anything around the slides",
+    );
   });
 
   test("only a talk that shows nothing of its own opens alike", () {

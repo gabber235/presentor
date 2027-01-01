@@ -11,6 +11,7 @@ import "package:presentor_launcher/src/launcher_app.dart";
 import "package:presentor_launcher/src/opening/folder_picture_io.dart";
 import "package:presentor_launcher/src/opening/opening.dart";
 import "package:presentor_launcher/src/opening/stored_picture.dart";
+import "package:presentor_launcher/src/run_launcher.dart";
 
 Future<ui.Image> _picture() {
   final recorder = ui.PictureRecorder();
@@ -200,6 +201,37 @@ void main() {
     expect(firstPicturesFromDefine(define, root: "/talks"), {
       "room": isA<FolderPicture>(),
     }, reason: "The launcher keeps it in the talks folder");
+  });
+
+  test("only an app that opens with its picture reads it ahead", () {
+    Future<void> Function()? opens(
+      Deck deck, {
+      String talk = "room",
+      PresentationPosition start = PresentationPosition.start,
+    }) => launcherOf(
+      {"room": deck},
+      talk: talk,
+      pictures: {"room": _Stored(file)},
+      start: start,
+    ).opens;
+    const deck = Deck(title: "Talk", slides: [_Front(), _Front()]);
+    expect(opens(deck), isNotNull, reason: "The first frame has it");
+    for (final (why, read) in [
+      ("starts later", opens(deck, start: const PresentationPosition(1, 0))),
+      ("keeps secrets", opens(deck.copyWith(secrets: true))),
+      ("is still to be picked", opens(deck, talk: "")),
+    ]) {
+      expect(read, isNull, reason: "Nobody will see it: the talk $why");
+    }
+  });
+
+  testWidgets("a talk that opens without 3D reads no picture", (tester) async {
+    const deck = Deck(title: "Talk", slides: [_Front()]);
+    final stored = _Stored(file);
+    await tester.pumpWidget(
+      TalkApp(deck: deck, picture: stored, themeMemory: ThemeModeMemory.none),
+    );
+    expect(stored.reads, 0, reason: "No 3D of its opening asked for it");
   });
 
   testWidgets("an app whose files have changed finds and keeps nothing", (

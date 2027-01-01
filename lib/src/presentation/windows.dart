@@ -51,7 +51,8 @@ bool get _isDesktop =>
 ///
 /// With [opens], which is called once the app can read its assets, the app shows
 /// nothing before that ends, or for [_longestHold] at most. So a window that
-/// comes with the first frame comes with what the app opens with.
+/// comes with the first frame comes with what the app opens with. What goes
+/// wrong in it is reported, and the app opens without.
 void runPresentor(
   Widget app, {
   required String title,
@@ -100,11 +101,22 @@ extension on WidgetsBinding {
     if (opens == null) return;
     deferFirstFrame();
     unawaited(
-      opens()
+      Future.sync(opens)
           .timeout(_longestHold, onTimeout: () {})
+          .catchError(_report)
           .whenComplete(allowFirstFrame),
     );
   }
+
+  static void _report(Object error, StackTrace stack) =>
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stack,
+          library: "presentor",
+          context: ErrorDescription("while reading what the app opens with"),
+        ),
+      );
 }
 
 void _anchorFrameClock(Duration _) {
