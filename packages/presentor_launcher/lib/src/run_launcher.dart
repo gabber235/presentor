@@ -74,7 +74,7 @@ Future<void> runLauncher(
   runPresentor(
     launcher.app,
     title: launcher.title,
-    opens: pictures[_talkId]?.load(),
+    opens: pictures[_talkId]?.load,
   );
 }
 

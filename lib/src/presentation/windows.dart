@@ -49,14 +49,14 @@ bool get _isDesktop =>
 /// [runApp]: the app has the single window the runner made, and
 /// [canOpenWindows] is false.
 ///
-/// With [opens] the app shows nothing before that ends, or for [_longestHold]
-/// at most, so that a window that comes with the first frame comes with what
-/// the app opens with.
+/// With [opens], which is called once the app can read its assets, the app shows
+/// nothing before that ends, or for [_longestHold] at most. So a window that
+/// comes with the first frame comes with what the app opens with.
 void runPresentor(
   Widget app, {
   required String title,
   Size size = const Size(1280, 720),
-  Future<void>? opens,
+  Future<void> Function()? opens,
 }) {
   if (!_isDesktop || !runnerOpensWindows()) {
     leaveAddressAlone();
@@ -96,11 +96,11 @@ void runPresentor(
 const _longestHold = Duration(seconds: 2);
 
 extension on WidgetsBinding {
-  void _holdFirstFrame(Future<void>? opens) {
+  void _holdFirstFrame(Future<void> Function()? opens) {
     if (opens == null) return;
     deferFirstFrame();
     unawaited(
-      opens
+      opens()
           .timeout(_longestHold, onTimeout: () {})
           .whenComplete(allowFirstFrame),
     );

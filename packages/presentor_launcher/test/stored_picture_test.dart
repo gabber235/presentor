@@ -172,7 +172,17 @@ void main() {
 
   testWidgets("an app finds the picture among its assets", (tester) async {
     await tester.runAsync(() async {
-      final bundle = _Assets({"presentor_first_pictures/talk.picture": file});
+      const name = "presentor_first_pictures/talk.picture";
+      final bundle = _Assets({
+        name: file,
+        "AssetManifest.bin": Uint8List.sublistView(
+          const StandardMessageCodec().encodeMessage({
+            name: [
+              {"asset": name},
+            ],
+          })!,
+        ),
+      });
       final found = BundledPicture("talk", "app", bundle: bundle);
       expect(await found.find("front"), isNotNull, reason: "It is in the app");
       expect(found.keeps, isFalse, reason: "Nothing is drawn for no use");

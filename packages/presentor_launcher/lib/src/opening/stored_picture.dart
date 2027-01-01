@@ -156,12 +156,11 @@ class BundledPicture extends StoredPicture {
 
   @override
   Future<Uint8List?> read() async {
-    try {
-      final file = await (bundle ?? rootBundle).load("$folder/$talk.picture");
-      return Uint8List.sublistView(file);
-    } on FlutterError {
-      return null;
-    }
+    final assets = bundle ?? rootBundle;
+    final name = "$folder/$talk.picture";
+    final manifest = await AssetManifest.loadFromAssetBundle(assets);
+    if (!manifest.listAssets().contains(name)) return null;
+    return Uint8List.sublistView(await assets.load(name));
   }
 
   @override
