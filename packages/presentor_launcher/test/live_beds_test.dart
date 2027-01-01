@@ -301,6 +301,47 @@ void main() {
     );
   });
 
+  testWidgets("speech that is held back does not turn the music down", (
+    tester,
+  ) async {
+    final output = _Output(tester.binding.clock.now);
+    final signals = Signals();
+    final beds = LiveBeds(output: output, voices: () => []);
+    addTearDown(beds.dispose);
+    signals.set(SoundLane.music, _fire);
+    beds.follow(signals, SoundBook(StudioLayer.none.withLibrary(_library)));
+    await tester.pump(1.seconds);
+    await tester.pump(1.seconds);
+    final alone = output.heard["fire"]!;
+    signals.set(
+      SoundLane.voice,
+      SoundBed.once(
+        const SoundTrack("song"),
+        secret: true,
+        fade: Duration.zero,
+      ),
+    );
+    await tester.pump(1.seconds);
+    await tester.pump(1.seconds);
+    expect(output.heard, {
+      "fire": alone,
+    }, reason: "Music that dips would give away the speech nobody may hear");
+    beds.secretsHidden(false);
+    await tester.pump(1.seconds);
+    await tester.pump(1.seconds);
+    expect(
+      output.heard["fire"],
+      lessThan(alone),
+      reason: "The music makes room once the speech may be heard",
+    );
+    beds.secretsHidden(true);
+    await tester.pump(1.seconds);
+    await tester.pump(1.seconds);
+    expect(output.heard, {
+      "fire": alone,
+    }, reason: "The music comes back once the speech is held back again");
+  });
+
   testWidgets(
     "music can change level without restarting the fire or the song",
     (tester) async {
