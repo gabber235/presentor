@@ -45,7 +45,7 @@ extension StudioPlaying on StudioController {
   Iterable<PlacedClip> get _monitored => _timeline.clips.where(
     (p) =>
         monitors(StudioAudioLane.of(p.clip.track)) &&
-        !(trying && p.kind != null && p.key == _choosing),
+        !(trying && p.picks(_choosing)),
   );
 
   /// The beds of the last play that was played to its end, placed again when
@@ -117,9 +117,8 @@ extension StudioPlaying on StudioController {
   }
 
   Set<LiveSoundPart> get _monitoredParts => {
-    if (monitors(StudioAudioLane.voice)) LiveSoundPart.voice,
-    if (monitors(StudioAudioLane.sounds)) LiveSoundPart.effects,
-    if (monitors(StudioAudioLane.music)) LiveSoundPart.music,
+    for (final lane in StudioAudioLane.values)
+      if (monitors(lane)) lane.part,
   };
 
   /// What is heard of the talk from [from] until [until] or its end: its

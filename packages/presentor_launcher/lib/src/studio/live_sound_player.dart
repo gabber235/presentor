@@ -8,6 +8,7 @@ import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/studio/live_beds.dart";
 import "package:presentor_launcher/src/studio/live_sound_output.dart";
 import "package:presentor_launcher/src/studio/recorded_sound_output.dart";
+import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 
 /// Plays the sound of a talk while it is presented, at the pace of the
 /// presenter.
@@ -839,11 +840,7 @@ class _Parked {
 }
 
 extension on ClipTrack {
-  LiveSoundPart get part => switch (this) {
-    ClipTrack.music => LiveSoundPart.music,
-    ClipTrack.voice || ClipTrack.narration => LiveSoundPart.voice,
-    ClipTrack.sound || ClipTrack.pick => LiveSoundPart.effects,
-  };
+  LiveSoundPart get part => StudioAudioLane.of(this).part;
 }
 
 /// A stage and what plays with it but the music.

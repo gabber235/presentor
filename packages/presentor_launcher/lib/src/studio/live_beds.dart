@@ -184,12 +184,15 @@ class LiveBeds {
     _gate();
   }
 
+  bool _withholds(SoundLane signal) =>
+      _secretsHidden && (_wanted[signal]?.secret ?? false);
+
   void _gate() {
     for (final signal in lanes) {
       final lane = _desk.laneOf(signal);
       final private = _wanted[signal]?.secret ?? false;
       lane.hear(
-        heard: _hears(signal.part) && !(private && _secretsHidden),
+        heard: _hears(signal.part) && !_withholds(signal),
         at: _now,
         over: private || lane.runs.isEmpty ? Duration.zero : switches,
       );
@@ -209,7 +212,7 @@ class LiveBeds {
           lane.part == LiveSoundPart.voice &&
           (voiceAudible?.call() ?? true) &&
           _hears(lane.part) &&
-          !((_wanted[lane]?.secret ?? false) && _secretsHidden) &&
+          !_withholds(lane) &&
           !_desk.laneOf(lane).isShutAt(now) &&
           _desk.laneOf(lane).partsIn(now, now + _step).isNotEmpty,
     );
@@ -248,7 +251,7 @@ class LiveBeds {
   void _startParts(Duration now) {
     final from = now + _lead;
     for (final signal in lanes) {
-      if ((_wanted[signal]?.secret ?? false) && _secretsHidden) continue;
+      if (_withholds(signal)) continue;
       final lane = _desk.laneOf(signal);
       if (lane.isShutAt(now) && lane.isShutAt(from)) continue;
       final parts = lane.partsIn(from, now + _ahead).toList();

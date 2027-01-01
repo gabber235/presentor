@@ -115,10 +115,7 @@ extension StudioEditing on StudioController {
   }
 
   Duration? _momentOf(String key) =>
-      timeline.clips
-          .where((p) => p.kind != null && p.key == key)
-          .firstOrNull
-          ?.lands ??
+      timeline.clips.where((p) => p.picks(key)).firstOrNull?.lands ??
       timeline.silentHits.where((hit) => hit.key == key).firstOrNull?.at;
 
   /// How [sound] of the library would play as the pick at [key], or the one
@@ -142,7 +139,7 @@ extension StudioEditing on StudioController {
     return StudioTimeline.of(
       _ahead ?? _play,
       studio: layer,
-    ).clips.where((p) => p.kind != null && p.key == key).firstOrNull;
+    ).clips.where((p) => p.picks(key)).firstOrNull;
   }
 
   PlacedClip? _placedChoice(StudioSound sound) => switch (choosing) {

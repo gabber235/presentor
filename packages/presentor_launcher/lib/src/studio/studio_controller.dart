@@ -1406,6 +1406,12 @@ class _Pending {
 String studioName(String key) =>
     key.split("/").last.replaceAll("_", " ").replaceAll("@", ", ");
 
+/// The automatic sounds among placed clips.
+extension AutomaticSounds on PlacedClip {
+  /// Whether this is the automatic sound at [key].
+  bool picks(String? key) => kind != null && this.key == key;
+}
+
 /// Where a placement is in the recording it plays, whatever speed it plays at.
 extension PlacedSource on PlacedClip {
   /// The part of its sound it plays, one round of it for a loop.

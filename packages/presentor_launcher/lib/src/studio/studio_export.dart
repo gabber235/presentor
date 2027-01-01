@@ -379,10 +379,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       _stopTracking();
       if (!mounted) return;
       if (_cancelling) {
-        setState(() {
-          _cancelling = false;
-          _view = const _ConfigureView(notice: "Export cancelled.");
-        });
+        _showCancelled();
         return;
       }
       final message = error is StateError ? error.message : "$error";
@@ -399,10 +396,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
     if (!mounted || _cancelling) {
       _stopTracking();
       if (mounted) {
-        setState(() {
-          _cancelling = false;
-          _view = const _ConfigureView(notice: "Export cancelled.");
-        });
+        _showCancelled();
       }
       return;
     }
@@ -425,6 +419,11 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
       },
     );
   }
+
+  void _showCancelled() => setState(() {
+    _cancelling = false;
+    _view = const _ConfigureView(notice: "Export cancelled.");
+  });
 
   void _onExportEvent(StudioExportEvent event) {
     if (!mounted) return;
@@ -467,10 +466,7 @@ class _StudioExportDialogState extends State<StudioExportDialog> {
         });
       case StudioExportCancelled():
         _stopTracking();
-        setState(() {
-          _cancelling = false;
-          _view = const _ConfigureView(notice: "Export cancelled.");
-        });
+        _showCancelled();
     }
   }
 
