@@ -4,6 +4,7 @@ import "dart:io";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor_test/src/film_encoder.dart";
 import "package:presentor_test/src/shared_work.dart";
+import "package:presentor_timing/host.dart";
 
 final _dart =
     "${Platform.environment["FLUTTER_ROOT"]}/bin/cache/dart-sdk/bin/dart"

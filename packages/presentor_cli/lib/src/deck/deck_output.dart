@@ -3,6 +3,7 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/deck/deck_report.dart";
+import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 /// Where the runs of one `presentor deck` command on one talk put what they
@@ -76,15 +77,7 @@ class DeckOutput {
 
   T _exclusive<T>(T Function() body) {
     talk.createSync(recursive: true);
-    final lock = File(
-      p.join(talk.path, ".$command.lock"),
-    ).openSync(mode: FileMode.append);
-    try {
-      lock.lockSync(FileLock.blockingExclusive);
-      return body();
-    } finally {
-      lock.closeSync();
-    }
+    return File(p.join(talk.path, ".$command.lock")).alone(body);
   }
 
   /// Moves the files [work] made to [results]. What a run before it made goes;

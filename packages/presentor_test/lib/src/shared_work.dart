@@ -39,15 +39,7 @@ class SharedWork {
   /// Runs [body] while no other worker is in here. Every file the workers
   /// share is read and written so: some systems do not let a file be replaced
   /// while another worker reads it.
-  T _exclusive<T>(T Function() body) {
-    final lock = _file("dispatch.lock").openSync(mode: FileMode.append);
-    try {
-      lock.lockSync(FileLock.blockingExclusive);
-      return body();
-    } finally {
-      lock.closeSync();
-    }
-  }
+  T _exclusive<T>(T Function() body) => _file("dispatch.lock").alone(body);
 
   /// Stops work as soon as another worker has reported an error.
   void check() => _exclusive(_check);
@@ -136,16 +128,4 @@ class SharedWork {
 
   /// Writes a file no other worker reads half of.
   void _place(String name, String text) => _file(name).replaceWithString(text);
-}
-
-/// Tells a lock that another process has from one that cannot be had at all.
-extension HeldLock on FileSystemException {
-  /// Whether another process holds the lock that was asked for. Anything else,
-  /// such as a disk that knows no locks, says nothing of that process.
-  bool get isHeld => _heldCodes.contains(osError?.errorCode);
-
-  /// EAGAIN and EACCES of Linux and macOS, and ERROR_LOCK_VIOLATION of Windows.
-  static final _heldCodes = Platform.isWindows
-      ? const {33}
-      : {if (Platform.isMacOS) 35 else 11, 13};
 }

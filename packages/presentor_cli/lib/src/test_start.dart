@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 /// The start of a `flutter test` in the folder of one package.
@@ -97,7 +98,7 @@ void main() {
         lock.lockSync();
         return true;
       } on FileSystemException catch (error) {
-        if (!error._isTaken) return false;
+        if (!error.isHeld) return false;
       }
       if (waited.elapsed > patience) {
         say("The other presentor command is still starting. Going on.");
@@ -135,10 +136,4 @@ extension on File {
       return;
     }
   }
-}
-
-extension on FileSystemException {
-  /// Whether a lock failed because another process has it: `EAGAIN` on Linux and
-  /// macOS, `EACCES`, and `ERROR_LOCK_VIOLATION` on Windows.
-  bool get _isTaken => const {11, 35, 13, 33}.contains(osError?.errorCode);
 }
