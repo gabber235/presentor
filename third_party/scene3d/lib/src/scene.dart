@@ -2426,7 +2426,7 @@ base class Scene implements SceneGraph {
   /// pictures before it.
   void resetDrawOrder() => renderScene.places.clear();
 
-  // The shadows each side of a probe's capture is lit with, while they are held.
+  /// The shadows each side of a probe's capture is lit with, while they are held.
   Map<(ReflectionProbeComponent, int), SharedShadowAtlas>? _heldShadows;
 
   /// Says that nothing that throws a shadow changes from here on, nor the light
@@ -2452,7 +2452,7 @@ base class Scene implements SceneGraph {
   /// what it showed before is drawn all the same.
   bool isUnseen = false;
 
-  // Whether a later picture needs nothing of what a view draws for itself.
+  /// Whether a later picture needs nothing of what a view draws for itself.
   bool _standsByItself(AntiAliasingMode antiAliasing) =>
       (fragmentLight != null || !globalIllumination.enabled) &&
       antiAliasing != AntiAliasingMode.taa &&
@@ -5009,8 +5009,6 @@ base class Scene implements SceneGraph {
     _GroupShared? groupShared,
     // Optional nodes (and subtrees) skipped while encoding the scene pass.
     Set<Node>? excludeNodes,
-    // The shadows of this same view from an earlier frame, or where to leave
-    // them for a later one.
     SharedShadowAtlas? heldShadows,
   }) {
     // Captures and bakes render outside the frame, so their pending

@@ -11,6 +11,9 @@ import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
+/// What an app does where it has no picture to open a talk with.
+const withoutPicture = "The app will show a solid color while 3D scenes load.";
+
 /// The picture each talk with 3D opens with while that gets ready.
 extension TalkPictures on TalksFolder {
   /// What stands for the app that is built now from each of [talks] with 3D
@@ -35,60 +38,95 @@ extension TalkPictures on TalksFolder {
   ///
   /// It says what it did, and for a talk that gets none why: the app shows a
   /// plain colour there. After [limit] by the clock it goes on without, as it
-  /// does when anything goes wrong: no build stops for a picture.
+  /// does when anything goes wrong: no build stops for a picture. [opens] is
+  /// the talk that the app opens straight into, if any: `presentor run` only
+  /// makes a picture of this app when it does the same.
   Future<Map<String, File>> gatherPictures(
     WorkspacePackage launcher,
     List<Talk> talks,
     Map<String, String> stamps, {
     required List<String> flags,
+    Talk? opens,
     Duration limit = const Duration(minutes: 10),
   }) async {
-    for (final talk in talks) {
-      if (!hasSpace(talk) || stamps.containsKey(talk.id)) continue;
-      stdout.writeln(
-        "The picture ${talk.id} opens its 3D with: none, as it is not known "
-        "what this app is made from",
+    final unknown = [
+      for (final talk in talks)
+        if (hasSpace(talk) && !stamps.containsKey(talk.id)) talk.id,
+    ];
+    for (final id in unknown) {
+      _sayNone(
+        id,
+        "With these build settings, Presentor can't tell whether the picture "
+        "would match the app.",
       );
     }
-    if (stamps.isEmpty) return const {};
+    if (stamps.isEmpty) {
+      if (unknown.isNotEmpty) stdout.writeln(withoutPicture);
+      return const {};
+    }
     if (stamps.entries.any(
       (talk) => FirstPictureFile.of(root, talk.key).read()?.stamp != talk.value,
     )) {
       stdout.writeln(
-        "Making the picture that 3D opens with. This can take up to "
-        "${limit.inMinutes} minutes, as it is done without the graphics card. "
-        "Presenting the talk once with presentor run makes it too.",
+        "Making opening pictures for 3D scenes. This can take up to "
+        "${limit.inMinutes} minutes.",
       );
     }
-    final (report, problem) =
-        await _makePictures(
-          launcher,
-          {
-            for (final talk in talks)
-              if (stamps[talk.id] case final stamp?)
-                talk.id: {"studio": talk.studioFile, "stamp": stamp},
-          },
-          flags,
-          limit,
-        ).onError<Exception>(
-          (error, _) =>
-              (const <String, Object?>{}, "none, as making it failed.\n$error"),
-        );
+    final (report, error) = await _makePictures(
+      launcher,
+      {
+        for (final talk in talks)
+          if (stamps[talk.id] case final stamp?)
+            talk.id: {"studio": talk.studioFile, "stamp": stamp},
+      },
+      flags,
+      limit,
+    ).onError<Exception>((error, _) => (const <String, Object?>{}, "$error"));
     final pictures = <String, File>{};
+    final missing = <String>[];
     for (final id in stamps.keys) {
-      final (has, said) = switch (report[id]) {
-        {"has": final bool has, "said": final String said} => (has, said),
-        _ => (false, problem),
-      };
-      stdout.writeln("The picture $id opens its 3D with: $said");
-      if (has) pictures[id] = FirstPictureFile.of(root, id).file;
+      switch (report[id]) {
+        case {"has": true, "said": final String said}:
+          stdout.writeln("$id has 1 opening picture. $said");
+          pictures[id] = FirstPictureFile.of(root, id).file;
+        case {"has": false, "said": final String said}:
+          _sayNone(id, said);
+        case _:
+          missing.add(id);
+      }
+    }
+    if (missing.isNotEmpty && error != null) {
+      stdout.writeln(
+        "Presentor couldn't make the opening pictures for "
+        "${missing.join(", ")}. $withoutPicture\n"
+        "${error.trim()}\n"
+        "Fix the error and build again to include the pictures.",
+      );
+      return pictures;
+    }
+    for (final id in missing) {
+      _sayNone(id, "Presentor ran out of time to make this picture.");
+    }
+    if (pictures.length < stamps.length + unknown.length) {
+      stdout.writeln(withoutPicture);
+    }
+    if (missing.isNotEmpty) {
+      final run = ["presentor run", ?opens?.id].join(" ");
+      stdout.writeln(
+        "Open the talk with `$run`. Wait for the scene to load, then build "
+        "again.",
+      );
     }
     return pictures;
   }
 
-  /// What the run said of each of [talks], and why it said nothing of the
-  /// others. It ends by itself just before it is stopped.
-  Future<(Map<String, Object?>, String)> _makePictures(
+  void _sayNone(String id, String reason) =>
+      stdout.writeln("No opening picture for $id. $reason");
+
+  /// What the run said of each of [talks], and the error that kept it from the
+  /// others, or null when it ran out of time. It ends by itself just before it
+  /// is stopped.
+  Future<(Map<String, Object?>, String?)> _makePictures(
     WorkspacePackage launcher,
     Map<String, Object?> talks,
     List<String> flags,
@@ -133,8 +171,8 @@ import "package:presentor_test/presentor_test.dart";""",
       return (
         report._report,
         result == null || result._ranOut
-            ? "none, as making it takes too long here"
-            : "none, as making it failed.\n${result.stdout}${result.stderr}",
+            ? null
+            : "${result.stdout}${result.stderr}",
       );
     } finally {
       for (final file in [entry, request, report]) {

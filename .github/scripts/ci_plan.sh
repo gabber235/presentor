@@ -15,6 +15,8 @@
 #             (space_tests.sh)
 #   space_example  true when the example of presentor_3d runs
 #   scenes    true when the pictures of the talks with 3D can have changed
+#   scene_jobs  a JSON list of {tag, shard, shards} for the tests of those talks:
+#             a job for each of their pictures, and one for each slide to play
 #   web       true when the web build can have changed
 #   desktop   true when the app or the command line can have changed on one of
 #             the desktops
@@ -169,6 +171,24 @@ matrix=$(
 )
 matrix=$(jq -cs . <<<"$matrix")
 
+shopt -s nullglob
+pictures=()
+dark=()
+for dir in "${talks[@]}"; do
+  draws_3d "$dir" || continue
+  pictures+=("apps/launcher/test/goldens/${dir##*/}"/*.png)
+  dark+=("apps/launcher/test/goldens/${dir##*/}"/*_dark.png)
+done
+shopt -u nullglob
+# Each slide has one dark picture. Without any picture yet, one job runs them all.
+scene_jobs=$(
+  jq -cn --argjson pictures "${#pictures[@]}" --argjson slides "${#dark[@]}" '
+    def jobs($tag; $count): [$count, 1] | max as $shards
+      | range($shards) | {tag: $tag, shard: ., shards: $shards};
+    [jobs("golden"; $pictures), jobs("guard"; $slides)]
+  '
+)
+
 desktop=false
 if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio|test|video)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
   desktop=true
@@ -184,6 +204,7 @@ fi
   echo "space_jobs=$space_jobs"
   echo "space_example=$space_example"
   echo "scenes=$scenes"
+  echo "scene_jobs=$scene_jobs"
   echo "web=$web"
   echo "desktop=$desktop"
   echo "talks=$matrix"

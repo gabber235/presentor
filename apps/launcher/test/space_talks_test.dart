@@ -33,12 +33,13 @@ extension on WidgetTester {
 
 /// Plays every talk with 3D as an audience sees it. The pictures of a talk that
 /// did not load would pass for a slide, so each stage has to show its scene, and
-/// the scene of each slide has to get ready. Without a graphics card that takes
-/// minutes.
+/// every scene has to get ready on the stage where it comes. Without a graphics
+/// card that takes minutes, so each slide has a test of its own, for machines to
+/// share.
 void main() {
   for (final MapEntry(key: id, value: deck) in talksWithSpace.entries) {
-    final waited = <int>{};
-    testPlays(
+    final waited = Set<GettingReady>.identity();
+    testPlaysOfSlides(
       id,
       deck,
       size: const Size(640, 360),
@@ -52,14 +53,15 @@ void main() {
         }
 
         expect(_scene, findsWidgets, reason: "$id should have a scene here");
-        final presentor = tester
-            .widget<PresentationData>(find.byType(PresentationData).first)
-            .presentor;
-        if (waited.add(presentor.currentSlideIndex)) {
-          while (wait.goesOn()) {
-            await goOn();
-          }
+        final scenes = [
+          for (final element in _scene.evaluate())
+            element.renderObject! as GettingReady,
+        ];
+        final hasNew = !waited.containsAll(scenes);
+        while (hasNew && wait.goesOn()) {
+          await goOn();
         }
+        waited.addAll(scenes.where((scene) => scene.isReady));
         while (await tester.coloursShown < _coloursOfScene && wait.goesOn()) {
           await goOn();
         }

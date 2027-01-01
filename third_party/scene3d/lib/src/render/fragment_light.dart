@@ -66,7 +66,8 @@ class FragmentLight {
   int _frames = 0;
 
   /// For how many frames the shapes have been as the rays found them, up to
-  /// the number in which each ray is shot again.
+  /// the number in which each ray is shot again. How far a ray reaches only
+  /// depends on the shapes, so from there on the distances stay what they are.
   int _sameShapes = 0;
 
   /// Where the probes were in the last frame, and how far their rays reached.
@@ -429,8 +430,6 @@ class FragmentLightPass extends RenderGraphPass {
     final all = sets == 1 || (rounds > 0 && light._frames <= rounds);
     final set = all ? -1 : light._frames % sets;
     light._frames++;
-    // How far a ray reaches only depends on the shapes, so once each has been
-    // shot among them the distances stay what they are.
     final repeats =
         LightTuning.turns == 1 &&
         !light.relocates &&

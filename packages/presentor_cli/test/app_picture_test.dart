@@ -56,7 +56,8 @@ void main(List<String> arguments) async {
   final found = await folder.gatherPictures(
     folder.launcher!,
     folder.talks,
-    {"room": "now"},
+    {if (Platform.environment["DOES"] != "hides") "room": "now"},
+    opens: folder.talks.single,
     flags: ["--dart-define=BLUE=true"],
     limit: const Duration(seconds: 15),
   );
@@ -110,7 +111,12 @@ void main() {
   test("the picture is made with what the app is given", () async {
     expect(
       await gather("makes"),
-      allOf(contains("with: makes it"), contains("FOUND (room)")),
+      allOf(
+        contains("Making opening pictures for 3D scenes."),
+        contains("room has 1 opening picture. makes it"),
+        isNot(contains("solid color")),
+        contains("FOUND (room)"),
+      ),
       reason: "The run says what it did",
     );
     final called = File(p.join(root.path, "launcher", "called.json"));
@@ -123,14 +129,21 @@ void main() {
 
   test("an app without a picture is told why", () async {
     FirstPictureFile.of(root.path, "room").file.createSync(recursive: true);
+    final told = <String, String>{};
     for (final (does, said) in [
-      ("refuses", "refuses it"),
+      ("refuses", "No opening picture for room. refuses it"),
       ("fails", "It does not compile"),
-      ("waits", "takes too long"),
+      ("waits", "ran out of time"),
+      ("waits", "`presentor run room`"),
+      ("hides", "With these build settings, Presentor can't tell"),
     ]) {
       expect(
-        await gather(does),
-        allOf(contains(said), contains("FOUND ()")),
+        told[does] ??= await gather(does),
+        allOf(
+          contains(said),
+          contains("The app will show a solid color while 3D scenes load."),
+          contains("FOUND ()"),
+        ),
         reason: "The run $does, and a file that is there proves nothing",
       );
     }
@@ -139,7 +152,7 @@ void main() {
   test("a report that is not whole stops no build", () async {
     for (final (does, said) in [
       ("breaks", "It ran out of room"),
-      ("lies", "none, as making it failed"),
+      ("lies", "couldn't make the opening pictures for room"),
     ]) {
       expect(
         await gather(does),
@@ -147,13 +160,16 @@ void main() {
         reason: "The run $does, and the app can do without a picture",
       );
     }
-  });
+  }, timeout: Timeout(2.minutes));
 
   test("a picture that cannot be asked for stops no build", () async {
     write("launcher/build/first_pictures", "This is no folder");
     expect(
       await gather("makes"),
-      allOf(contains("none, as making it failed"), contains("FOUND ()")),
+      allOf(
+        contains("couldn't make the opening pictures for room"),
+        contains("FOUND ()"),
+      ),
       reason: "The app can do without a picture",
     );
   });

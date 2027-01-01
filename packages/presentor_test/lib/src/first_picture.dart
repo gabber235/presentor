@@ -51,8 +51,8 @@ void runFirstPictures(Map<String, Deck> talks, {required String request}) {
   });
 }
 
-/// Whether a talk has a picture to open with now, and where that came from or
-/// why there is none, for a person to read.
+/// Whether a talk has a picture to open with now, and a sentence for a person
+/// to read on whether that is new or why there is none.
 typedef MadeFirstPicture = ({bool has, String said});
 
 /// Makes the picture a talk opens with.
@@ -69,7 +69,9 @@ extension FirstPictureTester on WidgetTester {
     if (!deck.opensAlike) {
       return (
         has: false,
-        said: "none, as it has secrets, extensions or a builder",
+        said:
+            "The talk uses secrets, extensions or a builder, so it may open "
+            "differently on another computer.",
       );
     }
     final canvas = deck.canvasSize;
@@ -79,7 +81,7 @@ extension FirstPictureTester on WidgetTester {
       return await _show(deck, making, width / canvas.width);
     } on NotReady catch (error) {
       takeException();
-      return (has: false, said: "none, as it did not get ready. $error");
+      return (has: false, said: error.reason);
     } finally {
       await pumpWidget(const SizedBox());
     }
@@ -122,8 +124,8 @@ extension FirstPictureTester on WidgetTester {
     return (
       has: false,
       said:
-          "none, as it does not open with one still space in 3D, or a page in "
-          "that may look different on another screen",
+          "Presentor can only make an opening picture if the talk starts with "
+          "a single still 3D scene that looks the same on every screen.",
     );
   }
 }
@@ -161,7 +163,7 @@ class _Making implements FirstPicture {
     if (look == null) return null;
     if (_checked != look) {
       _checked = look;
-      if (await _has(look)) return "the one it had, which is still right";
+      if (await _has(look)) return "It is up to date.";
     }
     final picture = _fresh;
     if (picture == null) return null;
@@ -170,7 +172,7 @@ class _Making implements FirstPicture {
     file.write(
       KeptPicture(stamp: stamp, look: look, png: Uint8List.sublistView(png!)),
     );
-    return "a new one, made now";
+    return "It is new.";
   }
 
   Future<bool> _has(String look) async {

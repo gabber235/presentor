@@ -141,11 +141,30 @@ void main() {
         isA<NotReady>().having(
           (error) => error.reason,
           "reason",
-          contains("more frames"),
+          allOf(
+            startsWith("No progress for 0 seconds."),
+            contains("Presentor was waiting for"),
+            contains("more frames"),
+          ),
         ),
       ),
       reason: "It should say what it was waiting for",
     );
+  });
+
+  test("a wait that came no further says for how long", () {
+    for (final (limit, words) in [
+      (5.minutes, "5 minutes"),
+      (1.minutes, "1 minute"),
+      (90.seconds, "90 seconds"),
+      (1.seconds, "1 second"),
+    ]) {
+      expect(
+        NotReady.stuck(limit, "the scene to load").reason,
+        "No progress for $words. Presentor was waiting for the scene to load.",
+        reason: "Only whole minutes read better as minutes",
+      );
+    }
   });
 
   testWidgets("a wait ends where only what it says changes", (tester) async {

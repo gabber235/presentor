@@ -81,7 +81,11 @@ class StandaloneApp {
     for (final MapEntry(key: id, value: picture) in pictures.entries) {
       final bytes = picture._bytes;
       if (bytes == null) {
-        stdout.writeln("The picture $id opens its 3D with is gone: none");
+        stdout.writeln(
+          "No opening picture for $id. Presentor couldn't read the saved "
+          "picture. "
+          "$withoutPicture",
+        );
         continue;
       }
       File(p.join(path, KeptPicture.assetOf(id)))

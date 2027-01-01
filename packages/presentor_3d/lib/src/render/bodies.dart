@@ -153,6 +153,7 @@ class SpaceScene {
         page.refresh(
           stance.dotsPerPixel(view, dotsPerUnit),
           isMoving: isMoving,
+          standsAlone: standsAlone,
         );
       }
       body.follow(

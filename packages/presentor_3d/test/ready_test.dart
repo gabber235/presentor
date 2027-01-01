@@ -1,3 +1,7 @@
+import "dart:typed_data";
+import "dart:ui" as ui;
+
+import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -32,6 +36,10 @@ class _Nearer extends Slide {
     yield ref.stage(
       "near",
       (ref) => [_room.look(const Shot.at(960, 540, height: 300), 1.seconds)],
+    );
+    yield ref.stage(
+      "halfway",
+      (ref) => [_room.look(const Shot.at(960, 540, height: 450), 1.seconds)],
     );
   }
 }
@@ -150,6 +158,58 @@ void main() {
       most,
       0,
       reason: "$count dots still show the light of the pictures before",
+    );
+  }, timeout: roomTime);
+
+  testWidgets("a still stays as it is once it is ready", (tester) async {
+    final shown = await show(tester, 0);
+    await tester.waitUntilReady(shown);
+    final space = RenderSpace.of(shown)!;
+    var more = 0;
+    space.onDrawn = () => more++;
+    for (var frame = 0; frame < 5; frame++) {
+      space.markNeedsPaint();
+      await tester.runAsync(() async {
+        await tester.pump();
+        await Future<void>.delayed(50.ms);
+      });
+    }
+    expect(
+      more,
+      0,
+      reason: "Each picture more would take the light a little further",
+    );
+    expect(
+      tester.binding.hasScheduledFrame,
+      isFalse,
+      reason: "A still that is ready should ask for no more frames",
+    );
+  }, timeout: roomTime);
+
+  testWidgets("a page is as fine in a still whatever was drawn before it", (
+    tester,
+  ) async {
+    Future<Uint8List> dotsOf(int stage) async {
+      await tester.waitUntilReady(await show(tester, stage));
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final dots = await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final dots = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        image.dispose();
+        return dots;
+      });
+      return dots!.buffer.asUint8List();
+    }
+
+    final alone = await dotsOf(2);
+    await tester.pumpWidget(const SizedBox());
+    await dotsOf(1);
+    final (:most, :count) = (await dotsOf(2)).gapTo(alone);
+    expect(
+      most,
+      0,
+      reason: "$count dots still show the finer page of the close up",
     );
   }, timeout: roomTime);
 

@@ -57,7 +57,10 @@ abstract class StoredPicture implements FirstPicture {
         codec.dispose();
       }
     } on Object catch (error) {
-      debugPrint("opening: cannot read the first picture: $error");
+      debugPrint(
+        "Presentor couldn't read the opening picture. You can keep "
+        "presenting.\n$error",
+      );
       return null;
     }
   }
@@ -93,7 +96,10 @@ abstract class StoredPicture implements FirstPicture {
         ).toBytes(),
       );
     } on Object catch (error) {
-      debugPrint("opening: cannot keep the first picture: $error");
+      debugPrint(
+        "Presentor couldn't save the opening picture. You can keep "
+        "presenting.\n$error",
+      );
     } finally {
       picture.dispose();
     }

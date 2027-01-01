@@ -74,8 +74,14 @@ class PagePicture {
 
   /// Draws the page again when it is stale or needs more dots than it has:
   /// [scale] is how many dots of the screen one pixel of the page covers.
-  /// While something [isMoving] it only does so when it is far too coarse.
-  void refresh(double scale, {bool isMoving = false}) {
+  /// While something [isMoving] it only does so when it is far too coarse. For
+  /// a picture that [standsAlone] it never keeps the finer dots of an earlier
+  /// one.
+  void refresh(
+    double scale, {
+    bool isMoving = false,
+    bool standsAlone = false,
+  }) {
     final density = min(
       _densities.firstWhere(
         (it) => it >= scale * .95,
@@ -84,7 +90,8 @@ class PagePicture {
       _widest / max(1, _size.longestSide),
     );
     final isTooCoarse = density > _density * (isMoving ? 2.1 : 1);
-    if (isTooCoarse || !isMoving && density < _density / 2.5) {
+    final isTooFine = density < _density / (standsAlone ? 1 : 2.5);
+    if (isTooCoarse || !isMoving && isTooFine) {
       _density = density;
       _stale = true;
     }
