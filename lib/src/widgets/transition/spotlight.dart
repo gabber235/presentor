@@ -1,4 +1,3 @@
-import "package:flutter/animation.dart";
 import "package:presentor/presentor.dart";
 
 /// Brings some elements forward and dims the others.
@@ -62,43 +61,17 @@ class SpotlightScript extends ContextScript {
 
     if (focus.isEmpty) {
       return [
-        for (final transition in transitions)
-          [
-            transition.opacity(1.0, time),
-            transition.wash(0.0, time),
-            transition.transform.scale(
-              1.0,
-              time,
-              curve: Curves.fastEaseInToSlowEaseOut,
-            ),
-          ].all(),
+        for (final transition in transitions) transition.backToRest(time),
       ].all();
     }
 
-    final dimDuration = time * 0.7;
-    final focusDuration = time * 0.8;
     return [
       for (final (index, transition) in transitions.indexed)
         if (!focus.contains(index) && transition.isVisible(ref))
-          [
-            transition.wash(dimmedWash, dimDuration),
-            transition.transform.scale(
-              dimScale,
-              dimDuration,
-              curve: Curves.fastEaseInToSlowEaseOut,
-            ),
-          ].all(),
+          transition.stepBack(time, dimScale),
       [
         for (final index in focus)
-          [
-            transitions[index].opacity(1.0, focusDuration),
-            transitions[index].wash(0.0, focusDuration),
-            transitions[index].transform.scale(
-              focusScale,
-              focusDuration,
-              curve: Entrance.bump,
-            ),
-          ].all().delayed(time - focusDuration),
+          transitions[index].comeForward(time, focusScale),
       ].stagger(),
     ].all();
   }

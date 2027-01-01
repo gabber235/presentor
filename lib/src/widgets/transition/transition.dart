@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart" show internal;
 import "package:flutter/rendering.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -147,6 +148,37 @@ class TransitionProperties {
 
   /// Makes the element fully visible at once, leaving its transform as it is.
   Script show() => opacity.set(1.0);
+
+  /// Brings the element forward for a spotlight: in the last 80% of [time] it
+  /// shows in full, loses its wash and grows to [scale].
+  @internal
+  Script comeForward(Duration time, [double scale = 1.1]) {
+    final duration = time * 0.8;
+    return [
+      opacity(1.0, duration),
+      wash(0.0, duration),
+      transform.scale(scale, duration, curve: Entrance.bump),
+    ].all().delayed(time - duration);
+  }
+
+  /// Dims the element for a spotlight on others: in the first 70% of [time] it
+  /// is washed to [dimmedWash] and shrinks to [scale].
+  @internal
+  Script stepBack(Duration time, [double scale = 0.9]) {
+    final duration = time * 0.7;
+    return [
+      wash(dimmedWash, duration),
+      transform.scale(scale, duration, curve: Curves.fastEaseInToSlowEaseOut),
+    ].all();
+  }
+
+  /// Brings the element back from a spotlight, to how it looks without one.
+  @internal
+  Script backToRest(Duration time) => [
+    opacity(1.0, time),
+    wash(0.0, time),
+    transform.scale(1.0, time, curve: Curves.fastEaseInToSlowEaseOut),
+  ].all();
 
   /// Fades in while sliding into place from [from], [distance] away, or
   /// from [offset] when given.
