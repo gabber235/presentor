@@ -1,4 +1,5 @@
 import "dart:convert";
+import "dart:math";
 
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -179,7 +180,6 @@ void main() {
       saved({"near": near}),
       saved({"near": const LegEdit(turn: 2), "far": far}),
     );
-    expect(kind.hasParts, isTrue, reason: "A path is a map of its shots");
     expect(met.ours, met.theirs, reason: "Nobody should have to choose");
     expect(
       kind.load(met.ours),
@@ -225,6 +225,138 @@ void main() {
       "Far away: Starts +2 s, Lasts -1 s",
       reason: "Each shot should be called what the code calls it now",
     );
+  });
+
+  group("the shots two people moved", () {
+    final kind = _camera.kind as PathKind;
+    PathEdits timed(PathEdits from, int leg, double start, double end) =>
+        _flight.timed(from, leg, KnobSpan(start, end));
+    ({PathEdits ours, PathEdits theirs}) meet(
+      PathEdits ours,
+      PathEdits theirs, {
+      PathEdits was = const PathEdits(),
+    }) {
+      final met = kind.meet(kind.save(was), kind.save(ours), kind.save(theirs));
+      return (ours: kind.load(met.ours), theirs: kind.load(met.theirs));
+    }
+
+    List<(double, double)> timesOf(PathEdits edits) => [
+      for (final leg in _flight.edited(edits).legs) (leg.start, leg.length),
+    ];
+    const none = PathEdits();
+
+    test("go on when each of them said, where both can", () {
+      final met = meet(timed(none, 0, 4, 8), timed(none, 1, 5.5, 9));
+      expect(met.ours, met.theirs, reason: "Nobody should have to choose");
+      expect(timesOf(met.ours), [
+        (4.0, 4.0),
+        (5.5, 3.5),
+        (12.0, 2.0),
+      ], reason: "Both shots should be where they were put");
+    });
+
+    test("are a choice where the one would push the other", () {
+      final ours = timed(none, 0, 4.5, 8.5);
+      final theirs = timed(none, 1, 3, 7);
+      final met = meet(ours, theirs);
+      expect(met.ours, ours, reason: "This is what the one saw");
+      expect(met.theirs, theirs, reason: "This is what the other saw");
+      final turned = meet(theirs, ours);
+      expect(
+        (turned.ours, turned.theirs),
+        (theirs, ours),
+        reason: "It should not matter who was first",
+      );
+    });
+
+    test("are a choice where one goes back to the code", () {
+      final was = timed(none, 1, 8, 12);
+      final met = meet(timed(was, 0, 7, 11), none, was: was);
+      expect(
+        [timesOf(met.ours), timesOf(met.theirs)],
+        [
+          [(7.0, 4.0), (8.0, 4.0), (12.0, 2.0)],
+          [(2.0, 4.0), (5.0, 4.0), (12.0, 2.0)],
+        ],
+        reason: "The first shot cannot leave after one that is back at 5 s",
+      );
+    });
+
+    test("keep what else was changed of any shot in both", () {
+      LegEdit turned(PathEdits edits, String id, double turn) =>
+          LegEdit.fromJson({...edits.of(id).toJson(), "turn": turn});
+      final ours = timed(none, 0, 4.5, 8.5);
+      final theirs = timed(none, 1, 3, 7);
+      final met = meet(
+        ours.having("late", turned(ours, "late", 5)),
+        theirs.having("start", turned(theirs, "start", 7)),
+      );
+      for (final (edits, times) in [(met.ours, ours), (met.theirs, theirs)]) {
+        expect(
+          timesOf(edits),
+          timesOf(times),
+          reason: "Only the times are in question",
+        );
+        expect(
+          (edits.of("late").turn, edits.of("start").turn),
+          (5.0, 7.0),
+          reason: "Shots that only look elsewhere are in nobody's way",
+        );
+      }
+    });
+
+    test("are only a choice in the shot both changed", () {
+      final ours = timed(none, 0, 2.5, 6.5);
+      final theirs = timed(timed(none, 0, 3, 7), 2, 13, 15);
+      final met = meet(ours, theirs);
+      expect(
+        [timesOf(met.ours), timesOf(met.theirs)],
+        [
+          [(2.5, 4.0), (5.0, 4.0), (13.0, 2.0)],
+          [(3.0, 4.0), (5.0, 4.0), (13.0, 2.0)],
+        ],
+        reason: "Nobody else moved the last shot",
+      );
+    });
+
+    test("never go on when nobody asked for it, whatever the two did", () {
+      final random = Random(7);
+      final counts = <bool, int>{};
+      for (var round = 0; round < 2000; round++) {
+        PathEdits some(PathEdits from) {
+          var edits = from;
+          for (var at = random.nextInt(3); at >= 0; at--) {
+            final start = random.nextInt(28) / 2;
+            edits = random.nextInt(4) == 0
+                ? none
+                : timed(edits, random.nextInt(3), start, start + 2);
+          }
+          return edits;
+        }
+
+        final was = some(none);
+        final (ours, theirs) = (some(was), some(was));
+        final met = meet(ours, theirs, was: was);
+        (counts[met.ours == met.theirs] =
+            (counts[met.ours == met.theirs] ?? 0) + 1);
+        for (final edits in [met.ours, met.theirs]) {
+          for (final (at, time) in timesOf(edits).indexed) {
+            expect(
+              [timesOf(ours)[at], timesOf(theirs)[at]],
+              contains(time),
+              reason:
+                  "Shot $at of $was, which became ${ours.byId} and "
+                  "${theirs.byId}, goes on when one of them put it",
+            );
+          }
+        }
+      }
+      expect(
+        counts.values,
+        everyElement(greaterThan(100)),
+        reason: "Both should come up often: $counts",
+      );
+    });
   });
 
   test("a move begins and ends where it is put, in the order of the code", () {
@@ -275,7 +407,7 @@ void main() {
     final path = ShotPath(there, const [
       ShotLeg(1, 2, near, name: "Shore", id: "shore"),
       ShotLeg(4, .1, there, name: "Shore", id: "back"),
-      ShotLeg(6, 2, near, name: "Pier"),
+      ShotLeg(6, 2, near, name: "Pier", id: "pier"),
     ]);
 
     /// The edits after they were written to a file and read again.
@@ -304,9 +436,9 @@ void main() {
         path.timed(const PathEdits(), 0, const KnobSpan(2, 4)),
       );
       final later = ShotPath(there, const [
-        ShotLeg(0, 1, near, name: "New"),
+        ShotLeg(0, 1, near, name: "New", id: "new"),
         ShotLeg(1, 2, near, name: "The beach", id: "shore"),
-        ShotLeg(1.5, 3, there, name: "Also new"),
+        ShotLeg(1.5, 3, there, name: "Also new", id: "also"),
       ]);
       expect(
         timesOf(later.edited(edits)),
@@ -333,7 +465,7 @@ void main() {
       final more = reopened(without.timed(edits, 1, const KnobSpan(7, 9)));
       expect(more.byId.keys, [
         "shore",
-        "at 6",
+        "pier",
       ], reason: "Another change should not throw it away");
     });
 
@@ -353,15 +485,11 @@ void main() {
     });
 
     test("so two shots cannot have one id", () {
-      ShotPath declared(String? first, String? second) => ShotPath(there, [
+      ShotPath declared(String first, String second) => ShotPath(there, [
         ShotLeg(1, 2, near, name: "Shore", id: first),
         ShotLeg(1, 2, near, name: "Pier", id: second),
       ]);
-      for (final (first, second) in [
-        ("a", "a"),
-        (null, null),
-        ("a", "start"),
-      ]) {
+      for (final (first, second) in [("a", "a"), ("a", "start")]) {
         expect(
           () => declared(first, second),
           throwsA(
@@ -375,6 +503,59 @@ void main() {
         );
       }
       expect(declared("a", "b").ids, ["start", "a", "b"], reason: "These can");
+    });
+
+    test("so a path that can be changed has an id for every shot", () {
+      final short = ShotPath(there, const [
+        ShotLeg(1, 2, near, id: "shore"),
+        ShotLeg(6, 2, near, name: "Pier"),
+      ]);
+      expect(
+        short.at(20).resolve(_page, (_) => null).height,
+        greaterThan(0),
+        reason: "A path that nobody can change needs none",
+      );
+      for (final (what, change) in <(String, void Function())>[
+        ("a setting", () => _room.pathKnob("short", short)),
+        ("the changes of none", () => short.edited(const PathEdits())),
+      ]) {
+        expect(
+          change,
+          throwsA(
+            isA<ArgumentError>().having(
+              (error) => "$error",
+              "message",
+              allOf(contains('"Pier"'), contains("id")),
+            ),
+          ),
+          reason: "$what would lose the changes of a shot that has no id",
+        );
+      }
+    });
+
+    test("so a change from before the ids belongs to no shot", () {
+      final old = reopened(
+        const PathEdits().having("at 6", const LegEdit(start: 1)),
+      );
+      expect(
+        [timesOf(path.edited(old)), path.lostIn(old)],
+        [
+          timesOf(path),
+          ["at 6"],
+        ],
+        reason: "Nobody knows which shot was meant, so a person chooses",
+      );
+    });
+
+    test("whatever becomes of the list it was made from", () {
+      final legs = [...path.legs];
+      final made = ShotPath(there, legs);
+      legs.add(legs.first);
+      expect(
+        made.ids,
+        path.ids,
+        reason: "The ids were only checked for the shots there were",
+      );
     });
   });
 

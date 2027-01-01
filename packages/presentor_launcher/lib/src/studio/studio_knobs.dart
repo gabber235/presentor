@@ -186,21 +186,31 @@ extension StudioKnobs on StudioController {
     _notify();
   }
 
-  /// [saved], a value of [knob], by its parts, or null where it has none.
-  static Map<String, Object?>? _partsOf(Knob<Object> knob, Object saved) =>
-      knob.kind.hasParts && saved is Map<String, Object?> ? saved : null;
+  /// The parts of [knob], which its code has as [coded], or null where it has
+  /// none.
+  static SettingParts? _partsOf(Knob<Object> knob, Object coded) =>
+      switch ((knob.kind, coded)) {
+        (final PartsKind<Object> kind, final Map<String, Object?> code) =>
+          SettingParts(code, meet: kind.meet),
+        _ => null,
+      };
 
   /// What [change] and whoever saved another value of [knob] meanwhile make
   /// of it, as long as it goes on.
   Object _metOf(_KnobChange change, Knob<Object> knob) {
     final mine = change.now.savedOf(knob);
-    final (was, ours, theirs) = (
-      _partsOf(knob, change.start.savedOf(knob)),
-      _partsOf(knob, mine),
-      _partsOf(knob, _valuesIn(_saved, [knob]).savedOf(knob)),
-    );
-    if (was == null || ours == null || theirs == null) return mine;
-    return meetParts(was, ours, theirs).ours;
+    final was = change.start.savedOf(knob);
+    final theirs = _valuesIn(_saved, [knob]).savedOf(knob);
+    return switch ((knob.kind, was, mine, theirs)) {
+      (
+        final PartsKind<Object> kind,
+        final Map<String, Object?> was,
+        final Map<String, Object?> ours,
+        final Map<String, Object?> theirs,
+      ) =>
+        kind.meet(was, ours, theirs).ours,
+      _ => mine,
+    };
   }
 
   /// Works out what the talk plays with now, with the change that goes on.

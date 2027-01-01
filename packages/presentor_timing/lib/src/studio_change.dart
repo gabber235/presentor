@@ -93,7 +93,7 @@ class RowEdit {
     StudioCell cell,
     Object? value, {
     RowWas? were,
-    Map<String, Object?>? parts,
+    SettingParts? parts,
   }) => RowEdit(
     StudioTable.settings,
     [cell.key, cell.setting.name],
@@ -274,11 +274,11 @@ class RowEdit {
   /// does not hold, it is skipped.
   final RowWas? seen;
 
-  /// Of a setting that holds several parts, each by a key that stays: those its
-  /// code has, which it holds without a row. What someone else changed
-  /// meanwhile in another part than this edit does, stays without a word
-  /// ([meetParts]).
-  final Map<String, Object?>? parts;
+  /// Of a setting that holds several parts, each by a key that stays: what its
+  /// code has of them, and how two changes of it meet. What someone else changed
+  /// meanwhile in another part than this edit does, stays without a word where
+  /// the two go together.
+  final SettingParts? parts;
 
   /// Whether the file, holding [held] as a deck reads it, holds something else
   /// on what it writes than was [seen].
@@ -343,7 +343,7 @@ class RowEdit {
       (other.were == null) == (were == null) &&
       _equality.equals(other.seen?.row, seen?.row) &&
       (other.seen == null) == (seen == null) &&
-      _equality.equals(other.parts, parts);
+      other.parts == parts;
 
   @override
   int get hashCode => Object.hash(

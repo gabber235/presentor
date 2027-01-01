@@ -28,7 +28,27 @@ RowEdit _field(StudioClip clip, ClipField field) =>
     RowEdit.clipFields(clip, {field});
 
 RowEdit _parts(Map<String, Object?>? parts) =>
-    RowEdit.cell(_path, parts, parts: _code);
+    RowEdit.cell(_path, parts, parts: const SettingParts(_code));
+
+/// As [_parts], of a talk where the harbour cannot come before the pier.
+RowEdit _ordered(Map<String, Object?>? parts) => RowEdit.cell(
+  _path,
+  parts,
+  parts: const SettingParts(_code, meet: _meetInOrder),
+);
+
+({Map<String, Object?> ours, Map<String, Object?> theirs}) _meetInOrder(
+  Map<String, Object?> was,
+  Map<String, Object?> ours,
+  Map<String, Object?> theirs,
+) {
+  final met = meetParts(was, ours, theirs);
+  bool isInOrder(Map<String, Object?> parts) =>
+      (parts["pier"]! as int) <= (parts["harbour"]! as int);
+  return isInOrder(met.ours) && isInOrder(met.theirs)
+      ? met
+      : (ours: ours, theirs: theirs);
+}
 
 /// Each version there is to choose of the one conflict of these rows, a
 /// setting by its value.
@@ -396,6 +416,47 @@ void main() {
           {"pier": 9, "harbour": 7},
         ],
         reason: "Only the pier is in question",
+      );
+    });
+
+    test("asks about two parts that are in the way of each other", () {
+      final applied = meet(
+        seen: _with([
+          _ordered({"pier": 2, "harbour": 4}),
+        ]),
+        theirs: [
+          _ordered({"pier": 2, "harbour": 3}),
+        ],
+        mine: [
+          _ordered({"pier": 4, "harbour": 4}),
+        ],
+      );
+      expect(
+        [
+          for (final version in applied.rows.versions)
+            StudioValue.json.load(version),
+        ],
+        [
+          {"pier": 4, "harbour": 4},
+          {"pier": 2, "harbour": 3},
+        ],
+        reason: "Each should find what they made, and nothing in between",
+      );
+      final fits = meet(
+        seen: _with([
+          _ordered({"pier": 2, "harbour": 4}),
+        ]),
+        theirs: [
+          _ordered({"pier": 2, "harbour": 5}),
+        ],
+        mine: [
+          _ordered({"pier": 4, "harbour": 4}),
+        ],
+      );
+      expect(
+        fits.rows.conflicts,
+        isEmpty,
+        reason: "Two changes that go together are no question",
       );
     });
 

@@ -28,13 +28,12 @@ class ShotLeg {
   /// What Studio calls the shot, or null to count them.
   final String? name;
 
-  /// What Studio keeps the changes of this shot by. No other shot of the path
-  /// may have it. Leave it as it is when the shot gets another name, time or
-  /// place in the list, and its changes stay with it.
-  ///
-  /// With null that is the second it starts at in the code. When the code
-  /// gives it another one, the changes stay in the file, and Studio shows that
-  /// they belong to no shot any more.
+  /// What Studio keeps the changes of this shot by. Every shot of a path that
+  /// Studio can change needs one (`Space.pathKnob`), and no other shot of the
+  /// path may have it. Leave it as it is when the shot gets another name, time
+  /// or place in the list, and its changes stay with it. When no shot has it
+  /// any more, the changes stay in the file, and Studio shows that they belong
+  /// to none.
   final String? id;
 }
 
@@ -69,14 +68,16 @@ class ShotPath {
   /// Throws an [ArgumentError] when two of them have the same [ShotLeg.id].
   ShotPath(
     this.from,
-    this.legs, {
+    List<ShotLeg> legs, {
     this.curve = const FlowCurve(),
     this.leads = .16,
     this.leans = .075,
-  }) : _code = null {
+  }) : legs = List.unmodifiable(legs),
+       _code = null {
     final names = this.names;
     final known = <String, String>{};
     for (final (at, id) in ids.indexed) {
+      if (id == null) continue;
       final other = known[id];
       known[id] = names[at];
       if (other == null) continue;
@@ -117,16 +118,20 @@ class ShotPath {
   /// `Space.pathKnob` makes. A shot is changed by its [ShotLeg.id], and a
   /// change of one the path does not have changes nothing.
   ///
+  /// Throws an [ArgumentError] when a leg has no [ShotLeg.id], also while
+  /// nothing is changed.
+  ///
   /// ```dart
   /// flight.edited(signals.read(camera)).at(signals.read(seconds))
   /// ```
   ShotPath edited(PathEdits edits) {
+    checkIds();
     if (edits.byId.isEmpty) return this;
     var before = double.negativeInfinity;
     return ShotPath._(_with(from, edits.of(startId)), [
       for (final (at, leg) in legs.indexed)
         () {
-          final edit = edits.of(_idOf(at));
+          final edit = edits.of(leg.id!);
           before = max(
             before,
             edit.start == 0
@@ -141,7 +146,7 @@ class ShotPath {
             _with(leg.to, edit),
             curve: leg.curve,
             name: leg.name,
-            id: _idOf(at),
+            id: leg.id,
           );
         }(),
     ], this);
@@ -151,7 +156,7 @@ class ShotPath {
   /// leave where the code has it, which should not have to make way.
   double _limitOf(int at, PathEdits edits) {
     for (var next = at + 1; next < legs.length; next++) {
-      if (edits.of(_idOf(next)).start == 0) return legs[next].start;
+      if (edits.of(legs[next].id!).start == 0) return legs[next].start;
     }
     return double.infinity;
   }
@@ -178,19 +183,24 @@ class ShotPath {
   @internal
   static const shortest = .2;
 
-  String _idOf(int at) {
-    final leg = legs[at];
-    if (leg.id case final id?) return id;
-    final second = leg.start.toString();
-    return "at ${second.endsWith(".0") ? second.split(".").first : second}";
-  }
-
-  /// The ids of all shots, from the one it starts with.
+  /// The ids of all shots, from the one it starts with, with null for a shot
+  /// that has none.
   @internal
-  List<String> get ids => [
-    startId,
-    for (var leg = 0; leg < legs.length; leg++) _idOf(leg),
-  ];
+  List<String?> get ids => [startId, for (final leg in legs) leg.id];
+
+  /// Throws an [ArgumentError] when a leg has no [ShotLeg.id], which a path
+  /// that Studio can change needs.
+  @internal
+  void checkIds() {
+    final at = legs.indexWhere((leg) => leg.id == null);
+    if (at < 0) return;
+    throw ArgumentError(
+      'The shot "${names[at + 1]}" of a camera path has no id. Studio keeps '
+      "its changes by it, so give every ShotLeg of this path one, such as id: "
+      '"${(legs[at].name ?? "door").toLowerCase().split(" ").first}", and '
+      "leave it as it is from then on.",
+    );
+  }
 
   /// The names of all shots, from the one it starts with.
   @internal

@@ -12,8 +12,12 @@ import "package:presentor_3d/src/studio/space_handle.dart";
 /// What Studio changes of the path the camera of [space] takes.
 class PathKnob extends Knob<PathEdits> implements TimelineControl {
   /// Creates the knob of [space], whose camera goes along [path].
+  ///
+  /// Throws an [ArgumentError] when a leg of it has no [ShotLeg.id].
   PathKnob(this.space, String name, ShotPath path, {super.label})
-    : super(name, const PathEdits(), kind: PathKind(space, path));
+    : super(name, const PathEdits(), kind: PathKind(space, path)) {
+    path.checkIds();
+  }
 
   /// The space whose camera it is.
   final Space space;
@@ -92,7 +96,7 @@ extension PathTimes on ShotPath {
         ? before.end - before.start
         : max(ShotPath.shortest, span.end - start);
     double short(double value) => (value * 100).roundToDouble() / 100;
-    final id = ids[leg + 1];
+    final id = legs[leg].id!;
     return edits.having(
       id,
       edits
@@ -103,6 +107,45 @@ extension PathTimes on ShotPath {
           ),
     );
   }
+
+  /// Whether [met] has every way go on when [first] and [second] have it, who
+  /// both changed [was]: each where it was moved to, and the ways of [apart],
+  /// by their ids, as [first] has them.
+  bool keepsTimes(
+    PathEdits met, {
+    required PathEdits was,
+    required PathEdits first,
+    required PathEdits second,
+    required Set<String> apart,
+  }) {
+    final [now, before, one, other] = [
+      for (final edits in [met, was, first, second]) edited(edits),
+    ];
+    return legs.indexed.every((it) {
+      final (at, leg) = it;
+      final span = one.spanOf(at);
+      final asked = apart.contains(leg.id) || !span._isAt(before.spanOf(at))
+          ? span
+          : other.spanOf(at);
+      return now.spanOf(at)._isAt(asked);
+    });
+  }
+
+  /// [edits] with every way going on when [times] has it.
+  PathEdits timedAs(PathEdits edits, PathEdits times) =>
+      legs.fold(edits, (all, leg) {
+        final LegEdit(:start, :length) = times.of(leg.id!);
+        return all.having(
+          leg.id!,
+          all.of(leg.id!).copyWith(start: start, length: length),
+        );
+      });
+}
+
+extension on KnobSpan {
+  /// Whether it is [other], but for what is lost in counting.
+  bool _isAt(KnobSpan other) =>
+      (start - other.start).abs() < 1e-6 && (end - other.end).abs() < 1e-6;
 }
 
 /// Changes a path from what its camera shows at one moment.
@@ -124,7 +167,7 @@ class PathTool {
   static const _least = .4;
 
   /// The id of that shot.
-  String get id => moment.path.ids[at];
+  String get id => moment.path.ids[at]!;
 
   /// [from] with the camera showing now what [change] makes of its picture.
   PathEdits made(PathEdits from, Sight Function(Sight now) change) {
@@ -162,7 +205,7 @@ class PathTool {
 }
 
 /// The changes of a path, and the control that shows the shot of now.
-class PathKind extends KnobKind<PathEdits> {
+class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
   /// Creates the kind for the camera of [space], which goes along [path].
   const PathKind(this.space, this.path);
 
@@ -185,13 +228,57 @@ class PathKind extends KnobKind<PathEdits> {
   };
 
   @override
-  Object save(PathEdits value) => {
+  Map<String, Object?> save(PathEdits value) => {
     for (final MapEntry(:key, :value) in value.byId.entries)
       key: value.toJson(),
   };
 
+  /// Two shots that both keep their place in the picture can still be in the
+  /// way of each other in time: a shot does not leave before the one it comes
+  /// after. Where the two cannot both go on when they were put, the times are
+  /// one thing to choose, and everything else of the shots still goes together.
   @override
-  bool get hasParts => true;
+  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
+    Map<String, Object?> was,
+    Map<String, Object?> ours,
+    Map<String, Object?> theirs,
+  ) {
+    final met = super.meet(was, ours, theirs);
+    final List<PathEdits> read;
+    try {
+      read = [
+        for (final saved in [was, ours, theirs, met.ours, met.theirs])
+          load(saved),
+      ];
+    } on FormatException {
+      return (ours: ours, theirs: theirs);
+    }
+    final [before, mine, other, one, two] = read;
+    final apart = {
+      for (final id in {...one.byId.keys, ...two.byId.keys})
+        if (one.of(id) != two.of(id)) id,
+    };
+    final isKept =
+        path.keepsTimes(
+          one,
+          was: before,
+          first: mine,
+          second: other,
+          apart: apart,
+        ) &&
+        path.keepsTimes(
+          two,
+          was: before,
+          first: other,
+          second: mine,
+          apart: apart,
+        );
+    if (isKept) return met;
+    return (
+      ours: save(path.timedAs(one, mine)),
+      theirs: save(path.timedAs(two, other)),
+    );
+  }
 
   @override
   String show(PathEdits value) {
@@ -302,7 +389,7 @@ class PathControl extends StatelessWidget {
       (edits, of) => edits.having(id, of),
       label: label,
     );
-    final shot = of(code.ids[at], code.names[at]);
+    final shot = of(code.ids[at]!, code.names[at]);
     Widget line(
       String label,
       double Function(LegEdit edit) read,

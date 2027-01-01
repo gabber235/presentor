@@ -506,14 +506,17 @@ class StudioRows {
   }
 
   /// What [edit] of a setting of several parts and whoever wrote [held]
-  /// meanwhile made of it, each with the parts only the other changed, or null
+  /// meanwhile made of it, as its parts meet ([SettingParts.meet]), or null
   /// where it holds what was there when the edit was made, or has no parts.
   static ({Map<String, Object?>? ours, Map<String, Object?>? theirs})? _partsOf(
     RowEdit edit,
     Map<String, Object?>? held,
   ) {
-    final (code, was) = (edit.parts, edit.seen ?? edit.were);
-    if (code == null || was == null || RowEdit.same(was.row, held)) return null;
+    final (known, was) = (edit.parts, edit.seen ?? edit.were);
+    if (known == null || was == null || RowEdit.same(was.row, held)) {
+      return null;
+    }
+    final code = known.code;
     final value = SettingField.value.columnName;
     Map<String, Object?>? partsIn(Map<String, Object?>? row) => row == null
         ? code
@@ -527,7 +530,7 @@ class StudioRows {
       partsIn(held),
     );
     if (before == null || mine == null || other == null) return null;
-    final met = meetParts(before, mine, other);
+    final met = known.meet(before, mine, other);
     Map<String, Object?>? rowOf(Map<String, Object?> parts) =>
         _equality.equals(parts, code)
         ? null
@@ -646,7 +649,7 @@ class _Touched {
   final _rows =
       LinkedHashMap<
         ({StudioTable table, List<Object?> key}),
-        ({Set<String>? columns, Map<String, Object?>? parts})
+        ({Set<String>? columns, SettingParts? parts})
       >(
         equals: (a, b) =>
             a.table.name == b.table.name &&
@@ -661,7 +664,7 @@ class _Touched {
     StudioTable table,
     List<Object?> key, {
     Set<String>? columns,
-    Map<String, Object?>? parts,
+    SettingParts? parts,
   }) {
     final row = (table: table, key: key);
     final known = _rows.remove(row);

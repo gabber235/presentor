@@ -28,7 +28,8 @@ final _legs = Knob("legs", const {
 }, kind: const _Legs());
 
 /// The seconds of each way of a camera, each a part of its own.
-class _Legs extends KnobKind<Map<String, double>> {
+class _Legs extends KnobKind<Map<String, double>>
+    with PartsKind<Map<String, double>> {
   const _Legs();
 
   @override
@@ -38,10 +39,7 @@ class _Legs extends KnobKind<Map<String, double>> {
   };
 
   @override
-  Object save(Map<String, double> value) => <String, Object?>{...value};
-
-  @override
-  bool get hasParts => true;
+  Map<String, Object?> save(Map<String, double> value) => {...value};
 
   @override
   Widget control(BuildContext context, KnobEdit<Map<String, double>> edit) =>

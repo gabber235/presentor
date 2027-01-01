@@ -419,7 +419,7 @@ class _VersionValue extends StatelessWidget {
         setting?.value.load(_valueIn(_conflict, side));
     final value = read(version.side);
     if (studio.knobOfConflict(_conflict) case final knob?) {
-      if (knob.kind is TextKind || knob.kind.hasParts) {
+      if (knob.kind is TextKind || knob.kind is PartsKind) {
         final coded = studio.codedValueOf(knob);
         String say(ConflictVersion version) {
           final value = read(version.side) ?? coded;

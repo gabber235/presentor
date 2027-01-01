@@ -199,6 +199,36 @@ class RowVersions {
   }
 }
 
+/// What the code has of a setting that holds several parts, each by a key that
+/// stays, and how two changes of it meet.
+@immutable
+class SettingParts {
+  /// Parts that are [code] without a row, and that [meet].
+  const SettingParts(this.code, {this.meet = meetParts});
+
+  /// What the code has of them, which the setting holds without a row.
+  final Map<String, Object?> code;
+
+  /// What two people made of parts that both had: the same where what both did
+  /// goes together, and else the two to choose from.
+  final ({Map<String, Object?> ours, Map<String, Object?> theirs}) Function(
+    Map<String, Object?> was,
+    Map<String, Object?> ours,
+    Map<String, Object?> theirs,
+  )
+  meet;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SettingParts &&
+      other.meet == meet &&
+      const DeepCollectionEquality().equals(other.code, code);
+
+  @override
+  int get hashCode =>
+      Object.hash(meet, const DeepCollectionEquality().hash(code));
+}
+
 /// What two people made of a setting of several parts, each by a key that
 /// stays, that both had as [was]: a part only one of them changed is in both
 /// [ours] and [theirs], so these differ only in what both changed.

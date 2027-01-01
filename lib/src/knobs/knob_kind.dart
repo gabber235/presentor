@@ -63,12 +63,6 @@ abstract class KnobKind<T extends Object> {
   /// [value] as JSON: a number, a text, a switch, or a list or map of them.
   Object save(T value);
 
-  /// Whether [save] gives a map of parts that stand on their own, each by a
-  /// key that stays, such as the moves of a camera. Two people who change
-  /// another part of it at once then both keep theirs, and are asked only
-  /// about a part both changed.
-  bool get hasParts => false;
-
   /// [value] in a few words.
   String show(T value) => "${save(value)}";
 
@@ -84,6 +78,35 @@ abstract class KnobKind<T extends Object> {
   /// [KnobSpace] that names the knob, and is measured in its units. It can
   /// watch the signals of the slide, as a widget on the slide does.
   Widget? handle(BuildContext context, KnobEdit<T> edit) => null;
+}
+
+/// A [KnobKind] whose value is made of parts that stand on their own, each by
+/// a key that stays, such as the moves of a camera.
+///
+/// Two people who change another part of it at once then both keep theirs, and
+/// are asked only about what both changed.
+///
+/// ```dart
+/// class LampsKind extends KnobKind<Lamps> with PartsKind<Lamps> {
+///   @override
+///   Map<String, Object?> save(Lamps value) => value.strengths;
+/// ```
+mixin PartsKind<T extends Object> on KnobKind<T> {
+  /// [value] as JSON, each part by its key.
+  @override
+  Map<String, Object?> save(T value);
+
+  /// What [ours] and [theirs], which two people made of [was] at the same time,
+  /// hold together, all as [save] gives them. Where the two differ, a person
+  /// has to choose one of them.
+  ///
+  /// Override it where two parts can be in the way of each other, so that what
+  /// the value does is never something nobody asked for.
+  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
+    Map<String, Object?> was,
+    Map<String, Object?> ours,
+    Map<String, Object?> theirs,
+  ) => meetParts(was, ours, theirs);
 }
 
 /// A number from [min] to [max], with a slider where it has both.
