@@ -8,6 +8,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_test/src/fonts.dart";
+import "package:presentor_test/src/view_size.dart";
 import "package:presentor_timing/host.dart";
 
 /// Makes the picture that each of [talks] with 3D opens with until that is ready
@@ -72,10 +73,7 @@ extension FirstPictureTester on WidgetTester {
       );
     }
     final canvas = deck.canvasSize;
-    view
-      ..physicalSize = canvas
-      ..devicePixelRatio = 1;
-    addTearDown(view.reset);
+    sizeView(canvas);
     final making = _Making(file, stamp);
     try {
       return await _show(deck, making, width / canvas.width);

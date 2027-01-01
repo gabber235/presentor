@@ -16,6 +16,7 @@ import "package:presentor_test/src/film_encoder.dart";
 import "package:presentor_test/src/film_frames.dart";
 import "package:presentor_test/src/take.dart";
 import "package:presentor_test/src/take_film.dart";
+import "package:presentor_test/src/view_size.dart";
 import "package:presentor_timing/host.dart";
 
 const _filmKey = ValueKey("film");
@@ -237,10 +238,7 @@ extension DeckFilm on DeckSession {
         ? film.mix(request, at(skip), at(stop))
         : const <ClipMix>[];
     final folders = film.audioFolders(request, mix, _folders);
-    tester.view
-      ..physicalSize = deck.canvasSize
-      ..devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    tester.sizeView(deck.canvasSize);
     final hasDepth = request.hasDepth;
     Future<void> show(int count) async {
       await withClock(
@@ -346,10 +344,7 @@ extension DeckFilm on DeckSession {
     VoidCallback? stopListening;
     late final Duration start;
     final frame = filmFrameTime(1, request.fps);
-    tester.view
-      ..physicalSize = size
-      ..devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    tester.sizeView(size);
     late int count;
     late List<Map<String, Object?>> steps;
     late File film;

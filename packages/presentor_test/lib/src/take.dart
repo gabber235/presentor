@@ -7,6 +7,7 @@ import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/src/view_size.dart";
 
 /// One slide of a deck, shown on its own at any moment of its animation:
 /// the core of tools that look at a slide over time, such as films, layout
@@ -363,10 +364,7 @@ extension DeckTakes on WidgetTester {
     DrawnFor use = DrawnFor.still,
     double scale = 1,
   }) async {
-    view
-      ..physicalSize = deck.canvasSize
-      ..devicePixelRatio = 1;
-    addTearDown(view.reset);
+    sizeView(deck.canvasSize);
     final take = Take._(
       this,
       deck,

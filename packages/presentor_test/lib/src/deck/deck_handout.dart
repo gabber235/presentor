@@ -2,6 +2,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/src/deck/deck_session.dart";
+import "package:presentor_test/src/view_size.dart";
 
 /// `presentor deck handout`.
 extension DeckHandout on DeckSession {
@@ -9,10 +10,7 @@ extension DeckHandout on DeckSession {
   /// [HandoutRenderer]: one page per break point, written into the output
   /// folder, with the PDF's path on the last line.
   Future<ToolReport> handout() async {
-    tester.view
-      ..physicalSize = deck.canvasSize
-      ..devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    tester.sizeView(deck.canvasSize);
     SavedHandout? saved;
     (Object, StackTrace)? failed;
     await tester.pumpWidget(
