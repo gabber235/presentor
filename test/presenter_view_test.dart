@@ -512,6 +512,39 @@ void main() {
     );
   });
 
+  for (final (shape, size, width) in [
+    ("wide", const Size(1920, 1080), closeTo(115, .1)),
+    ("square", const Size(1200, 900), inExclusiveRange(80, 115)),
+  ]) {
+    testWidgets("the row of slides has room for the names of $shape ones", (
+      tester,
+    ) async {
+      await tester.pumpPresenterView(canvasSize: size);
+      final strip = find.byType(PresenterSlideStrip);
+      final picture = tester.getSize(
+        find.descendant(of: strip, matching: find.byType(AspectRatio)).first,
+      );
+      expect(
+        picture.width,
+        width,
+        reason: "Only slides that are too high for the row should be narrower",
+      );
+      expect(
+        picture.aspectRatio,
+        closeTo(size.aspectRatio, .01),
+        reason: "A small slide should keep the shape of the slides",
+      );
+      final name = tester.getRect(
+        find.descendant(of: strip, matching: find.textContaining("1")).first,
+      );
+      expect(
+        name.bottom,
+        lessThanOrEqualTo(tester.getRect(strip).bottom),
+        reason: "The name should fit under its picture",
+      );
+    });
+  }
+
   testWidgets("its toolbar has the presenter's tools", (tester) async {
     final (_, sent) = await tester.pumpPresenterView(
       audience: const AudienceView(tool: PresenterTool.pen),

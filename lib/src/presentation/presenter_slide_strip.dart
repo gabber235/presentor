@@ -60,26 +60,28 @@ class PresenterSlideStrip extends HookWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      AspectRatio(
-                        aspectRatio: canvasSize.aspectRatio,
-                        child: DecoratedBox(
-                          position: DecorationPosition.foreground,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: isCurrent
-                                  ? ChromeColors.accent
-                                  : ChromeColors.line,
-                              width: isCurrent ? 3 : 1,
+                      Flexible(
+                        child: AspectRatio(
+                          aspectRatio: canvasSize.aspectRatio,
+                          child: DecoratedBox(
+                            position: DecorationPosition.foreground,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: isCurrent
+                                    ? ChromeColors.accent
+                                    : ChromeColors.line,
+                                width: isCurrent ? 3 : 1,
+                              ),
                             ),
-                          ),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: SlidePicture(
-                              slides: slides,
-                              index: index,
-                              canvasSize: canvasSize,
-                              title: title,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: SlidePicture(
+                                slides: slides,
+                                index: index,
+                                canvasSize: canvasSize,
+                                title: title,
+                              ),
                             ),
                           ),
                         ),
