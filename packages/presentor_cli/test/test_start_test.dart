@@ -6,10 +6,26 @@ import "package:presentor_cli/src/test_start.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
+extension on Directory {
+  /// Deletes it. On Windows a stopped program may hold on to its files for a
+  /// moment after it has ended, so this tries again for a while.
+  Future<void> deleteOnceLeft() async {
+    final waited = Stopwatch()..start();
+    while (true) {
+      try {
+        return deleteSync(recursive: true);
+      } on FileSystemException {
+        if (waited.elapsed > 20.seconds) rethrow;
+      }
+      await Future<void>.delayed(100.ms);
+    }
+  }
+}
+
 void main() {
   late Directory folder;
   setUp(() => folder = Directory.systemTemp.createTempSync(r"start $one"));
-  tearDown(() => folder.deleteSync(recursive: true));
+  tearDown(() => folder.deleteOnceLeft());
 
   final program = p.join(
     Directory.systemTemp.path,

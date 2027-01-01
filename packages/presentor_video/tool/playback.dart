@@ -77,7 +77,7 @@ class _PlayersState extends State<_Players> {
       await Future.wait([
         _first.initialize(),
         _second.initialize(),
-      ]).timeout(10.seconds);
+      ]).timeout(1.minutes);
       for (final player in [_first, _second]) {
         final value = player.value;
         if (value.size != const Size(480, 270) ||
