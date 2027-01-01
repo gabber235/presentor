@@ -3,6 +3,7 @@ import "dart:io";
 
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
+import "package:presentor_studio/src/studio_sound_files.dart";
 import "package:presentor_studio/src/take_snapshot.dart";
 import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -35,7 +36,7 @@ class FirstPictureFile {
         for (final define in defines) ...[
           define,
           if (define.split("=") case ["--dart-define-from-file", ...final name])
-            "${sha256.convert(File(name.join("=")).readAsBytesSync())}",
+            File(name.join("=")).sha256Hex,
         ],
       ];
       return "$sources ${sha256.convert(utf8.encode(jsonEncode(said)))}";

@@ -4,6 +4,7 @@ import "dart:io";
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
 import "package:presentor_studio/src/shared_files.dart";
+import "package:presentor_studio/src/studio_sound_files.dart";
 import "package:yaml/yaml.dart";
 
 /// Pins the local code, package resolution and assets used by a performance
@@ -71,7 +72,7 @@ void verifyTakeSources(String directory) {
       throw const FormatException("A source snapshot path leaves its folder");
     }
     final file = File(path);
-    if (!file.existsSync() || file._hash != entry.value) {
+    if (!file.existsSync() || file.sha256Hex != entry.value) {
       throw FormatException(
         "The recorded source ${entry.key} is missing or changed",
       );
@@ -100,7 +101,7 @@ bool takeSourcesMatch(String directory, String workspace) {
       current.entries.every(
         (entry) =>
             recorded.containsKey(entry.key) &&
-            entry.value._hash == recorded[entry.key],
+            entry.value.sha256Hex == recorded[entry.key],
       );
 }
 
@@ -113,7 +114,7 @@ String sourceStamp(String workspace, {required String talk}) {
   final said = [
     "${config["flutterVersion"]}",
     for (final MapEntry(key: name, value: file) in sources.files.entries)
-      if (!p.posix.split(name).contains(_built)) "$name ${file._hash}",
+      if (!p.posix.split(name).contains(_built)) "$name ${file.sha256Hex}",
   ]..sort();
   return sha256.convert(utf8.encode(said.join("\n"))).toString();
 }
@@ -358,8 +359,4 @@ class _LocalPackage {
             sharp,
     ];
   }
-}
-
-extension on File {
-  String get _hash => sha256.convert(readAsBytesSync()).toString();
 }
