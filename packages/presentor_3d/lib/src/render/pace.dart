@@ -2,7 +2,6 @@ import "dart:async";
 import "dart:math";
 import "dart:ui" show FramePhase, FrameTiming, VoidCallback;
 
-import "package:flutter/foundation.dart" show visibleForTesting;
 import "package:scene3d/src/render/frame_transients.dart";
 
 /// How the solids are drawn when a card cannot draw all their dots at every
@@ -283,7 +282,6 @@ class CardWatch {
 
   /// How long the card may work without finishing anything. A driver gives up
   /// on a card of its own well before that.
-  @visibleForTesting
   static Duration patience = const Duration(seconds: 20);
 
   /// Whether the card finished nothing for too long. It ends by itself once
