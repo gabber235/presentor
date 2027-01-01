@@ -402,6 +402,12 @@ class Presentor with ChangeNotifier {
   ValueListenable<bool> get held => _held;
   final _held = ValueNotifier(false);
 
+  /// How long ago [held] really changed, for who is told that it did. A [tick]
+  /// finds out only as it comes, for all the time since the one before.
+  @internal
+  Duration get heldAgo => _untold;
+  Duration _untold = Duration.zero;
+
   /// Lets the talk stand still while [isWaiting] says that a slide cannot show
   /// yet what plays, such as a scene that still loads ([held]). The callback
   /// that comes back ends it.
@@ -680,7 +686,9 @@ class Presentor with ChangeNotifier {
   void tick(Duration elapsed) {
     if (elapsed < _elapsed) return;
     final passed = elapsed - _elapsed;
+    _untold = _resuming && _held.value ? Duration.zero : passed;
     _lookIfHeld();
+    _untold = Duration.zero;
     final isHeld = _held.value;
     final deltaTime = _resuming || isHeld ? Duration.zero : passed;
     _resuming = false;

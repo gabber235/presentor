@@ -184,6 +184,7 @@ sealed class TakeRecord {
         visit: json.read("visit"),
         within: json.time("withinUs"),
         running: json.read("running"),
+        held: json.maybe("held") ?? false,
       ),
       "cue" => TakeCue(
         order: order,
@@ -304,14 +305,16 @@ final class TakeVisit extends TakeRecord {
 
 /// The local time of a visit stopped, went on or was brought forward.
 final class TakeLocal extends TakeRecord {
-  /// The stage of [visit] was [within] its time, which is [running] or not.
+  /// The stage of [visit] was [within] its time, which is [running] or not,
+  /// such as while the whole talk was [held].
   const TakeLocal({
     required super.order,
     required super.at,
     required this.visit,
     required this.within,
     required this.running,
-  });
+    this.held = false,
+  }) : assert(!(running && held), "Nothing runs while the talk is held");
 
   /// The id of the visit.
   final String visit;
@@ -322,6 +325,14 @@ final class TakeLocal extends TakeRecord {
   /// Whether the stage's time went on from here.
   final bool running;
 
+  /// Whether the whole talk stood still from here, until the next [TakeLocal]
+  /// or visit, since the slide could not show yet what plays. What played
+  /// beside the stage, such as a celebration, stood still too.
+  ///
+  /// A take of before this was recorded says nothing of it and reads as one
+  /// that was never held.
+  final bool held;
+
   @override
   String get _type => "local";
 
@@ -330,6 +341,7 @@ final class TakeLocal extends TakeRecord {
     "visit": visit,
     "withinUs": within.inMicroseconds,
     "running": running,
+    if (held) "held": true,
   };
 }
 
@@ -574,8 +586,39 @@ class PerformanceTake {
     return next < visits.length ? visits[next].at : length;
   }
 
+  /// From when to when the whole talk stood still ([TakeLocal.held]), in
+  /// order.
+  late final List<({Duration from, Duration to})> _holds = () {
+    final holds = <({Duration from, Duration to})>[];
+    Duration? since;
+    void endAt(Duration at) {
+      if (since case final from?) holds.add((from: from, to: at));
+      since = null;
+    }
+
+    for (final record in records) {
+      if (record is! TakeVisit && record is! TakeLocal) continue;
+      endAt(record.at);
+      if (record case TakeLocal(held: true, :final at)) since = at;
+    }
+    endAt(length);
+    return holds;
+  }();
+
+  /// How much of the time between [from] and [to] of the performance the talk
+  /// went on: all of it but what it was held ([TakeLocal.held]).
+  Duration playedBetween(Duration from, Duration to) {
+    var played = to - from;
+    for (final hold in _holds) {
+      final start = hold.from > from ? hold.from : from;
+      final end = hold.to < to ? hold.to : to;
+      if (end > start) played -= end - start;
+    }
+    return played;
+  }
+
   /// How far into its stage [visit] was at [at] of the performance. It
-  /// stands still where the stage rested.
+  /// stands still where the stage rested or the talk was held.
   Duration withinAt(TakeVisit visit, Duration at) {
     var (from, within, running) = (visit.at, visit.within, true);
     for (final local in _locals[visit.id] ?? const <TakeLocal>[]) {

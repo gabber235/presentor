@@ -63,16 +63,22 @@ class _Script {
     ),
   );
 
-  void local(String visit, int ms, int within, {required bool running}) =>
-      records.add(
-        TakeLocal(
-          order: order,
-          at: ms.ms,
-          visit: visit,
-          within: within.ms,
-          running: running,
-        ),
-      );
+  void local(
+    String visit,
+    int ms,
+    int within, {
+    bool running = false,
+    bool held = false,
+  }) => records.add(
+    TakeLocal(
+      order: order,
+      at: ms.ms,
+      visit: visit,
+      within: within.ms,
+      running: running,
+      held: held,
+    ),
+  );
 
   void cue(
     String visit,
@@ -183,6 +189,72 @@ void main() {
       [take.momentOf(visit, 1.seconds), take.momentOf(visit, 3100.ms)],
       [null, null],
       reason: "a moment it skipped or never got to has no time",
+    );
+  });
+
+  test("only the time a talk was held does not count as played", () {
+    final script = _Script()
+      ..visit("a", "Quiz/ask", 0)
+      ..local("a", 0, 0, held: true)
+      ..local("a", 1000, 0, running: true)
+      ..local("a", 2000, 1000)
+      ..local("a", 2500, 1000, held: true)
+      ..visit("b", "Quiz/tell", 3000)
+      ..local("b", 3000, 0, held: true)
+      ..local("b", 3200, 0, running: true);
+    final take = PerformanceTake(_manifest(), [
+      ...script.records,
+      TakeEnd(order: script.order, at: 4.seconds),
+    ]);
+    expect(
+      [
+        for (final (from, to) in [
+          (0, 4000),
+          (0, 500),
+          (500, 1500),
+          (1500, 2500),
+          (2400, 3100),
+          (3200, 4000),
+        ])
+          take.playedBetween(from.ms, to.ms).inMilliseconds,
+      ],
+      [2300, 0, 500, 1000, 100, 800],
+      reason: "A stage that rests is played on beside, a held talk is not",
+    );
+    final first = take.visits.first;
+    expect(
+      [
+        for (final at in [500, 1500, 2700])
+          take.withinAt(first, at.ms).inMilliseconds,
+      ],
+      [0, 500, 1000],
+      reason: "The stage should stand still where the talk was held",
+    );
+  });
+
+  test("a take of before a wait was recorded reads as never held", () {
+    final script = _Script()
+      ..visit("a", "Quiz/ask", 0)
+      ..local("a", 500, 500)
+      ..local("a", 700, 500, held: true);
+    final [before, held] = [
+      for (final local in script.records.skip(1)) local.toJson(),
+    ];
+    expect(before, {
+      "type": "local",
+      "order": 2,
+      "atUs": 500000,
+      "visit": "a",
+      "withinUs": 500000,
+      "running": false,
+    }, reason: "What was never held should be written as it always was");
+    expect(
+      [
+        for (final json in [before, held])
+          (TakeRecord.fromJson(json) as TakeLocal).held,
+      ],
+      [false, true],
+      reason: "Only the record of a wait should read as one",
     );
   });
 

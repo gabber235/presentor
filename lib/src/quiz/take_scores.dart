@@ -132,7 +132,12 @@ class TakeScores implements TakeSource {
       if (accepted == null) continue;
       final player = scores.playerOf(accepted.answer.player);
       if (player == null) continue;
-      final age = _age(take.take, outcome.source, source);
+      final age = _age(
+        take.take,
+        outcome.source,
+        source,
+        played: take.take.playedBetween,
+      );
       if (age == null || age.isNegative || age.inMicroseconds >= length) {
         continue;
       }
@@ -172,7 +177,12 @@ class TakeScores implements TakeSource {
       final operation = outcome.record.operation;
       if (operation != award && operation != correction) continue;
       if (outcome.source < cameOn) break;
-      final ago = _age(take.take, outcome.source, source);
+      final ago = _age(
+        take.take,
+        outcome.source,
+        source,
+        played: (from, to) => to - from,
+      );
       if (ago == null || ago - later >= RecordedScores.glide) break;
       later = ago;
       final before = at(take, outcome.output! - _tick, deck);
@@ -194,22 +204,33 @@ class TakeScores implements TakeSource {
     return first.at;
   }
 
-  static Duration? _age(PerformanceTake take, Duration from, Duration to) {
-    var elapsed = to - from;
+  /// How long what started at [from] has gone on at [to], or null when a
+  /// review hides it or it was left for good. [played] says how much of a
+  /// stretch outside a review counts.
+  static Duration? _age(
+    PerformanceTake take,
+    Duration from,
+    Duration to, {
+    required Duration Function(Duration from, Duration to) played,
+  }) {
+    var (elapsed, since) = (Duration.zero, from);
     Duration? parked;
     for (final visit in take.visits) {
       if (visit.at <= from) continue;
       if (visit.at > to) break;
-      if (visit.entry == VisitEntry.back) parked ??= visit.at;
+      if (visit.entry == VisitEntry.back && parked == null) {
+        parked = visit.at;
+        elapsed += played(since, parked);
+      }
       if (parked == null) continue;
       if (visit.entry == VisitEntry.jump || visit.entry == VisitEntry.restart) {
         return null;
       }
       if (visit.entry != VisitEntry.resume) continue;
-      elapsed -= visit.at - parked;
+      since = visit.at;
       parked = null;
     }
-    return parked == null ? elapsed : null;
+    return parked == null ? elapsed + played(since, to) : null;
   }
 
   /// The scores of [deck] at [output] of [take]: those it started with and
