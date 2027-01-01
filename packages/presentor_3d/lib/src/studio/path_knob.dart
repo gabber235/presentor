@@ -8,6 +8,7 @@ import "package:presentor_3d/src/render/space_view.dart";
 import "package:presentor_3d/src/shot.dart";
 import "package:presentor_3d/src/space.dart";
 import "package:presentor_3d/src/studio/handles.dart";
+import "package:presentor_3d/src/studio/number_words.dart";
 import "package:presentor_3d/src/studio/path_map.dart";
 import "package:presentor_3d/src/studio/space_handle.dart";
 
@@ -39,7 +40,6 @@ class PathKnob extends Knob<PathEdits> implements TimelineControl {
     final moment = read(space.camera).moment;
     if (moment == null) return null;
     final path = moment.path.code;
-    final names = path.names;
     final mine = edit.of(this);
     final nearest = moment.nearest;
     return KnobTrack(
@@ -51,7 +51,7 @@ class PathKnob extends Knob<PathEdits> implements TimelineControl {
           mine.part(
             (edits) => path.edited(edits).spanOf(leg),
             (edits, span) => path.timed(edits, leg, span),
-            label: names[leg + 1],
+            label: path.nameOf(path.legs[leg].id!),
           ),
       ],
     );
@@ -284,7 +284,8 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
   final ShotPath path;
 
   @override
-  PathEdits load(Object saved) => PathEdits.fromJson(saved);
+  PathEdits load(Object saved) =>
+      PathEdits.fromJson(saved, nameOf: path.nameOf);
 
   @override
   Map<String, Object?> save(PathEdits value) => value.toJson();
@@ -299,26 +300,32 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
   }
 
   @override
-  String show(PathEdits value) {
-    if (value.byId.isEmpty) return "Talk default";
-    return [
-      for (final MapEntry(key: id, value: edit) in value.byId.entries)
-        "${_nameOf(id)}: ${edit.words}",
-    ].join("; ");
-  }
+  String show(PathEdits value) => switch (partsOf(value)) {
+    null => "Talk default",
+    final said => [
+      for (final (:name, :words) in said.parts) "$name: $words",
+    ].join("; "),
+  };
 
-  /// What the shot with [id] is called, so that no two shots read the same:
-  /// with the id where another shot is called the same or the name has signs
-  /// that stand for something here, and only the id where the code has no such
-  /// shot any more.
-  String _nameOf(String id) {
-    final at = path.ids.indexOf(id);
-    if (at < 0) return "${id._asWord} (no longer in the talk)";
-    final name = path.names[at];
-    final isAlone = path.names.where((it) => it == name).length == 1;
-    return isAlone && !name.contains(RegExp('[(":;]'))
-        ? name
-        : "$name (${id._asWord})";
+  /// What was changed of each shot, in the order of the path, and then of those
+  /// the path has no longer.
+  @override
+  SaidParts? partsOf(PathEdits value) {
+    if (value.byId.isEmpty) return null;
+    final moves = value.byId.values.any(
+      (it) => it.aside != 0 || it.up != 0 || it.back != 0,
+    );
+    return (
+      parts: [
+        for (final id in [...path.ids.nonNulls, ...path.lostIn(value)])
+          if (value.byId[id] case final edit?)
+            (name: path.nameOf(id), words: edit.words),
+      ],
+      note: moves
+          ? "1 × is the original distance from the camera to the point it "
+                "looks at."
+          : null,
+    );
   }
 
   @override
@@ -327,24 +334,33 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
         builder: (context, ref) {
           final moment = ref.watch(space.camera).moment;
           if (moment == null) return const SizedBox.shrink();
-          return _Shown(
-            space,
-            builder: (view) => PathControl(view, edit, moment),
-          );
+          return PathControl(space, edit, moment);
         },
       );
 }
 
-extension on double {
-  /// It with every digit that a change made in Studio can have.
-  String get _short {
-    final text = toStringAsFixed(6);
-    if (!text.contains(".")) return text;
-    return text.replaceFirst(RegExp(r"\.?0+$"), "");
+extension on ShotPath {
+  /// What the shot with [id] is called in Studio, so that no two shots read the
+  /// same: with the id where another shot is called the same or the name has
+  /// signs that stand for something on a card, and only the id where the code
+  /// has no such shot any more.
+  String nameOf(String id) {
+    final at = ids.indexOf(id);
+    if (at < 0) return "${id._asWord} (missing shot)";
+    final name = names[at];
+    final isAlone = names.where((it) => it == name).length == 1;
+    final line = name.replaceAllMapped(
+      RegExp(r"[\\\n\r]"),
+      (sign) => switch (sign[0]) {
+        "\n" => r"\n",
+        "\r" => r"\r",
+        _ => r"\\",
+      },
+    );
+    return isAlone && !name.contains(RegExp('[(":;]'))
+        ? line
+        : "$line (${id._asWord})";
   }
-
-  /// It in full behind what shows less of it, for a file changed by hand.
-  String get _rest => double.parse(_short) == this ? "" : " ($this)";
 }
 
 extension on String {
@@ -357,69 +373,36 @@ extension on LegEdit {
   /// What it changes, in the words of the settings of a shot, and as the file
   /// has it where this version of Presentor knows nothing of it.
   String get words => [
-    for (final (label, change, unit, saved) in [
-      ("Starts", start, " s", start),
-      ("Lasts", length, " s", length),
-      ("Right", aside, " ×", aside),
-      ("Up", up, " ×", up),
-      ("Back", back, " ×", back),
-      ("Turn", -turn, "°", turn),
-      ("Tilt", tilt, "°", tilt),
-      ("Lean", lean, "°", lean),
-      ("Distance", far - 1, " ×", far),
-      ("Lens", lens, "°", lens),
+    if (start != 0)
+      "Starts ${start.abs().inFull} s ${start > 0 ? "later" : "earlier"}",
+    if (length != 0)
+      "Lasts ${length.abs().inFull} s ${length > 0 ? "longer" : "less"}",
+    for (final (by, more, less) in [
+      (aside, "Right", "Left"),
+      (up, "Up", "Down"),
+      (back, "Back", "Forward"),
     ])
-      if (change != 0)
-        "$label ${change > 0 ? "+" : ""}${change._short}$unit${saved._rest}",
+      if (by != 0) "${by > 0 ? more : less} ${by.abs().inFull} ×",
+    for (final (label, by) in [("Turn", -turn), ("Tilt", tilt), ("Lean", lean)])
+      if (by != 0) "$label ${by > 0 ? "+" : ""}${by.inFull}°",
+    if (far != 1) "Distance ${far.inFull} ×",
+    if (lens != 0)
+      "Lens ${lens.abs().inFull}° ${lens > 0 ? "wider" : "narrower"}",
     for (final MapEntry(:key, :value) in unread.entries)
       "${key._asWord} ${jsonEncode(value)}",
     if (this == const LegEdit()) "no change",
   ].join(", ");
 }
 
-/// What [builder] builds once the slide shows [space], which it may do only
-/// some frames after its settings are there.
-class _Shown extends StatefulWidget {
-  const _Shown(this.space, {required this.builder});
+/// Changes the shot of now, below a map of the way of the camera, once the
+/// slide shows the space, which it may do only some frames after its settings
+/// are there.
+class PathControl extends StatefulWidget {
+  /// Creates the control of [edit] for the camera of [space] at [moment].
+  const PathControl(this.space, this.edit, this.moment, {super.key});
 
+  /// The space.
   final Space space;
-  final Widget Function(RenderSpace view) builder;
-
-  @override
-  State<_Shown> createState() => _ShownState();
-}
-
-class _ShownState extends State<_Shown> {
-  static const _patience = 3;
-
-  int _waited = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    final view = RenderSpace.showing(
-      widget.space,
-      Presentation.signalsOf(context),
-    );
-    if (view != null && view.hasSize) {
-      _waited = 0;
-      return widget.builder(view);
-    }
-    if (_waited++ < _patience) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() {});
-      });
-    }
-    return const SizedBox.shrink();
-  }
-}
-
-/// Changes the shot of now, below a map of the way of the camera.
-class PathControl extends StatelessWidget {
-  /// Creates the control of [edit] at [moment].
-  const PathControl(this.view, this.edit, this.moment, {super.key});
-
-  /// The space on the slide.
-  final RenderSpace view;
 
   /// The changes.
   final KnobEdit<PathEdits> edit;
@@ -427,14 +410,45 @@ class PathControl extends StatelessWidget {
   /// Where on the path the camera is.
   final PathMoment moment;
 
+  @override
+  State<PathControl> createState() => _PathControlState();
+}
+
+class _PathControlState extends State<PathControl> {
   static const _seconds = NumberKind(step: .05, unit: " s");
   static const _turn = NumberKind(min: -90, max: 90, step: .5, unit: "°");
   static const _lean = NumberKind(min: -30, max: 30, step: .5, unit: "°");
   static const _far = NumberKind(min: .2, max: 3, step: .01, unit: " ×");
   static const _lens = NumberKind(min: 4, max: 120, step: .5, unit: "°");
+  static const _patience = 3;
+
+  int _waited = 0;
+
+  /// Held here and not at its field, since a move that goes past this moment
+  /// brings the settings of another shot.
+  _AskedTime? _asked;
+
+  @override
+  void didUpdateWidget(PathControl old) {
+    super.didUpdateWidget(old);
+    if (old.moment.seconds != widget.moment.seconds) _asked = null;
+  }
+
+  Widget _waiting() {
+    if (_waited++ < _patience) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
+    return const SizedBox.shrink();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final PathControl(:space, :edit, :moment) = widget;
+    final view = RenderSpace.showing(space, Presentation.signalsOf(context));
+    if (view == null || !view.hasSize) return _waiting();
+    _waited = 0;
     final at = moment.nearest;
     final code = moment.path.code;
     KnobEdit<LegEdit> of(String id, String label) => edit.part(
@@ -442,9 +456,12 @@ class PathControl extends StatelessWidget {
       (edits, of) => edits.having(id, of),
       label: label,
     );
-    final shot = of(code.ids[at]!, code.names[at]);
+    final id = code.ids[at]!;
+    final name = code.nameOf(id);
+    final shot = of(id, name);
     Widget line(
       String label,
+      String help,
       double Function(LegEdit edit) read,
       Map<String, double> Function(double value) write,
       KnobKind<double> kind,
@@ -456,31 +473,74 @@ class PathControl extends StatelessWidget {
         kind: kind,
       ),
       beside: true,
+      help: help,
     );
-    KnobEdit<double> time(String label, {required bool isStart}) => edit.part(
-      (edits) {
-        final span = code.edited(edits).spanOf(at - 1);
-        return isStart ? span.start : span.end - span.start;
-      },
-      (edits, value) {
-        final span = code.edited(edits).spanOf(at - 1);
-        return code.timed(
-          edits,
-          at - 1,
-          isStart
-              ? KnobSpan(value, value + span.end - span.start)
-              : KnobSpan(span.start, span.start + value),
-        );
-      },
-      label: label,
-      kind: _seconds,
-    );
+    final asked = _asked;
+    final note = asked?.noteIn(code, edit.value);
+    Widget time(
+      String label,
+      String help,
+      double Function(KnobSpan span) read,
+      KnobSpan Function(KnobSpan span, double value) write, {
+      required String Function(String time) moved,
+    }) {
+      final time = edit
+          .called(name)
+          .part(
+            (edits) => read(code.edited(edits).spanOf(at - 1)),
+            (edits, value) => code.timed(
+              edits,
+              at - 1,
+              write(code.edited(edits).spanOf(at - 1), value),
+            ),
+            label: label,
+            kind: _seconds,
+          );
+      return Column(
+        key: ValueKey((id, label)),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          KnobControl(
+            KnobEdit(
+              label: time.label,
+              spoken: time.spoken,
+              kind: time.kind,
+              unread: time.unread,
+              back: time.back,
+              value: () => time.value,
+              original: () => time.original,
+              onStart: time.start,
+              onChange: (value) {
+                _asked = _AskedTime(id, label, value, read, moved);
+                time.change(value);
+              },
+              onDone: () {
+                time.done();
+                if (mounted) setState(() => _asked?.got = time.value);
+              },
+              onCancel: () {
+                _asked = null;
+                time.cancel();
+              },
+            ),
+            beside: true,
+            help: help,
+          ),
+          if (note != null && asked!.id == id && asked.label == label)
+            _Note(note),
+        ],
+      );
+    }
+
     final lens = view.sightOf(code.shots[at]).lens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 6,
       children: [
         PathMap(view, edit, moment),
+        if (note != null && asked!.id != id)
+          _Note("${code.nameOf(asked.id)}: $note"),
         KnobControl(
           shot,
           child: Column(
@@ -488,15 +548,53 @@ class PathControl extends StatelessWidget {
             spacing: 6,
             children: [
               if (at > 0) ...[
-                KnobControl(time("Starts at", isStart: true), beside: true),
-                KnobControl(time("Lasts", isStart: false), beside: true),
+                time(
+                  "Starts at",
+                  "When the move begins on this camera path.",
+                  (span) => span.start,
+                  (span, to) => KnobSpan(to, to + span.end - span.start),
+                  moved: (time) =>
+                      "Starts at $time to keep the moves in order.",
+                ),
+                time(
+                  "Lasts",
+                  "How long the move takes.",
+                  (span) => span.end - span.start,
+                  (span, to) => KnobSpan(span.start, span.start + to),
+                  moved: (_) => "A move must last at least 0.2 s.",
+                ),
               ],
-              line("Turn", (it) => -it.turn, (to) => {"turn": -to}, _turn),
-              line("Tilt", (it) => it.tilt, (to) => {"tilt": to}, _turn),
-              line("Lean", (it) => it.lean, (to) => {"lean": to}, _lean),
-              line("Distance", (it) => it.far, (to) => {"far": to}, _far),
+              line(
+                "Turn",
+                "Look left or right.",
+                (it) => -it.turn,
+                (to) => {"turn": -to},
+                _turn,
+              ),
+              line(
+                "Tilt",
+                "Look up or down.",
+                (it) => it.tilt,
+                (to) => {"tilt": to},
+                _turn,
+              ),
+              line(
+                "Lean",
+                "Tip the picture to one side.",
+                (it) => it.lean,
+                (to) => {"lean": to},
+                _lean,
+              ),
+              line(
+                "Distance",
+                "How far ahead the camera looks. 1 × is the original distance.",
+                (it) => it.far,
+                (to) => {"far": to},
+                _far,
+              ),
               line(
                 "Lens",
+                "A larger angle shows a wider view.",
                 (it) => lens + it.lens,
                 (to) => {"lens": to - lens},
                 _lens,
@@ -504,18 +602,83 @@ class PathControl extends StatelessWidget {
             ],
           ),
         ),
-        for (final id in code.lostIn(edit.value))
-          KnobControl(
-            of(id, id),
-            child: Text(
-              "These changes are saved, but no shot of this path has the id "
-              '"$id". They change nothing until one has it again.',
-              style: 12.0.chrome(color: StudioColors.problem),
+        for (final lost in code.lostIn(edit.value))
+          if (of(lost, code.nameOf(lost)) case final missing)
+            KnobControl(
+              missing,
+              child: Text(
+                [
+                  "This shot is missing from the camera path. Your edits are "
+                      "saved but have no effect.",
+                  if (missing.isChanged) "Use the reset arrow to remove them.",
+                ].join(" "),
+                style: 12.0.chrome(color: StudioColors.problem),
+              ),
             ),
-          ),
       ],
     );
   }
+}
+
+/// A time that was asked for the move to a shot, and what it became.
+class _AskedTime {
+  _AskedTime(this.id, this.label, this.asked, this.read, this.moved);
+
+  /// What the times of a path are rounded to ([PathTimes.timed]).
+  static const _fine = .01;
+
+  /// The id of the shot.
+  final String id;
+
+  /// The setting it was asked with.
+  final String label;
+
+  /// What was asked for.
+  final double asked;
+
+  /// The time in when the move begins and ends.
+  final double Function(KnobSpan span) read;
+
+  /// Why it became another time and not [asked].
+  final String Function(String time) moved;
+
+  /// What it became, once that was kept.
+  double? got;
+
+  /// What to say of it as long as [path] with [edits] has it so, or null when
+  /// it is as it was asked for.
+  String? noteIn(ShotPath path, PathEdits edits) {
+    final got = this.got;
+    final at = path.ids.indexOf(id);
+    if (got == null || at < 1 || (asked - got).abs() <= _fine) return null;
+    if (read(path.edited(edits).spanOf(at - 1)) != got) return null;
+    return moved(_PathControlState._seconds.show(got));
+  }
+}
+
+/// Why something is not as it was asked for, which comes into view by itself.
+class _Note extends StatefulWidget {
+  _Note(this.text) : super(key: ValueKey(text));
+
+  final String text;
+
+  @override
+  State<_Note> createState() => _NoteState();
+}
+
+class _NoteState extends State<_Note> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.findRenderObject()!.showOnScreen(duration: 180.ms);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(widget.text, style: 12.0.chrome(color: ChromeColors.muted));
 }
 
 /// Looks around, moves and turns the camera of a path from what it shows now,
@@ -562,13 +725,13 @@ class PathHandle extends StatelessWidget {
             (now, by) => now.pannedBy(by.dx / tall, by.dy / tall),
           ),
           (
-            "Move",
+            "Move camera",
             Icons.open_with_rounded,
             SystemMouseCursors.move,
             (now, by) => now.movedBy(by.dx / tall, by.dy / tall),
           ),
           (
-            "Go around",
+            "Move around subject",
             Icons.threesixty_rounded,
             SystemMouseCursors.grab,
             (now, by) => now.orbitedBy(
@@ -577,7 +740,7 @@ class PathHandle extends StatelessWidget {
             ),
           ),
           (
-            "Closer",
+            "Closer or farther",
             Icons.zoom_in_rounded,
             SystemMouseCursors.resizeUpDown,
             (now, by) => now.fartherBy(exp(by.dy / pixel / 200)),
@@ -592,7 +755,8 @@ class PathHandle extends StatelessWidget {
                 foot + Offset((at - (tools.length - 1) / 2) * 46 * pixel, 0);
             return KnobGrip(
               key: ValueKey(name),
-              edit.called(name),
+              edit,
+              action: name,
               icon: icon,
               cursor: cursor,
               step: 4 * pixel,

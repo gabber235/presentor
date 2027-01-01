@@ -427,11 +427,30 @@ class _VersionValue extends StatelessWidget {
               : "$value";
         }
 
+        SaidParts? partsOf(ConflictVersion version) {
+          final value = read(version.side) ?? coded;
+          return switch (knob.kind) {
+            final PartsKind<Object> kind when knob.problemOf(value) == null =>
+              kind.partsOf(kind.load(value)),
+            _ => null,
+          };
+        }
+
         return _KnobNote(
           knob: knob,
           saved: value,
           coded: coded,
-          child: _saidBeside(say),
+          child: switch (partsOf(version)) {
+            final said? => _PartsSaid(
+              said,
+              others: [
+                for (final other in versions)
+                  if (other.name != version.name) partsOf(other),
+              ],
+              marks: version.origin != VersionOrigin.inUse,
+            ),
+            null => _saidBeside(say),
+          },
         );
       }
       return _KnobVersion(
@@ -546,6 +565,7 @@ class _Said extends StatefulWidget {
     this.others = const [],
     this.marks = false,
     this.gone = false,
+    this.weight = 600,
   });
 
   final String text;
@@ -554,9 +574,94 @@ class _Said extends StatefulWidget {
   final List<String> others;
   final bool marks;
   final bool gone;
+  final double weight;
 
   @override
   State<_Said> createState() => _SaidState();
+}
+
+/// Turns the whole of something long on and off.
+class _ShowAll extends StatelessWidget {
+  const _ShowAll({required this.isOn, required this.onPressed});
+
+  final bool isOn;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton(
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        minimumSize: const Size(0, 24),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: const Color(0xFFC6BAFF),
+        textStyle: 12.0.chrome(weight: 550),
+      ),
+      onPressed: onPressed,
+      child: Text(isOn ? "Show less" : "Show all"),
+    ),
+  );
+}
+
+/// The parts of a version under each other, each with its name. Where there are
+/// many it has those that differ from the [others], and all on request.
+class _PartsSaid extends StatefulWidget {
+  const _PartsSaid(this.said, {required this.others, required this.marks});
+
+  final SaidParts said;
+
+  /// What the other versions say, that in use first, with null for one that
+  /// has no parts to say.
+  final List<SaidParts?> others;
+  final bool marks;
+
+  @override
+  State<_PartsSaid> createState() => _PartsSaidState();
+}
+
+class _PartsSaidState extends State<_PartsSaid> {
+  static const _few = 3;
+
+  bool _all = false;
+
+  /// What the other versions say of the part called [name].
+  List<String> _beside(String name) => [
+    for (final other in widget.others)
+      other?.parts.firstWhereOrNull((part) => part.name == name)?.words ?? "",
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final _PartsSaid(said: (:parts, :note), :marks) = widget;
+    final isLong = parts.length > _few;
+    final apart = [
+      for (final part in parts)
+        if (_beside(part.name).any((words) => words != part.words)) part,
+    ];
+    final shown = isLong && !_all
+        ? (apart.isEmpty ? parts : apart).take(_few)
+        : parts;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        for (final (:name, :words) in shown)
+          Column(
+            key: ValueKey(name),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: 15.0.chrome(weight: 650)),
+              _Said(words, others: _beside(name), marks: marks, weight: 450),
+            ],
+          ),
+        if (isLong)
+          _ShowAll(isOn: _all, onPressed: () => setState(() => _all = !_all)),
+        if (note case final note?)
+          Text(note, style: 12.0.chrome(color: ChromeColors.muted)),
+      ],
+    );
+  }
 }
 
 class _SaidState extends State<_Said> {
@@ -608,9 +713,9 @@ class _SaidState extends State<_Said> {
 
   @override
   Widget build(BuildContext context) {
-    final _Said(:text, :others, :marks, :gone) = widget;
+    final _Said(:text, :others, :marks, :gone, :weight) = widget;
     final style = 15.0.chrome(
-      weight: 600,
+      weight: weight,
       color: gone ? ChromeColors.muted : ChromeColors.text,
     );
     return LayoutBuilder(
@@ -642,17 +747,7 @@ class _SaidState extends State<_Said> {
               overflow: _all ? null : TextOverflow.ellipsis,
               style: style,
             ),
-            TextButton(
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                minimumSize: const Size(0, 24),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: const Color(0xFFC6BAFF),
-                textStyle: 12.0.chrome(weight: 550),
-              ),
-              onPressed: () => setState(() => _all = !_all),
-              child: Text(_all ? "Show less" : "Show all"),
-            ),
+            _ShowAll(isOn: _all, onPressed: () => setState(() => _all = !_all)),
           ],
         );
       },

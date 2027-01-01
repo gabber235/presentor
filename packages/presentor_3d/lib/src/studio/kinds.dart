@@ -5,16 +5,20 @@ import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/light.dart";
 import "package:presentor_3d/src/shot.dart";
 import "package:presentor_3d/src/spot.dart";
+import "package:presentor_3d/src/studio/number_words.dart";
 
-Map<String, double> _numbersIn(Object saved, Iterable<String> names) {
-  if (saved is Map) {
-    final numbers = {
-      for (final name in names)
+/// The numbers of [saved] for [fields], each with its name on screen.
+Map<String, double> _numbersIn(Object saved, Map<String, String> fields) {
+  final numbers = {
+    if (saved is Map)
+      for (final name in fields.keys)
         if (saved[name] case final num number) name: number.toDouble(),
-    };
-    if (numbers.length == names.length) return numbers;
-  }
-  throw FormatException("Missing ${names.join(", ")}");
+  };
+  if (numbers.length == fields.length) return numbers;
+  throw unreadNumbers([
+    for (final MapEntry(key: name, value: field) in fields.entries)
+      if (!numbers.containsKey(name)) field,
+  ]);
 }
 
 String _short(double value) =>
@@ -36,28 +40,27 @@ const _tilt = NumberKind(min: 0, max: 90, step: 1, unit: "°");
 const _share = NumberKind(min: 0, max: 1, step: .01);
 
 /// Degrees around the page, with a slider unless [now] is past its ends.
-KnobKind<double> _around(double now) =>
-    now.abs() <= 180 ? _degrees : _allAround;
+NumberKind _around(double now) => now.abs() <= 180 ? _degrees : _allAround;
 
 /// Where a solid stands, as a knob holds it.
 class SpotKind extends KnobKind<Spot> {
   /// Creates the kind.
   const SpotKind();
 
-  static const _names = [
-    "x",
-    "y",
-    "z",
-    "turn",
-    "tilt",
-    "roll",
-    "scale",
-    "depth",
-  ];
+  static const _fields = {
+    "x": "X",
+    "y": "Y",
+    "z": "Height",
+    "turn": "Turn",
+    "tilt": "Tilt",
+    "roll": "Roll",
+    "scale": "Size",
+    "depth": "Depth",
+  };
 
   @override
   Spot load(Object saved) {
-    final numbers = _numbersIn(saved, _names);
+    final numbers = _numbersIn(saved, _fields);
     return Spot(
       numbers["x"]!,
       numbers["y"]!,
@@ -188,15 +191,15 @@ class LightKind extends KnobKind<Light> {
 
   @override
   Light load(Object saved) {
-    final numbers = _numbersIn(saved, const [
-      "turn",
-      "tilt",
-      "sun",
-      "soft",
-      "power",
-      "film",
-      "flat",
-    ]);
+    final numbers = _numbersIn(saved, const {
+      "turn": "Turn",
+      "tilt": "Tilt",
+      "sun": "Sun",
+      "soft": "Soft edges",
+      "power": "Strength",
+      "film": "Film",
+      "flat": "Drawing",
+    });
     Color color(String name) {
       final own = _colors[name]!(code);
       final Object? kept = (saved as Map)[name];
@@ -325,7 +328,11 @@ class ShotKind extends KnobKind<Shot> {
   final Shot code;
 
   @override
-  Shot load(Object saved) => code.having(_numbersIn(saved, code.numbers.keys));
+  Shot load(Object saved) => code.having(
+    _numbersIn(saved, {
+      for (final name in code.numbers.keys) name: _labelOf(name),
+    }),
+  );
 
   @override
   Object save(Shot value) => value.numbers;
@@ -333,10 +340,10 @@ class ShotKind extends KnobKind<Shot> {
   @override
   String show(Shot value) => [
     for (final MapEntry(key: name, value: number) in value.numbers.entries)
-      "$name ${_short(number)}",
+      "${_labelOf(name)} ${number.inFull}${_kindOf(name, number).unit ?? ""}",
   ].join(", ");
 
-  static KnobKind<double> _kindOf(String name, double now) => switch (name) {
+  static NumberKind _kindOf(String name, double now) => switch (name) {
     "turn" => _around(now),
     "tilt" => _tilt,
     "fill" => const NumberKind(min: .05, max: 2, step: .01),

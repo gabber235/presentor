@@ -105,7 +105,22 @@ mixin PartsKind<T extends Object> on KnobKind<T> {
   /// the file, so have it hold what it needs of the slide as plain numbers and
   /// text.
   PartsRule ruleIn(SignalReader? read) => const PartsRule();
+
+  /// What [value] says of each of its parts, for the cards on which its versions
+  /// are compared, or null where [show] says enough in one line.
+  ///
+  /// Two values that are not the same should never read the same.
+  SaidParts? partsOf(T value) => null;
 }
+
+/// What a value with several parts says of each ([PartsKind.partsOf]), in the
+/// order to read them in.
+typedef SaidParts = ({
+  List<({String name, String words})> parts,
+
+  /// What someone has to know to read the parts, or null.
+  String? note,
+});
 
 /// A number from [min] to [max], with a slider where it has both.
 class NumberKind extends KnobKind<double> {

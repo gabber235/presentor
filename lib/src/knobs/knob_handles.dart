@@ -351,6 +351,7 @@ class KnobGrip<T extends Object> extends StatefulWidget {
     this.edit, {
     required this.at,
     required this.move,
+    this.action,
     this.area,
     this.anchor = Alignment.topLeft,
     this.shape = BoxShape.circle,
@@ -370,6 +371,10 @@ class KnobGrip<T extends Object> extends StatefulWidget {
   /// The value once the grip is dragged to a place, from the value it was
   /// taken at. The place is as exact as the pointer.
   final T Function(T value, Offset to) move;
+
+  /// What dragging it does, such as `Turn camera`, for a value with several
+  /// grips. Null for the one grip that moves what the value is called after.
+  final String? action;
 
   /// The area that can be taken hold of, outlined, or null for a dot.
   final Rect Function(T value)? area;
@@ -412,6 +417,16 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
 
   @override
   KnobEdit<T> get edit => widget.edit;
+
+  /// What a screen reader calls it: what it does, and of what where that does
+  /// not say so.
+  String get _spoken => switch (widget.action) {
+    null => "Move ${edit.spoken}",
+    final action
+        when action.toLowerCase().contains(edit.spoken.toLowerCase()) =>
+      action,
+    final action => "$action, ${edit.spoken}",
+  };
 
   /// How far the middle of a dot is from its place, on the screen.
   double get _away => switch (widget.shape) {
@@ -491,7 +506,7 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
               onEnter: (_) => setState(() => _hovered = true),
               onExit: (_) => setState(() => _hovered = false),
               child: Semantics(
-                label: "Move ${edit.spoken}",
+                label: _spoken,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   dragStartBehavior: DragStartBehavior.down,
@@ -538,7 +553,7 @@ class _KnobGripState<T extends Object> extends State<KnobGrip<T>>
                   scale: unit,
                   alignment: below ? Alignment.topLeft : Alignment.bottomLeft,
                   child: _GripName(
-                    edit.label,
+                    widget.action ?? edit.label,
                     left: area == null && widget.icon == null
                         ? _radius + 3.5
                         : 0,

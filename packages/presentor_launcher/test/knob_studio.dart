@@ -180,6 +180,7 @@ Finder inLine(String label, Finder found) =>
 
 /// The grip called [label] on the slide.
 Finder gripOf(String label) => find.byWidgetPredicate(
-  (widget) => widget is KnobGrip && widget.edit.spoken == label,
+  (widget) =>
+      widget is KnobGrip && (widget.action ?? widget.edit.spoken) == label,
   description: "the grip of $label",
 );

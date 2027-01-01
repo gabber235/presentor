@@ -24,6 +24,35 @@ final _both = StudioPanel(
   builder: (context, edit) => const SizedBox(height: 10),
 );
 
+/// How high each lamp hangs, by its name.
+class _LampsKind extends KnobKind<Map<String, double>>
+    with PartsKind<Map<String, double>> {
+  const _LampsKind();
+
+  @override
+  Map<String, double> load(Object saved) => (saved as Map).cast();
+
+  @override
+  Map<String, Object?> save(Map<String, double> value) => value;
+
+  @override
+  SaidParts partsOf(Map<String, double> value) => (
+    parts: [
+      for (final MapEntry(key: name, value: height) in value.entries)
+        (name: name, words: "Hangs at $height"),
+    ],
+    note: value.containsKey("bow") ? "Measured from the deck." : null,
+  );
+
+  @override
+  Widget control(BuildContext context, KnobEdit<Map<String, double>> edit) =>
+      const SizedBox();
+}
+
+final _lamps = Knob<Map<String, double>>("lamps", const {
+  "bow": 1,
+}, kind: const _LampsKind());
+
 class _Page extends Slide {
   const _Page(this.controls);
 
@@ -910,6 +939,85 @@ void main() {
         reason: "it should name what is on screen, never a key or an id",
       );
     }
+  });
+
+  group("a value with parts", () {
+    Finder inCard(String title) => find.descendant(
+      of: find
+          .ancestor(of: find.text(title), matching: find.byType(Material))
+          .first,
+      matching: find.byType(Text),
+    );
+    List<String?> said(WidgetTester tester, String title) => [
+      for (final text in tester.widgetList<Text>(inCard(title))) text.data,
+    ];
+    Future<void> choose(WidgetTester tester, List<Map<String, double>> all) {
+      folder.save("lamps", all.first);
+      leave([
+        _onKnob("lamps", [for (final one in all) jsonEncode(one)]),
+      ]);
+      return openStudio(tester, [_lamps]);
+    }
+
+    testWidgets("has each under its own name, and its note once", (
+      tester,
+    ) async {
+      await choose(tester, [
+        {"bow": 1, "mast": 2},
+        {"bow": 1, "mast": 3},
+      ]);
+      expect(
+        said(tester, "Current version"),
+        containsAllInOrder([
+          "bow",
+          "Hangs at 1.0",
+          "mast",
+          "Hangs at 2.0",
+          "Measured from the deck.",
+        ]),
+        reason: "nobody should have to take a line apart",
+      );
+      expect(
+        said(tester, "Other version"),
+        containsAllInOrder(["bow", "Hangs at 1.0", "mast", "Hangs at 3.0"]),
+        reason: "the same part should be at the same place",
+      );
+    });
+
+    testWidgets("has those that differ first where there are many", (
+      tester,
+    ) async {
+      Map<String, double> lamps(double last) => {
+        for (final name in ["a", "b", "c", "d"]) name: 1,
+        "last": last,
+      };
+      await choose(tester, [lamps(1), lamps(2)]);
+      expect(
+        said(tester, "Other version"),
+        allOf(
+          containsAllInOrder(["last", "Hangs at 2.0", "Show all"]),
+          isNot(contains("a")),
+        ),
+        reason: "the difference should not be below what is the same",
+      );
+      await press(
+        tester,
+        find.descendant(
+          of: find
+              .ancestor(
+                of: find.text("Other version"),
+                matching: find.byType(Material),
+              )
+              .first,
+          matching: find.text("Show all"),
+        ),
+      );
+      expect(
+        said(tester, "Other version"),
+        containsAllInOrder(["a", "b", "c", "d", "last", "Show less"]),
+        reason: "the whole of it should be there on request",
+      );
+    });
   });
 
   group("a long value shows what sets it apart", () {

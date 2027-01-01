@@ -211,8 +211,8 @@ class ShotPath {
   /// The names of all shots, from the one it starts with.
   @internal
   List<String> get names => [
-    "Start",
-    for (final (at, leg) in legs.indexed) leg.name ?? "Move ${at + 1}",
+    "Opening shot",
+    for (final (at, leg) in legs.indexed) leg.name ?? "Shot ${at + 1}",
   ];
 
   /// This path as the code has it.

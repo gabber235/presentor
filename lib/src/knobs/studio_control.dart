@@ -4,6 +4,7 @@ import "dart:math";
 import "package:flutter/rendering.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/knobs/knob_help.dart";
 
 /// Something the presenter can change in Studio: a [Knob], which brings a
 /// fitting control, or a [StudioPanel] of the talk's own over several of
@@ -231,7 +232,13 @@ class StudioPanel implements TimelineControl {
 class KnobControl<T extends Object> extends StatelessWidget {
   /// Creates the control of [edit]: [child], or else the ready one of
   /// [KnobEdit.kind].
-  const KnobControl(this.edit, {this.child, this.beside = false, super.key});
+  const KnobControl(
+    this.edit, {
+    this.child,
+    this.beside = false,
+    this.help,
+    super.key,
+  });
 
   /// The value to change, whose [KnobEdit.label] is the name.
   final KnobEdit<T> edit;
@@ -242,6 +249,11 @@ class KnobControl<T extends Object> extends StatelessWidget {
   /// Whether the name stands before the control instead of above it, for a
   /// few small ones under each other. That of a switch always does.
   final bool beside;
+
+  /// A short sentence on what the value does, where its name does not say
+  /// enough, or null. It shows over the controls while this one has the focus
+  /// or the pointer.
+  final String? help;
 
   Widget _ready(BuildContext context) => switch (edit.kind) {
     final kind? => kind.control(context, edit),
@@ -255,7 +267,7 @@ class KnobControl<T extends Object> extends StatelessWidget {
     final control = child ?? _ready(context);
     final problem = _Told.isIn(context) ? null : edit.problem;
     final name = SizedBox(height: 24, child: _Name(edit));
-    final line = switch (control) {
+    final plain = switch (control) {
       KnobSwitch() => Row(
         children: [
           Expanded(child: name),
@@ -274,6 +286,10 @@ class KnobControl<T extends Object> extends StatelessWidget {
         spacing: 4,
         children: [name, control],
       ),
+    };
+    final line = switch (help) {
+      final help? => KnobHelp(help, child: plain),
+      null => plain,
     };
     if (problem == null) return line;
     return Column(

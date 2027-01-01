@@ -35,6 +35,10 @@ class StudioStandState extends State<StudioStand> {
     slides: [widget.slide],
   );
 
+  /// Has the settings live on when a change builds the slide anew, as the ones
+  /// of Studio do, which stand beside it.
+  final _settings = GlobalKey();
+
   late final saved = {...widget.saved};
   int kept = 0;
 
@@ -85,6 +89,7 @@ class StudioStandState extends State<StudioStand> {
                   child: SizedBox(
                     width: 300,
                     child: Material(
+                      key: _settings,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -103,13 +108,15 @@ class StudioStandState extends State<StudioStand> {
   );
 }
 
-Finder gripOf(String spoken) => find.byWidgetPredicate(
-  (widget) => widget is KnobGrip && widget.edit.spoken == spoken,
-  description: "the grip $spoken",
+/// The grip that does [name], or the one that moves the value called that.
+Finder gripOf(String name) => find.byWidgetPredicate(
+  (widget) =>
+      widget is KnobGrip && (widget.action ?? widget.edit.spoken) == name,
+  description: "the grip $name",
 );
 
-Finder _dotOf(String spoken) =>
-    find.descendant(of: gripOf(spoken), matching: find.byType(CustomPaint));
+Finder _dotOf(String name) =>
+    find.descendant(of: gripOf(name), matching: find.byType(CustomPaint));
 
 extension StudioStands on WidgetTester {
   Future<StudioStandState> stand(
@@ -146,10 +153,10 @@ extension StudioStands on WidgetTester {
     }
   }
 
-  Offset dot(String spoken) => getCenter(_dotOf(spoken));
+  Offset dot(String name) => getCenter(_dotOf(name));
 
-  Future<void> pull(String spoken, Offset by) async {
-    await dragFrom(dot(spoken), by);
+  Future<void> pull(String name, Offset by) async {
+    await dragFrom(dot(name), by);
     await rest();
   }
 

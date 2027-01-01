@@ -380,13 +380,15 @@ class KnobValues {
   String? problemOf(Knob<Object> knob) => _entryOf(knob)?.problem;
 
   /// [problemOf], for whoever changes [knob]: also that the slide shows its
-  /// default, where it took nothing of what is saved.
+  /// default, where it took nothing of what is saved, and how to be rid of it
+  /// with the arrow beside its name ([KnobControl]).
   String? warningOf(Knob<Object> knob) {
     final entry = _entryOf(knob);
     final problem = entry?.problem;
     if (entry == null || problem == null) return null;
     return knob._load(entry.saved).value == null
-        ? "$problem\nThe slide uses the default."
+        ? "$problem\nThe slide uses the default. Use the reset arrow to remove "
+              "the saved edits."
         : problem;
   }
 

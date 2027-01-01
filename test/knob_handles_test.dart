@@ -1,3 +1,4 @@
+import "package:flutter/gestures.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/engine.dart";
@@ -35,7 +36,7 @@ class _ZoomedState extends State<_Zoomed> {
       overlay: KnobHandles(
         controls: {
           knob: KnobEdit(
-            label: "Place",
+            label: knob.label,
             value: () => values,
             original: KnobValues.new,
             onChange: (next) => setState(() => values = next),
@@ -58,7 +59,9 @@ class _ZoomedState extends State<_Zoomed> {
 
 /// A place that stands for something unseen, so its dot shows an icon.
 class _LampKind extends KnobKind<Offset> {
-  const _LampKind();
+  const _LampKind([this.action]);
+
+  final String? action;
 
   @override
   Offset load(Object saved) {
@@ -78,6 +81,7 @@ class _LampKind extends KnobKind<Offset> {
     children: [
       KnobGrip(
         edit,
+        action: action,
         icon: const IconData(0x2600),
         at: (value) => value,
         move: (value, to) => to,
@@ -122,6 +126,43 @@ void main() {
       within(distance: 0.01, from: const Offset(160, 70) + beside),
       reason: "the dot should follow the camera",
     );
+  });
+
+  testWidgets("a grip that does something says so once", (tester) async {
+    final semantics = tester.ensureSemantics();
+    for (final (label, action, said) in [
+      ("Camera", null, "Move Camera"),
+      ("Camera", "Turn camera", "Turn camera"),
+      ("Harbour view", "Turn camera", "Turn camera, Harbour view"),
+    ]) {
+      await tester.pumpWidget(
+        _Zoomed(
+          key: ValueKey((label, action)),
+          knob: Knob(
+            "view",
+            const Offset(20, 30),
+            label: label,
+            kind: _LampKind(action),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.bySemanticsLabel(said),
+        findsOne,
+        reason: "what it does and of what should be said, and nothing twice",
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(_dot));
+      await tester.pump();
+      expect(
+        find.text(action ?? label),
+        findsOne,
+        reason: "the pointer should tell what it does",
+      );
+      await mouse.removePointer();
+    }
+    semantics.dispose();
   });
 
   testWidgets("a dot leaves in sight what lies at its place", (tester) async {

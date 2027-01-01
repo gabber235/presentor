@@ -7,6 +7,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
 import "package:presentor_3d/src/shot.dart" show LegEdit, Sight;
 import "package:presentor_3d/src/studio/path_knob.dart";
+import "package:presentor_3d/src/studio/path_map.dart";
 
 import "studio_stand.dart";
 
@@ -136,8 +137,15 @@ void main() {
     );
     expect(
       _camera.problemOf({"far": "later"}),
-      isNotNull,
+      'Studio can\'t read the edits for shot "Far away".',
       reason: "Something else is no change of a shot",
+    );
+    expect(
+      _camera.problemOf({
+        "far": {"turn": 3, "far": "2", "lean": null, "start": true},
+      }),
+      "Studio can't read the number for Starts at and Distance.",
+      reason: "Only what is wrong should be named, as the settings call it",
     );
   });
 
@@ -146,19 +154,50 @@ void main() {
         _camera.kind.show(const PathEdits().having("far", edit));
     expect(
       say(const LegEdit(turn: -12, far: 1.2)),
-      "Far away: Turn +12°, Distance +0.2 ×",
+      "Far away: Turn +12°, Distance 1.2 ×",
       reason: "A person should see what was changed of the shot",
     );
     expect(
       say(const LegEdit(start: -.5, length: .5)),
-      "Far away: Starts -0.5 s, Lasts +0.5 s",
+      "Far away: Starts 0.5 s earlier, Lasts 0.5 s longer",
       reason: "Another change of the same shot should read as another one",
+    );
+    expect(
+      [
+        for (final by in [.25, -.25])
+          say(
+            LegEdit(
+              start: by,
+              length: by,
+              aside: by,
+              up: by,
+              back: by,
+              far: 1 + by,
+              lens: by * 20,
+            ),
+          ),
+      ],
+      [
+        "Far away: Starts 0.25 s later, Lasts 0.25 s longer, Right 0.25 ×, "
+            "Up 0.25 ×, Back 0.25 ×, Distance 1.25 ×, Lens 5° wider",
+        "Far away: Starts 0.25 s earlier, Lasts 0.25 s less, Left 0.25 ×, "
+            "Down 0.25 ×, Forward 0.25 ×, Distance 0.75 ×, Lens 5° narrower",
+      ],
+      reason: "Each way should have its own word and no sign",
+    );
+    expect(
+      [
+        say(const LegEdit(start: 2.0000001)),
+        say(const LegEdit(turn: -12.0000001)),
+      ],
+      ["Far away: Starts 2.0000001 s later", "Far away: Turn +12.0000001°"],
+      reason: "What rounding would lose should be there, once",
     );
     expect(
       _camera.kind.show(
         const PathEdits().having("gone", const LegEdit(tilt: 3)),
       ),
-      "gone (no longer in the talk): Tilt +3°",
+      "gone (missing shot): Tilt +3°",
       reason: "A shot the code no longer has only has its id left",
     );
   });
@@ -179,7 +218,7 @@ void main() {
             id: {"start": 2},
           }),
       ],
-      ["shore (a): Starts +2 s", "shore (b): Starts +2 s"],
+      ["shore (a): Starts 2 s later", "shore (b): Starts 2 s later"],
       reason: "Two shots with one name are still two shots",
     );
     expect(
@@ -190,8 +229,7 @@ void main() {
           }),
       ],
       [
-        for (final angle in [9, 50, null])
-          "gone (no longer in the talk): angle $angle",
+        for (final angle in [9, 50, null]) "gone (missing shot): angle $angle",
       ],
       reason: "What Presentor does not know yet should read as it was saved",
     );
@@ -213,10 +251,13 @@ void main() {
       "b": "pier",
       "c": "pier",
       "d": "pier (b)",
-      "e": "boat: Starts +2 s; pier",
-      "f": "gone (no longer in the talk)",
+      "e": "boat: Starts 2 s later; pier",
+      "f": "gone (missing shot)",
       "g": 'quay ("b")',
       "h h": "pier",
+      "i": "quay\nside",
+      "j": r"quay\nside",
+      "k": "boat\nStarts 2 s later\npier",
     };
     final knob = Space("harbour").pathKnob(
       "ways",
@@ -231,7 +272,7 @@ void main() {
         ...ways.keys,
         ...ways.values.toSet(),
         "gone",
-        'gone" (no longer in the talk)',
+        'gone" (missing shot)',
         "pier (c)",
         "boat",
       ])
@@ -240,8 +281,16 @@ void main() {
           {"start": 2.0000001},
           {"start": 1e30},
           {"start": 1e300},
+          {"start": -2},
+          {"start": 1e-9},
+          {"start": -1e-9},
+          {"length": 2},
+          {"length": -2},
           {"far": 1.5},
           {"far": 1.50000001},
+          {"far": .5},
+          for (final part in ["aside", "up", "back", "turn", "tilt", "lens"])
+            for (final by in [2, -2, 2.0000001]) {part: by},
           {"start": 2, "angle": 9},
           {"start": 2, "angle": "9"},
           {"start": 2, "angle 9, lamp": 9},
@@ -260,16 +309,70 @@ void main() {
         "c": {"start": 2},
       },
     ];
-    final read = <String, Object>{};
-    for (final version in versions) {
-      final words = knob.describe(version);
-      expect(
-        read[words],
-        isNull,
-        reason: '"$words" should be $version and nothing else',
-      );
-      read[words] = version;
+    final kind = knob.kind as PathKind;
+    String onCard(Map<String, Object?> version) {
+      if (knob.problemOf(version) != null) return knob.describe(version);
+      final said = kind.partsOf(kind.load(version));
+      return [
+        for (final (:name, :words) in said?.parts ?? const []) ...[name, words],
+      ].join("\n");
     }
+
+    for (final say in [knob.describe, onCard]) {
+      final read = <String, Object>{};
+      for (final version in versions) {
+        final words = say(version);
+        expect(
+          read[words],
+          isNull,
+          reason: '"$words" should be $version and nothing else',
+        );
+        read[words] = version;
+      }
+    }
+  });
+
+  test("the shots of every version are in the order of the path", () {
+    final kind = _camera.kind as PathKind;
+    final said = kind.partsOf(
+      kind.load(const {
+        "gone": {"tilt": 1},
+        "late": {"tilt": 2},
+        "near": {"back": .5},
+      }),
+    )!;
+    expect(said.parts.map((part) => part.name), [
+      "Near the box",
+      "Late",
+      "gone (missing shot)",
+    ], reason: "The same shot should be found at the same place on each card");
+    expect(
+      said.note,
+      "1 × is the original distance from the camera to the point it looks at.",
+      reason: "The camera itself moved, which is measured in that",
+    );
+    expect(
+      kind
+          .partsOf(
+            kind.load(const {
+              "near": {"far": 2},
+            }),
+          )!
+          .note,
+      isNull,
+      reason: "A shot that only looks farther needs no such note",
+    );
+  });
+
+  test("a shot without a name is called by its place", () {
+    expect(
+      ShotPath(_flight.from, const [
+        ShotLeg(0, 1, Shot.page(), id: "a"),
+        ShotLeg(2, 1, Shot.page(), id: "b"),
+      ]).names,
+      ["Opening shot", "Shot 1", "Shot 2"],
+      reason: "A shot is a view, and a move is the way to it",
+    );
   });
 
   test("what Presentor knows nothing of stays as it is, also null", () {
@@ -341,8 +444,8 @@ void main() {
     );
     expect(
       theirs.show(both),
-      "Beside the box: Starts +1 s, Lasts -1 s; "
-      "Far away: Starts +2 s, Lasts -1 s",
+      "Beside the box: Starts 1 s later, Lasts 1 s less; "
+      "Far away: Starts 2 s later, Lasts 1 s less",
       reason: "Each shot should be called what the code calls it now",
     );
   });
@@ -681,6 +784,134 @@ void main() {
     });
   });
 
+  /// The field of the setting called [label].
+  Finder fieldOf(String label) => find.descendant(
+    of: find.byWidgetPredicate(
+      (widget) => widget is KnobControl && widget.edit.label == label,
+    ),
+    matching: find.byType(TextField),
+  );
+
+  testWidgets("the settings say when a move could not have its time", (
+    tester,
+  ) async {
+    final studio = await tester.stand(
+      const _Flight(),
+      settings: [_camera],
+      saved: {
+        _camera.name: const {
+          "gone": {"turn": 20.0},
+        },
+      },
+    );
+    expect(
+      tester
+          .widget<KnobEntry<double>>(
+            find.ancestor(
+              of: fieldOf("Starts at"),
+              matching: find.byType(KnobEntry<double>),
+            ),
+          )
+          .edit
+          .spoken,
+      "Camera, Far away, Starts at",
+      reason: "A text that is not saved should say of which shot it is",
+    );
+    Future<void> type(String label, String text) async {
+      await tester.enterText(fieldOf(label), text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.rest();
+    }
+
+    final late = find.textContaining("to keep the moves in order");
+    final short = find.text("A move must last at least 0.2 s.");
+    await type("Starts at", "7");
+    await type("Lasts", "3");
+    expect(
+      [late.evaluate().length, short.evaluate().length],
+      [0, 0],
+      reason: "Both are as they were asked for",
+    );
+    await type("Lasts", "0.1");
+    expect(short, findsOne, reason: "It should say why it is another time");
+    expect(
+      _flight.edited(_saved(studio)).spanOf(1),
+      const KnobSpan(7, 7.2),
+      reason: "The times should be those that are said",
+    );
+    await type("Lasts", "2");
+    expect(short, findsNothing, reason: "That is what was asked for");
+  });
+
+  testWidgets("a move that goes past this moment still says where it went", (
+    tester,
+  ) async {
+    final studio = await tester.stand(const _Flight(), settings: [_camera]);
+    expect(find.text("Far away"), findsOne, reason: "It is the shot of now");
+    await tester.enterText(fieldOf("Starts at"), "20");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.rest();
+    expect(
+      _flight.edited(_saved(studio)).spanOf(1).start,
+      12,
+      reason: "The next move begins there",
+    );
+    expect(find.text("Near the box"), findsOne, reason: "It is the shot now");
+    expect(
+      find.text("Far away: Starts at 12 s to keep the moves in order."),
+      findsOne,
+      reason: "The field it was typed in is gone, with what was asked for",
+    );
+    await tester.enterText(fieldOf("Starts at"), "3");
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.rest();
+    expect(
+      find.textContaining("to keep the moves in order"),
+      findsNothing,
+      reason: "It was about the change before",
+    );
+  });
+
+  testWidgets("the settings of a shot explain themselves", (tester) async {
+    await tester.stand(const _Flight(), settings: [_camera]);
+    for (final (label, help) in [
+      ("Starts at", "When the move begins on this camera path."),
+      ("Lasts", "How long the move takes."),
+      ("Turn", "Look left or right."),
+      ("Tilt", "Look up or down."),
+      ("Lean", "Tip the picture to one side."),
+      (
+        "Distance",
+        "How far ahead the camera looks. 1 × is the original distance.",
+      ),
+      ("Lens", "A larger angle shows a wider view."),
+    ]) {
+      final field = fieldOf(label);
+      final before = tester.getRect(field);
+      await tester.showKeyboard(field);
+      await tester.rest();
+      expect(find.text(help), findsOne, reason: "$label has the focus");
+      expect(
+        tester.getRect(field),
+        before,
+        reason: "Nothing should move for it",
+      );
+      expect(
+        tester.getRect(find.text(help)).overlaps(before),
+        isFalse,
+        reason: "What is typed should stay in sight",
+      );
+    }
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.rest();
+    await tester.pump(300.ms);
+    expect(
+      find.text("A larger angle shows a wider view."),
+      findsNothing,
+      reason: "Nobody is at the field any more",
+    );
+  });
+
   testWidgets("the settings tell of changes that belong to no shot", (
     tester,
   ) async {
@@ -694,11 +925,14 @@ void main() {
       },
     );
     expect(
-      find.textContaining('no shot of this path has the id "gone"'),
+      find.text(
+        "This shot is missing from the camera path. Your edits are saved but "
+        "have no effect. Use the reset arrow to remove them.",
+      ),
       findsOneWidget,
       reason: "Someone has to know that a change of theirs does nothing",
     );
-    await tester.pull("Camera, Closer", const Offset(0, -60));
+    await tester.pull("Closer or farther", const Offset(0, -60));
     expect(
       _saved(studio).byId.keys,
       containsAll(["gone", "far"]),
@@ -714,11 +948,11 @@ void main() {
 
   testWidgets("what is in the middle goes along with a drag", (tester) async {
     final studio = await tester.stand(const _Flight(), stage: 0);
-    for (final tool in ["Look around", "Move"]) {
+    for (final tool in ["Look around", "Move camera"]) {
       final before = tester.space.sight;
       final middle = before.middle;
       const by = Offset(60, -30);
-      await tester.pull("Camera, $tool", by);
+      await tester.pull(tool, by);
       final (seen, _) = tester.space.sight.project(middle, _page)!;
       expect(
         seen,
@@ -738,7 +972,7 @@ void main() {
     tester,
   ) async {
     final studio = await tester.stand(const _Flight(), stage: 0);
-    await tester.pull("Camera, Closer", const Offset(0, -60));
+    await tester.pull("Closer or farther", const Offset(0, -60));
     final path = _flight.edited(_saved(studio));
     expect(
       _sightAt(path, 5).distance,
@@ -760,7 +994,7 @@ void main() {
   testWidgets("going around keeps the middle in the middle", (tester) async {
     await tester.stand(const _Flight());
     final before = tester.space.sight;
-    await tester.pull("Camera, Go around", const Offset(80, 0));
+    await tester.pull("Move around subject", const Offset(80, 0));
     final now = tester.space.sight;
     expect(
       now.middle.distanceTo(before.middle),
@@ -777,8 +1011,17 @@ void main() {
   testWidgets("on the map the camera is put somewhere else", (tester) async {
     await tester.stand(const _Flight(), settings: [_camera]);
     final before = tester.space.sight;
-    final start = tester.dot("Camera");
-    await tester.pull("Camera", const Offset(20, 0));
+    final start = tester.getCenter(
+      find.descendant(
+        of: find.descendant(
+          of: find.byType(PathMap),
+          matching: gripOf("Move camera"),
+        ),
+        matching: find.byType(CustomPaint),
+      ),
+    );
+    await tester.dragFrom(start, const Offset(20, 0));
+    await tester.rest();
     final now = tester.space.sight;
     expect(
       now.eye.x,
@@ -797,7 +1040,7 @@ void main() {
     );
     expect(start, isNot(Offset.zero), reason: "The map should have been shown");
 
-    await tester.pull("Camera, Look at", const Offset(25, 10));
+    await tester.pull("Turn camera", const Offset(25, 10));
     final turned = tester.space.sight;
     expect(
       turned.eye.distanceTo(now.eye),
