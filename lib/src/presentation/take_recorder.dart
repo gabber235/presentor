@@ -74,6 +74,10 @@ class TakeSources extends InheritedWidget {
 ///
 /// While the talk is held ([Presentor.held]) the take goes on, and the stage
 /// it shows and the marks still to come stand still in it.
+///
+/// Only a [Presentor.tick] finds out whether the time since the one before was
+/// played or held. What happens between two of them keeps its own moment, and
+/// is written in order with the next one or as the take ends.
 class TakeRecorder extends ChangeNotifier {
   /// Records the performance of the talk [talk] as the take [id], writing to
   /// the sink [open] gives once the presentation is there. [studio] is the
@@ -126,9 +130,25 @@ class TakeRecorder extends ChangeNotifier {
   bool _running = true;
   bool _held = false;
 
-  /// When the talk was held, on the clock of the take. What is due stands
-  /// still from there.
-  Duration? _heldAt;
+  /// When what is due began to stand still, on the clock of the take.
+  Duration? _stillAt;
+
+  /// Up to when it is known what the talk played, and how far into its stage it
+  /// was there.
+  Duration _seenAt = Duration.zero;
+  Duration _seen = Duration.zero;
+
+  /// What happened since then.
+  final _unsettled = <_Happening>[];
+
+  /// The moment of what is being written of it, and how much of the time until
+  /// there the stage shown by then plays as well.
+  Duration? _moment;
+  Duration _lead = Duration.zero;
+
+  /// What is known of the time it happened in: whether the talk was held, and
+  /// whether what was shown in the end moved.
+  ({bool isHeld, bool isMoving})? _settled;
   bool _paused = false;
   bool _hurrying = false;
   bool _moved = false;
@@ -138,6 +158,7 @@ class TakeRecorder extends ChangeNotifier {
   Future<void>? _saving;
   final _due = <_DueCue>[];
   _Aside? _aside;
+  int _accepted = 0;
   final _outcomes = <String>{};
   final _deliveries = <String, String>{};
 
@@ -167,17 +188,19 @@ class TakeRecorder extends ChangeNotifier {
       ..addListener(_changed)
       ..position.addListener(_arrive)
       ..parked.addListener(_parked)
-      ..awake.addListener(_restOrNot)
+      ..awake.addListener(_awakeOrNot)
       ..held.addListener(_heldOrNot)
+      ..ticking.addListener(_tickedOrNot)
       ..talkClock.addListener(_pausedOrNot);
     if (before != null &&
         before.signals.overrides != presentor.signals.overrides) {
       liveOnly("The times of the talk changed during the performance");
     }
     _standStill(_watch.elapsed);
-    _record(before == null ? VisitEntry.start : VisitEntry.reload);
-    _restOrNot();
+    _record(before == null ? VisitEntry.start : VisitEntry.reload, _look());
+    _restOrNot(_look());
     _pausedOrNot();
+    _see();
     final ended = [
       presentor.listen(_hear),
       for (final source in sources) source.record(this),
@@ -186,6 +209,7 @@ class TakeRecorder extends ChangeNotifier {
     var following = true;
     void unfollow() {
       if (!following) return;
+      _settleNow();
       following = false;
       if (_unfollow == unfollow) _unfollow = null;
       for (final end in ended) {
@@ -195,8 +219,9 @@ class TakeRecorder extends ChangeNotifier {
         ..removeListener(_changed)
         ..position.removeListener(_arrive)
         ..parked.removeListener(_parked)
-        ..awake.removeListener(_restOrNot)
+        ..awake.removeListener(_awakeOrNot)
         ..held.removeListener(_heldOrNot)
+        ..ticking.removeListener(_tickedOrNot)
         ..talkClock.removeListener(_pausedOrNot);
     }
 
@@ -229,9 +254,108 @@ class TakeRecorder extends ChangeNotifier {
   ]) {
     final sink = _sink;
     if (sink == null || _ended) return;
-    final moment = at ?? _watch.elapsed;
+    final moment = at ?? _clock;
     if (moment > _last) _last = moment;
     sink.add(record(++_order, _last));
+  }
+
+  /// The moment of the take that something is recorded at.
+  Duration get _clock => _moment ?? _watch.elapsed;
+
+  /// Whether a tick still has to tell what the time since the one before was.
+  bool get _isBetweenTicks =>
+      _unfollow != null &&
+      _presentor!.awake.value &&
+      !_presentor!.ticking.value;
+
+  /// Has [record] write what happens now, as soon as what came before it is
+  /// known. It [leaves] when the stage that was shown no longer plays on.
+  void _happens(void Function(_Look look) record, {bool leaves = false}) {
+    if (!isRecording) return;
+    final look = _look();
+    if (!_isBetweenTicks) return record(look);
+    _unsettled.add((
+      at: _watch.elapsed,
+      leaves: leaves,
+      record: () => record(look),
+    ));
+  }
+
+  _Look _look() {
+    final presentor = _presentor!;
+    final at = presentor.position.value;
+    return (
+      at: at,
+      shown: _shown(presentor, at),
+      time: presentor.stageTime,
+      animator: _animatorOf(presentor),
+      isParked: presentor.parked.value != null,
+      isAwake: presentor.awake.value,
+      isHeld: presentor.held.value,
+      burst: _burstOpen ? _burst : null,
+    );
+  }
+
+  void _see() {
+    _seenAt = _watch.elapsed;
+    _seen = _look().shown.within;
+  }
+
+  void _tickedOrNot() {
+    final presentor = _presentor!;
+    if (presentor.ticking.value) return _settle(isHeld: presentor.held.value);
+    _seen = _look().shown.within;
+  }
+
+  /// Settles what happened since the last tick when none may come any more.
+  void _settleNow() {
+    if (_ended || !_isBetweenTicks) return;
+    final presentor = _presentor!;
+    _settle(isHeld: presentor.held.value || presentor.isWaiting);
+  }
+
+  /// A tick that comes this much later than what it makes move shows as a
+  /// stage that stands still.
+  static final _late = 2.frames;
+
+  /// Writes what happened since the last tick, now that it is known whether the
+  /// talk was held in that time. Otherwise it was played, unless it rested.
+  ///
+  /// The time that is played goes all to what is shown in the end. So whatever
+  /// was left in between stands still from the last tick on, and so does
+  /// everything in time that was not played.
+  void _settle({required bool isHeld}) {
+    final (from, now) = (_seenAt, _watch.elapsed);
+    final happened = [..._unsettled];
+    _unsettled.clear();
+    final plays = !isHeld && !_presentor!.isResuming;
+    final left = plays ? happened.lastIndexWhere((it) => it.leaves) : -1;
+    final goesOn = plays && left < 0;
+    final until = plays && !goesOn
+        ? happened.firstWhere((it) => it.leaves).at
+        : now;
+    final isLate = until - from > _late;
+    if (!isHeld) _goOn(from);
+    _stillAt ??= from;
+    _playDue();
+    final stops = _running && !goesOn && (isHeld || isLate);
+    final changes = isHeld != _held && (isHeld || goesOn);
+    if (stops || changes) {
+      _addLocal(_seen, at: from, isRunning: goesOn, isHeld: isHeld);
+    }
+    _settled = (isHeld: isHeld, isMoving: plays || !isHeld && !isLate);
+    if (goesOn) _stillAt = null;
+    for (final (index, it) in happened.indexed) {
+      _moment = it.at;
+      if (plays && index >= left) _lead = it.at - from;
+      it.record();
+      if (plays && index == left) _stillAt = null;
+    }
+    _moment = _settled = null;
+    _lead = Duration.zero;
+    if (!isHeld) _goOn(now);
+    _seenAt = now;
+    if (!plays) _restOrNot(_look());
   }
 
   /// Records that [operation], a name and a version such as `award@1`, was
@@ -261,22 +385,24 @@ class TakeRecorder extends ChangeNotifier {
     if (corrects != null && !_outcomes.contains(corrects)) {
       throw ArgumentError.value(corrects, "corrects", "Not in this take");
     }
-    _playDue();
-    final outcome = "$id/${_order + 1}";
-    _add(
-      (order, at) => TakeOutcome(
-        order: order,
-        at: at,
-        id: outcome,
-        visit: _visit!.id,
-        operation: operation,
-        result: kept!,
-        origin: origin,
-        corrects: corrects,
-        delivery: delivery,
-        motion: moved,
-      ),
-    );
+    final outcome = "$id/${++_accepted}";
+    _happens((_) {
+      _playDue();
+      _add(
+        (order, at) => TakeOutcome(
+          order: order,
+          at: at,
+          id: outcome,
+          visit: _visit!.id,
+          operation: operation,
+          result: kept!,
+          origin: origin,
+          corrects: corrects,
+          delivery: delivery,
+          motion: moved,
+        ),
+      );
+    });
     _outcomes.add(outcome);
     if (delivery != null) _deliveries[delivery] = outcome;
     return outcome;
@@ -298,22 +424,30 @@ class TakeRecorder extends ChangeNotifier {
     if (!_outcomes.contains(target)) {
       throw ArgumentError.value(target, "target", "Not in this take");
     }
-    _playDue();
-    _add(
-      (order, at) =>
-          TakeCancel(order: order, at: at, target: target, reason: reason),
-    );
+    _happens((_) {
+      _playDue();
+      _add(
+        (order, at) =>
+            TakeCancel(order: order, at: at, target: target, reason: reason),
+      );
+    });
   }
 
   /// Records that from now on [what] cannot be played back, such as a camera
   /// that shows live. Say it without naming anyone.
-  void liveOnly(String what) =>
-      _add((order, at) => TakeLiveOnly(order: order, at: at, what: what));
+  void liveOnly(String what) => _happens((_) {
+    _playDue();
+    _add((order, at) => TakeLiveOnly(order: order, at: at, what: what));
+  });
 
   void _changed() {
     if (_moved) return;
-    _record(
-      _presentor!.stageTime < _start ? VisitEntry.restart : VisitEntry.jump,
+    _happens(
+      leaves: true,
+      (look) => _record(
+        look.time < _start ? VisitEntry.restart : VisitEntry.jump,
+        look,
+      ),
     );
   }
 
@@ -323,21 +457,25 @@ class TakeRecorder extends ChangeNotifier {
   void _arrive() {
     _moved = true;
     scheduleMicrotask(() => _moved = false);
-    final presentor = _presentor!;
-    final (before, now) = (_at!, presentor.position.value);
+    _happens(_arrived, leaves: true);
+  }
+
+  void _arrived(_Look look) {
+    final (before, now) = (_at!, look.at);
     final aside = _aside;
     if (aside != null &&
-        presentor.parked.value == null &&
+        !look.isParked &&
         now == aside.at &&
-        _animatorOf(presentor) == aside.animator) {
-      return _record(VisitEntry.resume);
+        look.animator == aside.animator) {
+      return _record(VisitEntry.resume, look);
     }
     _record(
       now.isBefore(before)
           ? VisitEntry.back
-          : _follows(before, now) && presentor.stageTime < _start
+          : _follows(before, now) && look.time < _start
           ? VisitEntry.next
           : VisitEntry.jump,
+      look,
     );
   }
 
@@ -348,20 +486,19 @@ class TakeRecorder extends ChangeNotifier {
       b.slide == a.slide && b.stage == a.stage + 1 ||
       b.slide == a.slide + 1 && b.stage == 0;
 
-  /// Records a visit of the stage shown now.
-  void _record(VisitEntry entry) {
-    final presentor = _presentor!;
+  /// Records a visit of the stage that [look] shows.
+  void _record(VisitEntry entry, _Look look) {
     final before = _at;
-    final at = _at = presentor.position.value;
-    final (:slide, :stage, :within) = _shown(presentor, at);
-    final key = presentor.playthrough.stageKey(slide, stage);
-    final own = _cuesOf(key);
+    final at = _at = look.at;
+    final (:slide, :stage, :within) = look.shown;
+    final key = _presentor!.playthrough.stageKey(slide, stage);
+    final own = _cuesOf(key, look.burst);
     _due.removeWhere(own.contains);
     _playDue();
     final goesOn =
         entry == VisitEntry.next &&
         before?.slide == at.slide &&
-        _animatorOf(presentor) == _animator;
+        look.animator == _animator;
     if (!goesOn) _cut(_due);
     String? resumes;
     if (entry == VisitEntry.resume) {
@@ -371,12 +508,12 @@ class TakeRecorder extends ChangeNotifier {
         for (final (cue, left) in aside.due) cue.movedTo(_now + left),
       ]);
       _aside = null;
-    } else if (presentor.parked.value == null) {
+    } else if (!look.isParked) {
       _abandonAside();
     }
     _running = true;
     _held = false;
-    _animator = _animatorOf(presentor);
+    _animator = look.animator;
     _add(
       (order, moment) => _visit = TakeVisit(
         order: order,
@@ -385,14 +522,23 @@ class TakeRecorder extends ChangeNotifier {
         key: key,
         slide: slide,
         stage: stage,
-        within: within,
+        within: _played(within),
         entry: entry,
         resumes: resumes,
       ),
     );
     _due.addAll(own);
-    if (presentor.held.value) _restOrNot();
+    final (:isHeld, :isMoving) = _stateOf(look);
+    if (!isMoving) _addLocal(within, isRunning: false, isHeld: isHeld);
   }
+
+  ({bool isHeld, bool isMoving}) _stateOf(_Look look) =>
+      _settled ?? (isHeld: look.isHeld, isMoving: !look.isHeld);
+
+  /// How far into its stage the talk is where [within] was shown last, with the
+  /// time that is played since.
+  Duration _played(Duration within) =>
+      _at!.slide < _presentor!.slides.length ? within + _lead : within;
 
   /// What [at] shows. Past the last slide, that slide stays at its end.
   static ({int slide, int stage, Duration within}) _shown(
@@ -413,18 +559,18 @@ class TakeRecorder extends ChangeNotifier {
 
   /// The cues told with the move to the stage of [key], before the move
   /// itself was: from the last cue of that stage in this turn on.
-  List<_DueCue> _cuesOf(String key) {
-    if (!_burstOpen) return const [];
+  List<_DueCue> _cuesOf(String key, int? burst) {
     final first = _due.lastIndexWhere(
       (cue) =>
-          cue.burst == _burst && cue.kind == StudioKind.stage && cue.key == key,
+          cue.burst == burst && cue.kind == StudioKind.stage && cue.key == key,
     );
     return first < 0 ? const [] : _due.sublist(first);
   }
 
-  void _parked() {
-    final presentor = _presentor!;
-    if (presentor.parked.value == null || _visit == null) return;
+  void _parked() => _happens(_setAside, leaves: true);
+
+  void _setAside(_Look look) {
+    if (!look.isParked || _visit == null) return;
     _playDue();
     final now = _now;
     _aside = _Aside(
@@ -444,56 +590,75 @@ class TakeRecorder extends ChangeNotifier {
   }
 
   /// The moment of the take that what is due is counted to.
-  Duration get _now => _heldAt ?? _watch.elapsed;
+  Duration get _now => _stillAt ?? _clock;
 
+  /// Between two ticks the next one tells how long it really was so.
   void _heldOrNot() {
     final presentor = _presentor!;
-    final now = _watch.elapsed - presentor.heldAgo;
-    final at = now > _last ? now : _last;
-    _standStill(at);
-    final animator = _animatorOf(presentor);
+    if (!presentor.ticking.value) return;
+    _standStill(_watch.elapsed);
+    final look = _look();
     final isMoving =
-        animator != _animator || (animator?.stage ?? 0) != _at!.stage;
-    if (!isMoving) _restOrNot(at);
+        look.animator != _animator || (look.animator?.stage ?? 0) != _at!.stage;
+    if (!isMoving) _restOrNot(look);
   }
 
   /// Has what is due stand still from [at] when the talk is held, and go on
   /// from there when it no longer is.
   void _standStill(Duration at) {
-    final since = _heldAt;
-    if (_presentor!.held.value == (since != null)) return;
-    if (since == null) {
-      _heldAt = at;
-      return _playDue();
-    }
-    _heldAt = null;
+    if (!_presentor!.held.value) return _goOn(at);
+    if (_stillAt != null) return;
+    _stillAt = at;
+    _playDue();
+  }
+
+  void _goOn(Duration at) {
+    final since = _stillAt;
+    if (since == null) return;
+    _stillAt = null;
     for (final (index, cue) in _due.indexed) {
       _due[index] = cue.movedTo(cue.at + (at - since));
     }
   }
 
+  void _awakeOrNot() {
+    if (_presentor!.ticking.value) return _restOrNot(_look());
+    _see();
+  }
+
   /// Records that the stage shown stopped or went on, when it did.
-  void _restOrNot([Duration? at]) {
-    final held = _presentor!.held.value;
-    final running = _presentor!.awake.value && !held;
-    if ((running, held) != (_running, _held)) _local(at);
+  void _restOrNot(_Look look) {
+    final running = look.isAwake && !look.isHeld;
+    if ((running, look.isHeld) != (_running, _held)) _local(look);
   }
 
   /// Records how far the stage shown is, and whether it goes on.
-  void _local([Duration? at]) {
+  void _local(_Look look) {
+    final (:isHeld, :isMoving) = _stateOf(look);
+    _addLocal(
+      _played(look.shown.within),
+      isRunning: look.isAwake && isMoving,
+      isHeld: isHeld,
+    );
+  }
+
+  void _addLocal(
+    Duration within, {
+    required bool isRunning,
+    required bool isHeld,
+    Duration? at,
+  }) {
     _playDue();
-    final presentor = _presentor!;
-    _held = presentor.held.value;
-    _running = presentor.awake.value && !_held;
-    final within = _shown(presentor, _at!).within;
+    _running = isRunning;
+    _held = isHeld;
     _add(
       (order, moment) => TakeLocal(
         order: order,
         at: moment,
         visit: _visit!.id,
         within: within,
-        running: _running,
-        held: _held,
+        running: isRunning,
+        held: isHeld,
       ),
       at,
     );
@@ -503,21 +668,27 @@ class TakeRecorder extends ChangeNotifier {
     final paused = _presentor!.talkClock.state == TalkClockState.paused;
     if (paused == _paused) return;
     _paused = paused;
-    _playDue();
-    _add((order, at) => TakePause(order: order, at: at, paused: paused));
+    _happens((_) {
+      _playDue();
+      _add((order, at) => TakePause(order: order, at: at, paused: paused));
+    });
   }
 
   /// Next was pressed while the stage still moved: it stands at its end once
   /// this turn is over, and what it still had to play is cut.
   void _hurry() {
-    _playDue();
-    _cut(_due);
     _hurrying = true;
-    final visit = _visit;
+    TakeVisit? visit;
+    _happens(leaves: true, (_) {
+      _playDue();
+      _cut(_due);
+      visit = _visit;
+    });
     scheduleMicrotask(() {
       _hurrying = false;
-      if (_visit != visit || _presentor == null) return;
-      _local();
+      _happens((look) {
+        if (_visit == visit) _local(look);
+      });
     });
   }
 
@@ -526,7 +697,7 @@ class TakeRecorder extends ChangeNotifier {
       case PresentationCue(:final cue, isReview: false):
         _cued(cue);
       case PresentationWithdrawal(:final keys):
-        _withdraw(keys);
+        _happens((_) => _withdraw(keys));
       case PresentationHurry():
         _hurry();
       case PresentationCue() || PresentationScriptEvent():
@@ -539,18 +710,18 @@ class TakeRecorder extends ChangeNotifier {
       _burst++;
       scheduleMicrotask(() => _burstOpen = false);
     }
-    final due = _DueCue(
-      cue.key,
-      cue.kind,
-      _now + (cue.at - _presentor!.elapsed),
-      _burst,
-    );
-    if (_hurrying &&
-        cue.kind != StudioKind.stage &&
-        ScriptKey.isWithin(cue.key, _visit!.key)) {
-      return _cut([due]);
-    }
-    _due.add(due);
+    final (burst, hurrying) = (_burst, _hurrying);
+    final left = cue.at - _presentor!.elapsed;
+    _happens((_) {
+      final at = (_stillAt ?? _clock - _lead) + left;
+      final due = _DueCue(cue.key, cue.kind, at, burst);
+      if (hurrying &&
+          cue.kind != StudioKind.stage &&
+          ScriptKey.isWithin(cue.key, _visit!.key)) {
+        return _cut([due]);
+      }
+      _due.add(due);
+    });
   }
 
   /// Records the cues whose moment has come.
@@ -620,6 +791,7 @@ class TakeRecorder extends ChangeNotifier {
       _ended = true;
       return;
     }
+    _settleNow();
     _playDue();
     _cut(_due);
     _abandonAside();
@@ -636,6 +808,21 @@ class TakeRecorder extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// What the presentation shows as something happens in it.
+typedef _Look = ({
+  PresentationPosition at,
+  ({int slide, int stage, Duration within}) shown,
+  Duration time,
+  Animator? animator,
+  bool isParked,
+  bool isAwake,
+  bool isHeld,
+  int? burst,
+});
+
+/// Something that happened between two ticks, with what writes it.
+typedef _Happening = ({Duration at, bool leaves, VoidCallback record});
 
 /// A cue that was told, with the moment on the take's clock it is due.
 class _DueCue {

@@ -393,11 +393,20 @@ class Presentor with ChangeNotifier {
   ValueListenable<bool> get held => _held;
   final _held = ValueNotifier(false);
 
-  /// How long ago [held] really changed, for who is told that it did. A [tick]
-  /// finds out only as it comes, for all the time since the one before.
+  /// Whether a [tick] is being made. It turns true once [held] says of the time
+  /// since the tick before whether the talk stood still in it, and false after
+  /// that time was played.
   @internal
-  Duration get heldAgo => _untold;
-  Duration _untold = Duration.zero;
+  ValueListenable<bool> get ticking => _ticking;
+  final _ticking = ValueNotifier(false);
+
+  /// Whether the next [tick] plays no time, since the presentation rested.
+  @internal
+  bool get isResuming => _resuming;
+
+  /// Whether a [tick] would find now that the talk has to wait ([holdWhile]).
+  @internal
+  bool get isWaiting => _unbuilt > 0 || _waits.any((isWaiting) => isWaiting());
 
   /// Lets the talk stand still while [isWaiting] says that a slide cannot show
   /// yet what plays, such as a scene that still loads ([held]). The callback
@@ -445,7 +454,7 @@ class Presentor with ChangeNotifier {
       if (slow.any((actor) => !_slow.contains(actor))) _unbuilt = 2;
       _slow = slow;
     }
-    final isHeld = _unbuilt > 0 || _waits.any((isWaiting) => isWaiting());
+    final isHeld = isWaiting;
     if (isHeld != _held.value) _tell(() => _held.value = isHeld);
   }
 
@@ -683,10 +692,17 @@ class Presentor with ChangeNotifier {
   /// screen until the next [nextStage].
   void tick(Duration elapsed) {
     if (elapsed < _elapsed) return;
-    final passed = elapsed - _elapsed;
-    _untold = _resuming && _held.value ? Duration.zero : passed;
     _lookIfHeld();
-    _untold = Duration.zero;
+    _ticking.value = true;
+    try {
+      _playTo(elapsed);
+    } finally {
+      _ticking.value = false;
+    }
+  }
+
+  void _playTo(Duration elapsed) {
+    final passed = elapsed - _elapsed;
     final isHeld = _held.value;
     final deltaTime = _resuming || isHeld ? Duration.zero : passed;
     _resuming = false;
@@ -1199,6 +1215,7 @@ class Presentor with ChangeNotifier {
     _position.dispose();
     _parkedAt.dispose();
     _held.dispose();
+    _ticking.dispose();
     _listeners.clear();
     _awake.dispose();
     super.dispose();

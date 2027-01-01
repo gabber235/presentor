@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 import "dart:math";
 
@@ -173,6 +174,15 @@ class _Show {
     time: presentor.stageTime,
   ));
 
+  /// Has [happen] come [after] the last frame and that long before the next,
+  /// so nobody sees what it did until then.
+  Future<void> between(VoidCallback happen, {required Duration after}) async {
+    pass(after);
+    happen();
+    await Future<void>.value();
+    pass(after);
+  }
+
   /// Lets [time] pass without a frame.
   void pass(Duration time) {
     _shown += time;
@@ -208,49 +218,90 @@ class _Show {
     _look();
   }
 
+  static const _slack = Duration(milliseconds: 50);
+
+  static bool _isAt(_Seen live, TakeVisit visit, Duration within) =>
+      live.position == PresentationPosition(visit.slide, visit.stage) &&
+      (live.time - within).abs() < _slack;
+
   /// Expects the take to show at every moment what the audience saw, and each
   /// cue when they heard it, but for two frames.
   void expectAsLive() {
-    const slack = Duration(milliseconds: 50);
+    expectComplete();
+    final take = memory.take;
+    final stages = {for (final visit in take.visits) visit.key: visit};
+    expect(
+      [
+        for (final cue in take.records.whereType<TakeCue>())
+          if (cue.reached)
+            if (!seen.any(
+                  (live) =>
+                      (live.at - cue.at).abs() <= 30.ms &&
+                      _isAt(
+                        live,
+                        stages[cue.key.stageKey]!,
+                        _offsetOf(cue.key),
+                      ),
+                ) &&
+                !_passed(cue, stages[cue.key.stageKey]!))
+              "${cue.key} at ${cue.at}",
+      ],
+      isEmpty,
+      reason: "A take should play a cue where the audience heard it",
+    );
+  }
+
+  /// Expects the take to show at every moment what the audience saw, with every
+  /// cue they were to hear.
+  void expectComplete() {
     final take = ResolvedTake(memory.take);
-    bool isAt(_Seen live, TakeVisit visit, Duration within) =>
-        live.position == PresentationPosition(visit.slide, visit.stage) &&
-        (live.time - within).abs() < slack;
     expect(
       [
         for (final live in {for (final live in seen) live.at: live}.values)
-          if (live.position.slide < slides.length)
+          if (live.position.slide < slides.length && live.at < take.length)
             if (take.shownAt(live.at) case (
               :final visit,
               :final within,
-            ) when !isAt(live, visit, within))
+            ) when !_isAt(live, visit, within))
               "${live.at}: ${live.position} at ${live.time} was seen, "
                   "${visit.key} at $within was recorded",
       ],
       isEmpty,
       reason: "A take should show what the audience saw",
     );
-    final stages = {for (final visit in take.take.visits) visit.key: visit};
     final cues = take.take.records.whereType<TakeCue>();
-    expect(
-      [
-        for (final cue in cues)
-          if (cue.reached)
-            if (!seen.any(
-              (live) =>
-                  (live.at - cue.at).abs() <= 30.ms &&
-                  isAt(live, stages[cue.key.stageKey]!, _offsetOf(cue.key)),
-            ))
-              "${cue.key} at ${cue.at}",
-      ],
-      isEmpty,
-      reason: "A take should play a cue where the audience heard it",
-    );
     expect(
       [for (final cue in cues) cue.key]..sort(),
       told..sort(),
       reason: "Every cue should be in the take once",
     );
+  }
+
+  /// Whether [cue] of [stage] came by between two frames that both were seen.
+  /// A stage that begins in between plays all the time since the frame before,
+  /// also when it is left again. The one before it plays on or stands still.
+  bool _passed(TakeCue cue, TakeVisit stage) {
+    final at = PresentationPosition(stage.slide, stage.stage);
+    final offset = _offsetOf(cue.key);
+    for (var index = 1; index < seen.length; index++) {
+      final (before, after) = (seen[index - 1], seen[index]);
+      if (cue.at < before.at - _slack || cue.at > after.at + _slack) continue;
+      final begun = memory.take.visits.where(
+        (visit) => visit.at > before.at && visit.at <= after.at,
+      );
+      if (offset <= after.at - before.at &&
+          begun.any((visit) => visit.key == stage.key)) {
+        return true;
+      }
+      final left = offset - before.time;
+      final isNow = [left, cue.at - before.at - left];
+      if (before.position == at && isNow.any((it) => it.abs() < _slack)) {
+        return true;
+      }
+      if (after.position != at || offset > after.time + _slack) continue;
+      if (begun.isNotEmpty || offset >= before.time - _slack) return true;
+    }
+    return false;
   }
 
   static Duration _offsetOf(String key) => _ends.entries
@@ -490,6 +541,214 @@ void main() {
         isEmpty,
         reason: "a scoreboard glides on while the talk waits, as it does live",
       );
+    });
+
+    for (final cancels in [false, true]) {
+      test(
+        "moves no mark when ${cancels ? "something is stopped" : "an award is "
+                  "given"} before the frame that tells of the wait",
+        () async {
+          final show = _Show()..watched();
+          late final String award;
+          void accept() => award = show.recorder.accept(
+            operation: "award@1",
+            result: const {"score": 1},
+          );
+          await show.run(() async {
+            if (cancels) accept();
+            await show.play(40.ms);
+            show.isReady = false;
+            await show.between(
+              after: 500.ms,
+              cancels
+                  ? () => show.recorder.cancel(award, reason: "left")
+                  : accept,
+            );
+            await show.play(Duration.zero);
+            expect(
+              show.presentor.held.value,
+              isTrue,
+              reason: "The frame should find out that the talk waits",
+            );
+            show.isReady = true;
+            await show.play(500.ms);
+          });
+          final take = show.memory.take;
+          final record = take.records.singleWhere(
+            (record) => cancels ? record is TakeCancel : record is TakeOutcome,
+          );
+          expect(
+            record.at,
+            540.ms,
+            reason: "It should keep the moment it happened",
+          );
+          expect(
+            take.withinAt(take.visits.first, 300.ms),
+            lessThan(50.ms),
+            reason: "The stage stood still since the last frame",
+          );
+          expect(
+            take.records
+                .whereType<TakeCue>()
+                .singleWhere((cue) => cue.key == ScriptKey.end("one/rise/burn"))
+                .at,
+            greaterThan(1150.ms),
+            reason: "The beat should end as much later as the talk waited",
+          );
+          show.expectAsLive();
+        },
+      );
+    }
+
+    final ways = <String, void Function(_Show show)>{
+      "an outcome": (show) =>
+          show.recorder.accept(operation: "award@1", result: const {}),
+      "something live only": (show) => show.recorder.liveOnly("A camera"),
+      "a pause": (show) => show.presentor.talkClock.pause(),
+      "next": (show) => show.presentor.nextStage(),
+      "back": (show) => show.presentor.previousStage(),
+      "a jump": (show) =>
+          show.presentor.jumpTo(const PresentationPosition(1, 1)),
+      "a jump to a start": (show) => show.presentor.jumpTo(
+        const PresentationPosition(1),
+        time: Duration.zero,
+      ),
+      "the next slide": (show) => show.presentor.skipToNextSlide(),
+      "a restart": (show) => show.presentor.restartStage(),
+      "two presses": (show) => show.presentor
+        ..nextStage()
+        ..nextStage(),
+      "a detour": (show) => show.presentor
+        ..previousStage()
+        ..returnToLive(),
+    };
+    final waits = {
+      "the talk starts to wait": (true, false),
+      "the talk stops waiting": (false, true),
+      "the talk goes on waiting": (false, false),
+      "the talk plays": (true, true),
+    };
+    for (final MapEntry(key: moment, value: (before, after)) in waits.entries) {
+      test(
+        "shows what was seen when, as $moment, a late frame hides",
+        () async {
+          for (final MapEntry(key: what, value: happen) in ways.entries) {
+            final show = _Show()..watched();
+            await show.run(() async {
+              await show.play(500.ms);
+              await show.press(show.presentor.nextStage);
+              await show.play(100.ms);
+              show.isReady = before;
+              await show.play(100.ms);
+              show.isReady = after;
+              await show.between(() => happen(show), after: 90.ms);
+              await show.play(300.ms);
+              show.isReady = true;
+              await show.play(1.seconds);
+            });
+            printOnFailure(what);
+            show.expectAsLive();
+          }
+        },
+      );
+
+      test("is complete when it is stopped as $moment", () async {
+        for (final MapEntry(key: what, value: happen) in ways.entries) {
+          final show = _Show()..watched();
+          await show.run(() async {
+            await show.play(500.ms);
+            await show.press(show.presentor.nextStage);
+            await show.play(100.ms);
+            show.isReady = before;
+            await show.play(100.ms);
+            show
+              ..isReady = after
+              ..pass(90.ms);
+            happen(show);
+            show.pass(90.ms);
+            await show.recorder.close();
+          });
+          printOnFailure(what);
+          final records = show.memory.take.records;
+          expect(
+            [records.last, records.last.at, show.memory.isClosed],
+            [isA<TakeEnd>(), show.recorder.elapsed, true],
+            reason: "It should end when it was stopped",
+          );
+          show.expectComplete();
+        }
+      });
+    }
+
+    test("keeps the order of what happened in one wait for a frame", () async {
+      final show = _Show()..watched();
+      await show.run(() async {
+        await show.play(40.ms);
+        show.pass(100.ms);
+        final award = show.recorder.accept(
+          operation: "award@1",
+          result: const {},
+        );
+        show.pass(200.ms);
+        show.recorder.cancel(award, reason: "left");
+        show.presentor.skipToNextSlide();
+        show.pass(50.ms);
+        await show.play(600.ms);
+      });
+      expect(
+        [
+          for (final record in show.memory.take.records)
+            if (record
+                case TakeOutcome() || TakeCancel() || TakeVisit(slide: 1))
+              (record.runtimeType, record.at),
+        ],
+        [(TakeOutcome, 140.ms), (TakeCancel, 340.ms), (TakeVisit, 340.ms)],
+        reason: "Each should have its own moment",
+      );
+      show.expectAsLive();
+    });
+
+    test("keeps a mark before what is live only after it", () async {
+      final show = _Show()..watched();
+      await show.run(() async {
+        await show.play(100.ms);
+        await show.between(
+          () => show.recorder.liveOnly("A camera"),
+          after: 200.ms,
+        );
+        await show.play(300.ms);
+      });
+      expect(
+        show.memory.take.records
+            .whereType<TakeCue>()
+            .singleWhere((cue) => cue.key == ScriptKey.end("one/rise/burn"))
+            .at,
+        lessThan(230.ms),
+        reason: "The beat was over before the camera came on",
+      );
+      show.expectAsLive();
+    });
+
+    test("is recorded as it went, whatever happens between frames", () async {
+      for (var seed = 0; seed < 80; seed++) {
+        final random = Random(seed);
+        final show = _Show(
+          slides: const [_Launch("one"), _Hall(), _Launch("two")],
+        )..watched();
+        final happen = ways.values.toList();
+        await show.run(() async {
+          for (var step = 0; step < 40; step++) {
+            if (random.nextInt(3) == 0) show.isReady = !show.isReady;
+            await show.between(
+              () => happen[random.nextInt(happen.length)](show),
+              after: (10 + random.nextInt(20) * 10).ms,
+            );
+            await show.play((random.nextInt(25) * 10).ms);
+          }
+        });
+        printOnFailure("seed $seed");
+        show.expectAsLive();
+      }
     });
 
     test("is recorded as it went, whatever happens", () async {
@@ -980,6 +1239,7 @@ void main() {
       );
       player.advance(500.ms);
       handle.cancel();
+      unawaited(show.recorder.close());
       final outcome = show.memory.records.whereType<TakeOutcome>().single;
       expect(outcome.result, const {
         "prize": 7,
