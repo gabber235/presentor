@@ -12,7 +12,9 @@
 #            counts
 #   --list   only tell what would run
 #
-# The parts run side by side, the longest first; CHECK_JOBS sets how many at once.
+# The parts run side by side, the longest first. Together they start no more
+# workers than there are cores, as a busy machine makes tests run into their time
+# limit; CHECK_CORES sets another number of cores.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -45,21 +47,30 @@ else
   .github/scripts/affected_tests.sh "$logs/changed" >"$tests"
 fi
 
+# The cores this may use: a container can have fewer than the machine.
+cores=${CHECK_CORES:-$(getconf _NPROCESSORS_ONLN)}
+if [[ -z ${CHECK_CORES:-} && -r /sys/fs/cgroup/cpu.max ]]; then
+  read -r quota period </sys/fs/cgroup/cpu.max
+  if [[ $quota != max ]] && ((quota / period < cores)); then cores=$((quota / period)); fi
+fi
+if ((cores < 2)); then cores=2; fi
+
 space_flags=(--enable-impeller --enable-flutter-gpu)
 
-# A part, by about how long it takes, its name, the folder it runs in and its
-# command.
-parts=() commands=() lengths=()
+# A part, by about how long it takes, how many cores it takes, its name, the
+# folder it runs in and its command.
+parts=() commands=() lengths=() widths=()
 part() {
   lengths+=("$1")
-  parts+=("$2")
-  shift 2
+  widths+=("$(($2 < cores ? $2 : cores))")
+  parts+=("$3")
+  shift 3
   commands+=("$(printf '%q ' "$@")")
 }
 
 # The tests of one package, by name when only some of them are affected.
 package_part() {
-  local dir=$1 name=$2 tool=flutter flags=(--no-pub) length
+  local dir=$1 name=$2 tool=flutter flags=(--no-pub) length width=2 workers
   shift 2
   local wanted=() count
   while read -r file; do wanted+=("${file#"$dir"/}"); done < <(tests_of "$dir" "$tests")
@@ -67,9 +78,17 @@ package_part() {
   count=$(tests_of "$dir" "$all_tests" | wc -l)
   grep -q "sdk: flutter" "$dir/pubspec.yaml" || { tool=dart flags=(); }
   length=${#wanted[@]}
-  if [[ "$*" == *--enable-flutter-gpu* ]]; then length=$((length * 20)); fi
+  if ((length > 30)); then width=3; fi
+  workers=$width
+  # Without a graphics card, drawing 3D takes about two cores for each worker.
+  if [[ "$*" == *--enable-flutter-gpu* ]]; then
+    length=$((length * 20))
+    width=$((cores / 2 > 2 ? cores / 2 : 2))
+    workers=$((width / 2))
+  fi
   if ((${#wanted[@]} == count)); then wanted=(); fi
-  part "$length" "$name" "$dir" "$tool" test "${flags[@]}" --reporter failures-only "$@" "${wanted[@]}"
+  part "$length" "$width" "$name" "$dir" "$tool" test "${flags[@]}" --concurrency "$workers" \
+    --reporter failures-only "$@" "${wanted[@]}"
 }
 
 packages=$(echo .; sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - ([^ ]+)$/\1/p')
@@ -84,9 +103,9 @@ mapfile -t dart_files < <(while read -r file; do
   if [[ $file == *.dart && -f $file ]]; then echo "$file"; fi
 done <"$logs/changed")
 if ((${#dart_files[@]})); then
-  part 20 format . dart format --output=none --set-exit-if-changed "${dart_files[@]}"
+  part 20 1 format . dart format --output=none --set-exit-if-changed "${dart_files[@]}"
 fi
-if [[ -s $logs/changed ]]; then part 30 analyze . flutter analyze --no-pub; fi
+if [[ -s $logs/changed ]]; then part 30 2 analyze . flutter analyze --no-pub; fi
 for dir in $packages; do
   name=${dir//\//_}
   [[ $dir == . ]] && name=presentor
@@ -142,16 +161,17 @@ run_command() {
     "$(tail -n 15 "$logs/$name.log" | sed 's/^/        /')"
 }
 
-cores=$(getconf _NPROCESSORS_ONLN)
-jobs=${CHECK_JOBS:-$((cores / 4 > 1 ? cores / 4 : 1))}
-running=0
+# One line in the pipe is one free core.
+mkfifo "$logs/free"
+exec 8<>"$logs/free"
+give_back() { for ((i = 0; i < $1; i++)); do echo >&8; done; }
+give_back "$cores"
 for at in "${order[@]}"; do
-  if ((running >= jobs)); then
-    wait -n || true
-    running=$((running - 1))
-  fi
-  run_part "${parts[at]}" "${commands[at]}" &
-  running=$((running + 1))
+  for ((i = 0; i < widths[at]; i++)); do read -r -u 8; done
+  {
+    run_part "${parts[at]}" "${commands[at]}"
+    give_back "${widths[at]}"
+  } &
 done
 wait
 
