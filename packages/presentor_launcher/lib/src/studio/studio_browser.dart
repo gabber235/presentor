@@ -18,6 +18,7 @@ import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
+import "package:presentor_launcher/src/studio/typed_dialog.dart";
 
 part "studio_browser_rows.dart";
 part "studio_media.dart";

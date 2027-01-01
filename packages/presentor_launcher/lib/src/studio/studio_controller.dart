@@ -31,6 +31,7 @@ part "studio_knobs.dart";
 part "studio_notes.dart";
 part "studio_playing.dart";
 part "studio_seen.dart";
+part "studio_typing.dart";
 part "studio_timing_edits.dart";
 part "studio_words.dart";
 
@@ -191,8 +192,11 @@ class StudioController extends ChangeNotifier {
   bool _repairing = false;
   bool _closed = false;
 
-  /// How to keep what is typed in each field that is not left yet.
-  final _typing = <Object, VoidCallback>{};
+  final _typed = <Object, TypedText>{};
+  final _savingTyped = <Future<void>>{};
+  final _unread = <Object, Map<String, UnreadText>>{};
+  final _unreadSince = <Object, SeenTalk>{};
+  int _asks = 0;
 
   /// Whether the studio is closed or closing, after which nothing may be
   /// asked of it.
@@ -644,13 +648,13 @@ class StudioController extends ChangeNotifier {
   /// Takes up what the file has the talk play with, which the edits of its
   /// knobs start from.
   void _readSaved() {
-    _saved = looking
-        ? deck
-              .withStudio(_kept.layer.withLibrary(session.file.library))
-              .playedOverrides
-        : _overrides;
+    _saved = looking ? _playedWith(_kept) : _overrides;
     _tryKnobs();
   }
+
+  Overrides _playedWith(StudioRows rows) => deck
+      .withStudio(rows.layer.withLibrary(session.file.library))
+      .playedOverrides;
 
   void _draw() {
     _targets = _placedStarts = null;
@@ -857,6 +861,7 @@ class StudioController extends ChangeNotifier {
 
   void _notify() {
     if (_disposed) return;
+    if (unreadTexts.isEmpty) _asks = 0;
     notifyListeners();
   }
 
@@ -1134,15 +1139,21 @@ class StudioController extends ChangeNotifier {
 
   /// Whether the studio can be left without losing anything the presenter does
   /// not know of. What is still being typed or dragged is kept first. When that
-  /// cannot be written, [error] says so, and the next time it can be left.
-  /// Edits of a performance that could not be saved need a decision, for which
-  /// [takes] ask ([StudioTakes.asksToSettle]).
+  /// cannot be written, [error] says so, and the next time it can be left. A
+  /// text that does not read is asked about ([StudioTyping.asksAboutText]), and
+  /// so are edits of a performance that could not be saved
+  /// ([StudioTakes.asksToSettle]).
   Future<bool> settle() async {
     final failures = _writeFailures;
     _keepTyped();
-    _keepKnobs();
+    await Future.wait(_savingTyped);
     await _sent();
     if (_writeFailures != failures) return false;
+    if (unreadTexts.isNotEmpty) {
+      _asks++;
+      _notify();
+      return false;
+    }
     return await takes?.settle() ?? true;
   }
 
@@ -1156,7 +1167,6 @@ class StudioController extends ChangeNotifier {
 
   Future<void> _close() async {
     _keepTyped();
-    _keepKnobs();
     _closed = true;
     _try = null;
     _clearAudition();
@@ -1166,6 +1176,7 @@ class StudioController extends ChangeNotifier {
     } on Object catch (error) {
       debugPrint("studio: cannot stop playing: $error");
     }
+    await Future.wait(_savingTyped);
     await _importDone?.future;
     await _voice.close();
     while (_pending.isNotEmpty) {

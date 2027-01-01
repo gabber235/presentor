@@ -182,17 +182,74 @@ class _ClipField extends StatelessWidget {
   }
 }
 
-/// The studio around [context], or null outside one.
-StudioController? _studioAround(BuildContext context) =>
-    context.findAncestorStateOfType<_StudioScreenState>()?._studio;
+/// The screen of the studio around [context].
+_StudioScreenState _screenAround(BuildContext context) =>
+    context.findAncestorStateOfType<_StudioScreenState>()!;
 
-/// The talk as it is before the presenter in the studio around [context], or
-/// null outside one.
-SeenTalk? _seenIn(BuildContext context) => _studioAround(context)?.seen;
+/// A field for one text of what is selected, which [onSubmit] takes or refuses
+/// with a [FormatException]. It is kept on Enter, on leaving the field and when
+/// the studio closes ([TypedText]). Escape puts the text in effect back, and
+/// what does not read stays with the reason.
+class _TypedField extends StatelessWidget {
+  const _TypedField({
+    required this.label,
+    required this.text,
+    required this.onSubmit,
+    this.hint,
+    this.align = TextAlign.start,
+    this.focusNode,
+  });
 
-/// A field that keeps what is typed on Enter, on leaving it and when the studio
-/// closes. Escape puts the value in effect back, and what does not read stays with the reason.
-class _TextEntry extends StatefulWidget {
+  final String label;
+  final String text;
+  final ValueChanged<String> onSubmit;
+  final String? hint;
+  final TextAlign align;
+  final FocusNode? focusNode;
+
+  /// What is typed in the field called [label] of what the inspector around
+  /// [context] is about, or null.
+  static TypedText? typedIn(BuildContext context, String label) {
+    final screen = _screenAround(context);
+    return screen._studio.typedIn((screen._place, label));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = _screenAround(context);
+    final studio = screen._studio;
+    final place = screen._place;
+    final field = (place, label);
+    TypedText begun() => studio.typing(
+      field,
+      label: label,
+      onKeep: (text) => onSubmit(text.trim()),
+      onShow: () => screen._goTo(place),
+    );
+    return KnobEntry<String>(
+      KnobEdit(
+        label: label,
+        value: () => studio.typedIn(field)?.text ?? text,
+        original: () => text,
+        unread: studio.unreadIn(field),
+        onChange: (text) => begun().text = text,
+        onDone: () => studio.typedIn(field)?.keep(),
+        onCancel: () {
+          if (studio.unreadIn(field).isEmpty) studio.typedIn(field)?.drop();
+        },
+      ),
+      key: ValueKey(field),
+      show: (text) => text,
+      read: (text) => text,
+      hint: hint,
+      align: align,
+      focusNode: focusNode,
+    );
+  }
+}
+
+/// A [_TypedField] with its name, where its text comes from and a way back.
+class _TextEntry extends StatelessWidget {
   const _TextEntry({
     required this.label,
     required this.text,
@@ -211,80 +268,39 @@ class _TextEntry extends StatefulWidget {
   final VoidCallback? onReset;
 
   @override
-  State<_TextEntry> createState() => _TextEntryState();
-}
-
-class _TextEntryState extends State<_TextEntry> {
-  /// What was typed and is not in effect yet, and the talk it is typed in.
-  String? _typed;
-  SeenTalk? _seen;
-  StudioController? _studio;
-
-  void _begin() {
-    if (_studio != null) return;
-    _seen = _seenIn(context);
-    _studio = _studioAround(context)?..startTyping(this, _keep);
-  }
-
-  void _keep() {
-    final typed = _typed;
-    if (typed == null) return _drop();
-    void submit() => widget.onSubmit(typed.trim());
-    try {
-      _seen == null ? submit() : _seen!.edit(submit);
-    } on FormatException {
-      if (mounted) rethrow;
-    }
-    _drop();
-  }
-
-  void _drop() {
-    _studio?.endTyping(this);
-    _typed = _seen = _studio = null;
-  }
-
-  @override
   Widget build(BuildContext context) {
     final inline = const {
       "Start",
       "Offset",
       "Plays",
       "Fade over",
-    }.contains(widget.label);
-    final label = Row(
+    }.contains(label);
+    final name = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(widget.label, style: 12.0.chrome(color: ChromeColors.muted)),
-        if (widget.note case final note?)
+        Text(label, style: 12.0.chrome(color: ChromeColors.muted)),
+        if (note case final note?)
           Text(" ($note)", style: 12.0.chrome(color: ChromeColors.muted)),
-        if (widget.onReset case final reset?) ...[
+        if (onReset case final reset?) ...[
           const SizedBox(width: 8),
           GestureDetector(
-            onTap: reset,
+            onTap: () {
+              _TypedField.typedIn(context, label)?.drop();
+              reset();
+            },
             child: Text(
-              widget.note == null ? "Reset" : "use code",
+              note == null ? "Reset" : "use code",
               style: 12.0.chrome(color: StudioColors.accent),
             ),
           ),
         ],
       ],
     );
-    final input = KnobEntry<String>(
-      KnobEdit(
-        label: widget.label,
-        value: () => _typed ?? widget.text,
-        original: () => widget.text,
-        onStart: _begin,
-        onChange: (text) {
-          _begin();
-          _typed = text;
-        },
-        onDone: _keep,
-        onCancel: _drop,
-      ),
-      show: (text) => text,
-      read: (text) => text,
-      hint: widget.hint,
+    final input = _TypedField(
+      label: label,
+      text: text,
+      onSubmit: onSubmit,
+      hint: hint,
       align: inline ? TextAlign.end : TextAlign.start,
     );
     return Padding(
@@ -293,14 +309,55 @@ class _TextEntryState extends State<_TextEntry> {
           ? Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                SizedBox(width: 66, child: label),
+                SizedBox(width: 66, child: name),
                 Expanded(child: input),
               ],
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [label, const SizedBox(height: 4), input],
+              children: [name, const SizedBox(height: 4), input],
             ),
+    );
+  }
+}
+
+/// The texts that do not read, before Studio is left: each with the reason, a
+/// way to its field and a way to give it up.
+class _UnreadCards extends StatelessWidget {
+  const _UnreadCards();
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = _screenAround(context);
+    final studio = screen._studio;
+    return Column(
+      key: const ValueKey("studio_unread"),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final text in studio.unreadTexts)
+          _ProblemCard(
+            text: [
+              if (text.unread.text.isEmpty ||
+                  text.unread.reason.contains(text.unread.text))
+                "${text.label} is not saved."
+              else
+                '"${text.unread.text}" in ${text.label} is not saved.',
+              text.unread.reason,
+            ].join(" "),
+            actions: [
+              _ChromeButton(
+                key: ValueKey("unread_show:${text.label}"),
+                label: "Correct it",
+                onPressed: () => screen._showUnread(text),
+              ),
+              _ChromeButton(
+                key: ValueKey("unread_drop:${text.label}"),
+                label: "Discard it",
+                onPressed: () => studio.dropUnread(text),
+              ),
+            ],
+          ),
+      ],
     );
   }
 }

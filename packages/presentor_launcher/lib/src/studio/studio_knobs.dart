@@ -4,11 +4,18 @@ part of "studio_controller.dart";
 /// a handle until it is let go, given up on, or goes away. The studio has one
 /// at a time and is the only one to begin and end it.
 class _KnobChange {
-  _KnobChange(this.host, this.knobs, this.start, this.seen, this.rules);
+  _KnobChange(
+    this.host,
+    this.control,
+    this.start,
+    this.seen,
+    this.rules,
+    this.unread,
+  ) : _unreadBefore = {...unread};
 
   /// The control or handle that makes it.
   final Object host;
-  final List<Knob<Object>> knobs;
+  final StudioControl control;
   final KnobValues start;
   late KnobValues now = start;
 
@@ -19,9 +26,19 @@ class _KnobChange {
   /// was for the slide on which the change began.
   final Map<Knob<Object>, PartsRule> rules;
 
+  /// The texts of the control that do not read.
+  final Map<String, UnreadText> unread;
+  final Map<String, UnreadText> _unreadBefore;
+
+  /// Whether what was typed last in this change does not read, so there is
+  /// nothing to keep.
+  bool get isUnread => unread.entries.any(
+    (text) => !identical(_unreadBefore[text.key], text.value),
+  );
+
   /// The knobs that are changed: what another process writes to the others
   /// in the meantime stays.
-  Iterable<Knob<Object>> get changed => knobs.where(
+  Iterable<Knob<Object>> get changed => control.knobs.where(
     (knob) => !StudioKnobs._same(now.savedOf(knob), start.savedOf(knob)),
   );
 }
@@ -100,8 +117,9 @@ extension StudioKnobs on StudioController {
       },
       original: () => _valuesIn(deck.overrides, control.knobs),
       problem: () => _problemsOf(control),
-      onStart: () => _startKnobs(by, control.knobs),
-      onChange: (values) => _changeKnobs(by, control.knobs, values),
+      unread: unreadIn(control),
+      onStart: () => _startKnobs(by, control),
+      onChange: (values) => _changeKnobs(by, control, values),
       onDone: () => _endKnobs(by),
       onCancel: () => _endKnobs(by, keep: false),
     );
@@ -129,24 +147,36 @@ extension StudioKnobs on StudioController {
         (knob) => overrides.valueOf(StudioSetting.knob, knob.name),
       );
 
-  void _startKnobs(Object host, List<Knob<Object>> knobs) {
+  /// A change that corrects a text that did not read goes on from the talk that
+  /// text was typed in.
+  void _startKnobs(Object host, StudioControl control) {
     if (recording || _closed || _givenUp == host) return;
     if (_knobChange?.host == host) return;
     _keepKnobs();
     look(null);
-    _knobChange = _KnobChange(host, knobs, _valuesIn(_saved, knobs), seen, {
-      for (final knob in knobs)
-        if (knob.kind case final PartsKind<Object> kind)
-          knob: kind.ruleIn(slideData?.signals.read),
-    });
+    final unread = unreadIn(control);
+    final since = unread.isEmpty ? null : _unreadSince[control];
+    final before = since == null ? _saved : _playedWith(since._rows);
+    _knobChange = _KnobChange(
+      host,
+      control,
+      _valuesIn(before, control.knobs),
+      since ?? seen,
+      {
+        for (final knob in control.knobs)
+          if (knob.kind case final PartsKind<Object> kind)
+            knob: kind.ruleIn(slideData?.signals.read),
+      },
+      unread,
+    );
     cancelGesture = () {
       _endKnobs(host, keep: false);
       _givenUp = host;
     };
   }
 
-  void _changeKnobs(Object host, List<Knob<Object>> knobs, KnobValues values) {
-    _startKnobs(host, knobs);
+  void _changeKnobs(Object host, StudioControl control, KnobValues values) {
+    _startKnobs(host, control);
     final change = _knobChange;
     if (change == null || change.host != host) return;
     if (identical(change.now, change.start)) {
@@ -162,20 +192,24 @@ extension StudioKnobs on StudioController {
   /// over as well, so the next one counts again.
   void _endKnobs(Object host, {bool keep = true}) {
     if (_givenUp == host) _givenUp = null;
-    if (_knobChange?.host != host) return;
-    if (keep) return _keepKnobs();
+    final change = _knobChange;
+    if (change == null || change.host != host) return;
+    if (keep && !change.isUnread) return _keepKnobs();
+    if (change.isUnread) _unreadSince[change.control] = change.seen;
     _knobChange = cancelGesture = null;
     _tryKnobs();
     if (_ahead == null) _pin = null;
     _notify();
   }
 
-  /// Writes the change that goes on, if any, and ends it.
+  /// Writes the change that goes on, if any, and ends it. One whose text does
+  /// not read is given up, and the text stays.
   void _keepKnobs() {
     final change = _knobChange;
     if (change == null) return;
+    if (change.isUnread) return _endKnobs(change.host);
     _knobChange = cancelGesture = null;
-    final code = _valuesIn(deck.overrides, change.knobs);
+    final code = _valuesIn(deck.overrides, change.control.knobs);
     final edits = [
       for (final knob in change.changed)
         RowEdit.cell(

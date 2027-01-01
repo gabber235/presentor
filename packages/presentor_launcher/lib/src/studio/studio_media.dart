@@ -210,33 +210,22 @@ class _MediaState extends State<_Media> {
     return descending ? result.reversed.toList() : result;
   }
 
-  Future<String?> _ask(String title, String initial) async {
-    var value = initial;
-    return showDialog<String>(
+  /// Asks for a text, starting with [initial], and has [onAnswer] save it.
+  void _ask(
+    String title,
+    String initial,
+    Future<void> Function(String answer) onAnswer,
+  ) => unawaited(
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: _panel,
-        title: Text(title, style: 16.0.chrome(weight: 600)),
-        content: TextFormField(
-          initialValue: initial,
-          autofocus: true,
-          style: 14.0.chrome(),
-          onChanged: (v) => value = v,
-          onFieldSubmitted: (v) => Navigator.pop(context, v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel"),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, value),
-            child: const Text("Save"),
-          ),
-        ],
+      builder: (_) => _AskDialog(
+        studio: widget.studio,
+        title: title,
+        initial: initial,
+        onAnswer: onAnswer,
       ),
-    );
-  }
+    ),
+  );
 
   Future<void> _save(
     Set<String> ids,
@@ -281,33 +270,34 @@ class _MediaState extends State<_Media> {
     if (selecting) checked.retainAll(unsaved.keys);
   }
 
-  Future<void> _edit(Set<String> ids, {bool collections = false}) async {
+  void _edit(Set<String> ids, {bool collections = false}) {
     final batch = ids.length > 1;
     final first = ids.first;
     final initial = collections ? labels[first]!.collections : tags(first);
     final name = collections ? "collections" : "tags";
-    final answer = await _ask(
+    _ask(
       "${batch ? 'Add' : 'Edit'} $name · comma separated",
       batch ? "" : initial.join(", "),
+      (answer) async {
+        final words = answer
+            .split(",")
+            .map((v) => v.trim())
+            .where((v) => v.isNotEmpty)
+            .toSet();
+        final removed = batch ? const <String>{} : initial.difference(words);
+        final added = batch ? words : words.difference(initial);
+        await _save(ids, (h, kept) {
+          if (collections) {
+            return kept.copyWith(
+              collections: {...kept.collections.difference(removed), ...added},
+            );
+          }
+          return kept.copyWith(
+            tags: {...index.tagsIn(h, kept).difference(removed), ...added},
+          );
+        });
+      },
     );
-    if (answer == null || !mounted) return;
-    final words = answer
-        .split(",")
-        .map((v) => v.trim())
-        .where((v) => v.isNotEmpty)
-        .toSet();
-    final removed = batch ? const <String>{} : initial.difference(words);
-    final added = batch ? words : words.difference(initial);
-    await _save(ids, (h, kept) {
-      if (collections) {
-        return kept.copyWith(
-          collections: {...kept.collections.difference(removed), ...added},
-        );
-      }
-      return kept.copyWith(
-        tags: {...index.tagsIn(h, kept).difference(removed), ...added},
-      );
-    });
   }
 
   Widget _action(String title, VoidCallback? run, {bool active = false}) =>
@@ -807,4 +797,68 @@ class _MediaState extends State<_Media> {
   }
 
   void _redraw(VoidCallback change) => setState(change);
+}
+
+/// Asks for one text. It is saved on Enter and by the button, and when the
+/// studio closes around it with another text than it opened with.
+class _AskDialog extends StatefulWidget {
+  const _AskDialog({
+    required this.studio,
+    required this.title,
+    required this.initial,
+    required this.onAnswer,
+  });
+
+  final StudioController studio;
+  final String title;
+  final String initial;
+  final Future<void> Function(String answer) onAnswer;
+
+  @override
+  State<_AskDialog> createState() => _AskDialogState();
+}
+
+class _AskDialogState extends State<_AskDialog> with TypedDialog {
+  late final _text = TextEditingController(text: widget.initial);
+  bool _isSaved = false;
+
+  @override
+  StudioController get typedFor => widget.studio;
+
+  @override
+  String get typedLabel => widget.title;
+
+  @override
+  FutureOr<void> keepTyped(String text) =>
+      _isSaved || _text.text != widget.initial
+      ? widget.onAnswer(_text.text)
+      : null;
+
+  void _save() {
+    _isSaved = true;
+    typed.keep();
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: _panel,
+    title: Text(widget.title, style: 16.0.chrome(weight: 600)),
+    content: TextField(
+      controller: _text,
+      autofocus: true,
+      style: 14.0.chrome(),
+      onEditingComplete: () {},
+      onSubmitted: (_) => _save(),
+    ),
+    actions: [
+      TextButton(onPressed: typed.drop, child: const Text("Cancel")),
+      TextButton(onPressed: _save, child: const Text("Save")),
+    ],
+  );
 }

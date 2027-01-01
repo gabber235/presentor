@@ -1,8 +1,22 @@
 import "dart:async";
 
 import "package:collection/collection.dart";
+import "package:flutter/foundation.dart" show internal;
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
+
+/// What someone typed in the field of a value and that does not read.
+@immutable
+class UnreadText {
+  /// Creates [text], which does not read for [reason].
+  const UnreadText(this.text, this.reason);
+
+  /// What was typed.
+  final String text;
+
+  /// Why it is not taken, and what would be.
+  final String reason;
+}
 
 /// A value as a control or a handle in Studio changes it: what it is now,
 /// what the code says, and where a change goes.
@@ -34,6 +48,7 @@ class KnobEdit<T extends Object> {
     VoidCallback? onStart,
     String? Function()? problem,
     this.kind,
+    this.unread,
     this.back = "Reset to talk default",
     String? spoken,
   }) : _value = value,
@@ -54,6 +69,13 @@ class KnobEdit<T extends Object> {
   /// What the value is, which gives [KnobControl] its ready control, or null
   /// for a value of several knobs or of no kind.
   final KnobKind<T>? kind;
+
+  /// The texts that were typed for this value and its parts and do not read,
+  /// each by what a screen reader calls it ([spoken]). Whoever gives the edit
+  /// owns them, so they stay when a field goes away, until they are corrected
+  /// or dropped. Without it a field keeps its own text for as long as it is
+  /// there and its value stays the same.
+  final Map<String, UnreadText>? unread;
 
   /// What [reset] does, in words.
   final String back;
@@ -85,11 +107,31 @@ class KnobEdit<T extends Object> {
   /// show, such as when a handle is taken. It ends with [done] or [cancel].
   void start() => _onStart?.call();
 
-  /// Shows [value] without keeping it yet.
-  void change(T value) => _onChange(value);
+  /// Shows [value] without keeping it yet. What was typed for it and does not
+  /// read gives way to it.
+  void change(T value) {
+    unread?.removeWhere(
+      (field, _) => field == spoken || field.startsWith("$spoken, "),
+    );
+    _onChange(value);
+  }
+
+  /// Shows [value], in which only a part is another than it was, so what is
+  /// typed for the other parts stays.
+  @internal
+  void changePart(T value) => _onChange(value);
 
   /// Keeps what was last shown.
   void done() => _onDone();
+
+  /// [done], where there is no field left to show why it is refused.
+  void _doneUnseen() {
+    try {
+      done();
+    } on FormatException {
+      return;
+    }
+  }
 
   /// Puts back what there was before the change.
   void cancel() => _onCancel();
@@ -115,11 +157,12 @@ class KnobEdit<T extends Object> {
     label: label ?? this.label,
     spoken: label == null || label == this.label ? spoken : "$spoken, $label",
     kind: kind,
+    unread: unread,
     back: back,
     value: () => read(value),
     original: () => read(original),
     onStart: start,
-    onChange: (part) => change(write(value, part)),
+    onChange: (part) => changePart(write(value, part)),
     onDone: done,
     onCancel: cancel,
   );
@@ -157,7 +200,7 @@ mixin HoldsEdit<W extends StatefulWidget> on State<W> {
 
   @override
   void dispose() {
-    if (_holds) scheduleMicrotask(keeps ? edit.done : edit.cancel);
+    if (_holds) scheduleMicrotask(keeps ? edit._doneUnseen : edit.cancel);
     super.dispose();
   }
 }

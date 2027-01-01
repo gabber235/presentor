@@ -354,6 +354,46 @@ void main() {
     );
   });
 
+  testWidgets("an outcome that is still being changed keeps Studio open", (
+    tester,
+  ) async {
+    final store = _Store();
+    await tester.perform(store);
+    final studio = tester
+        .widget<StudioScreen>(find.byType(StudioScreen))
+        .controller;
+    final award = tester.takes.resolved.outcomes.first;
+    final amount = find.descendant(
+      of: find.byWidgetPredicate(
+        (widget) => widget is KnobControl && widget.edit.label == "Points",
+      ),
+      matching: find.byType(TextField),
+    );
+    final asks = find.textContaining("This outcome is still open");
+    await tester.tapOn("take_outcome:${award.id}");
+    for (final typed in ["0", "6"]) {
+      await tester.tapOn("take_edit_outcome");
+      await tester.enterText(amount, typed);
+      await tester.pump();
+      expect(
+        await studio.settle(),
+        isFalse,
+        reason: "$typed is neither applied nor canceled",
+      );
+      await tester.pumpAndSettle();
+      expect(asks, findsWidgets, reason: "It should say what it waits for");
+      expect(amount, findsOneWidget, reason: "The window should still be open");
+      await tester.tapOn("outcome_cancel");
+      expect(asks, findsNothing, reason: "It was answered");
+      expect(await studio.settle(), isTrue, reason: "It was given up");
+    }
+    await tester.tapOn("take_edit_outcome");
+    expect(await studio.settle(), isTrue, reason: "Nothing was changed in it");
+    await tester.pumpAndSettle();
+    expect(amount, findsNothing, reason: "The window goes away with it");
+    expect(store.edits, isEmpty, reason: "Nothing was applied");
+  });
+
   testWidgets("preview, cancel and apply a reassigned award as a single edit", (
     tester,
   ) async {

@@ -21,25 +21,24 @@ extension _MediaDetails on _MediaState {
       focus.requestFocus();
       _redraw(() {});
     }, active: range?.start == r.start.ms && range?.end == r.end.ms);
-    Future<void> save() async {
+    void save() {
       if (l == null || range == null) return;
-      final name = (await _ask(
-        "Name this range",
-        "Part ${l.saved.length + 1}",
-      ))?.trim();
-      if (name == null || name.isEmpty || !mounted) return;
-      await _save(
-        {h},
-        (_, kept) => kept.copyWith(
-          saved: {
-            ...kept.saved,
-            name: (
-              start: range.start.inMilliseconds,
-              end: range.end.inMilliseconds,
-            ),
-          },
-        ),
-      );
+      _ask("Name this range", "Part ${l.saved.length + 1}", (answer) async {
+        final name = answer.trim();
+        if (name.isEmpty) return;
+        await _save(
+          {h},
+          (_, kept) => kept.copyWith(
+            saved: {
+              ...kept.saved,
+              name: (
+                start: range.start.inMilliseconds,
+                end: range.end.inMilliseconds,
+              ),
+            },
+          ),
+        );
+      });
     }
 
     final track =

@@ -42,7 +42,10 @@ class _Inspector extends StatelessWidget {
             panel: conflicts,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+              children: [
+                if (studio.asksAboutText > 0) const _UnreadCards(),
+                ...children,
+              ],
             ),
           ),
         ),
