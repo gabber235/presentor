@@ -413,6 +413,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (scene == null || presentor == null || !_isWarm) return;
     final at = _lookedFrom = presentor.position.value;
     final play = presentor.playthrough;
+    if (at.slide >= play.slides.length) return _expect(const []);
     final isLast = at.stage + 1 >= play.stageCount(at.slide);
     if (isLast && at.slide + 1 >= play.slides.length) return _expect(const []);
     final next = Signals(overrides: _signals.overrides)
