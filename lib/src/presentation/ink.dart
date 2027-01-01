@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart" show internal;
 import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
@@ -44,6 +45,15 @@ class SlideInk extends ChangeNotifier {
 
   /// The lines on [slide], each a list of points in the order drawn.
   List<List<Offset>> strokesOf(int slide) => _strokes[slide] ?? const [];
+
+  /// Clears what is drawn at [slide] of a talk of [slides] slides. Past the
+  /// last one it clears the last when nothing is drawn on the end itself,
+  /// since the presenter view goes on showing that slide with its drawing.
+  @internal
+  void clearShown(int slide, {required int slides}) {
+    final isPastLast = slide >= slides && strokesOf(slide).isEmpty;
+    clear(isPastLast ? slides - 1 : slide);
+  }
 
   /// Starts a new line on [slide] at [point].
   void startStroke(int slide, Offset point) {

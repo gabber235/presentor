@@ -207,6 +207,7 @@ extension on WidgetTester {
     TalkTiming Function(Presentor presentor)? timing,
     Clock? clock,
     bool hidden = false,
+    Size canvasSize = const Size(1920, 1080),
   }) async {
     final presentor = Presentor(
       signals: Signals(),
@@ -246,7 +247,7 @@ extension on WidgetTester {
               hidden: hidden,
               child: PresenterView(
                 presentor: presentor,
-                canvasSize: const Size(1920, 1080),
+                canvasSize: canvasSize,
                 audience: audience,
                 ink: ink,
               ),
@@ -485,6 +486,29 @@ void main() {
       sent.last,
       isA<ShowSlides>(),
       reason: "Tapping the blank picture should work like tapping the screen",
+    );
+  });
+
+  testWidgets("the card after the last step has the shape of the slides", (
+    tester,
+  ) async {
+    final (presentor, _) = await tester.pumpPresenterView(
+      slides: const [_QuietSlide()],
+      canvasSize: const Size(2100, 900),
+    );
+    await tester.next(presentor);
+    final card = tester.getSize(
+      find
+          .ancestor(
+            of: find.byIcon(Icons.flag_rounded),
+            matching: find.byType(AspectRatio),
+          )
+          .first,
+    );
+    expect(
+      card.aspectRatio,
+      closeTo(21 / 9, .01),
+      reason: "It stands where the next picture was",
     );
   });
 

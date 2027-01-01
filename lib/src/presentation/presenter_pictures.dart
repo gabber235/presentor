@@ -306,7 +306,7 @@ class PresenterNextPicture extends StatelessWidget {
   Widget build(BuildContext context) {
     final PresenterScene(:presentor, :next, :canvasSize, :title) =
         PresenterScene.of(context);
-    if (next == null) return const _EndCard();
+    if (next == null) return _EndCard(canvasSize.aspectRatio);
     return AspectRatio(
       aspectRatio: canvasSize.aspectRatio,
       child: DecoratedBox(
@@ -332,12 +332,14 @@ class PresenterNextPicture extends StatelessWidget {
 }
 
 class _EndCard extends StatelessWidget {
-  const _EndCard();
+  const _EndCard(this.aspectRatio);
+
+  final double aspectRatio;
 
   @override
   Widget build(BuildContext context) {
     return AspectRatio(
-      aspectRatio: 16 / 9,
+      aspectRatio: aspectRatio,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: ChromeColors.raised,

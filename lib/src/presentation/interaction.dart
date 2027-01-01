@@ -615,7 +615,10 @@ class Interaction extends HookWidget {
               },
             ),
             ClearInk: CallbackAction<ClearInk>(
-              onInvoke: (intent) => ink.clear(presentor.currentSlideIndex),
+              onInvoke: (intent) => ink.clearShown(
+                presentor.currentSlideIndex,
+                slides: presentor.slides.length,
+              ),
             ),
           },
           child: Focus(

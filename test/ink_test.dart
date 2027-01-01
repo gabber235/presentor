@@ -213,6 +213,32 @@ void main() {
     );
   });
 
+  testWidgets("past the last slide C clears what is still shown", (
+    tester,
+  ) async {
+    await tester.pumpDeck();
+    for (var step = 0; step < 4; step++) {
+      await tester.pressKey(LogicalKeyboardKey.pageDown);
+    }
+    tester.ink
+      ..startStroke(1, const Offset(12, 14))
+      ..startStroke(2, const Offset(12, 14));
+    await tester.pressKey(LogicalKeyboardKey.keyC);
+    expect(
+      [
+        for (final slide in [1, 2]) tester.ink.strokesOf(slide).length,
+      ],
+      [1, 0],
+      reason: "A drawing on the end itself should go first",
+    );
+    await tester.pressKey(LogicalKeyboardKey.keyC);
+    expect(
+      tester.ink.strokesOf(1),
+      isEmpty,
+      reason: "The presenter view goes on showing the last slide",
+    );
+  });
+
   testWidgets("a view of its own offers to clear the slide it is on", (
     tester,
   ) async {
