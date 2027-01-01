@@ -30,5 +30,6 @@ dependencies:
   yaml_edit: ^2.2.4
 
 dev_dependencies:
+  analyzer: ^14.7.0
   lints: ^6.0.0
   test: ^1.25.0

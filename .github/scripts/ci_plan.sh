@@ -19,10 +19,9 @@
 #   desktop   true when the app or the command line can have changed on one of
 #             the desktops
 #
-# A pull request that is ready runs everything for a change to the framework, its
-# packages, the lockfile or CI. A draft cannot be merged, so it runs the jobs
-# with a test the change can affect (affected_tests.sh), and the rest once it is
-# ready for review.
+# Every job with a test the change can affect runs (affected_tests.sh). For a draft,
+# which cannot be merged, those are all. A pull request that is ready also runs
+# everything for a change to the framework, its packages, the lockfile or CI.
 #
 # Usage: ci_plan.sh <base ref or sha> [draft], or ci_plan.sh all for everything
 # (pushes to the main branch, the nightly run and manual runs).
@@ -32,14 +31,11 @@ base=${1:?base ref, or all}
 stage=${2:-}
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
-# Every package of the workspace by its name, and every example among them, from
-# the root pubspec.
-declare -A folder_of=()
-talks=()
-while read -r dir; do
-  folder_of[$(sed -nE 's/^name: *([a-z0-9_]+).*/\1/p' "$dir/pubspec.yaml")]=$dir
-  if [[ $dir == examples/* ]]; then talks+=("$dir"); fi
-done < <(sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - ([^ ]+)$/\1/p')
+mapfile -t talks < <(
+  sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - (examples\/[^ ]+)$/\1/p'
+)
+with_3d=$(.github/scripts/space_packages.sh)
+draws_3d() { grep -qxF "$1" <<<"$with_3d"; }
 
 # Examples whose tests take long enough to split over several machines.
 shards_of() {
@@ -68,26 +64,8 @@ matches '^apps/launcher/' && launcher=true
 space=$core
 matches '^third_party/' && space=true
 
-dependencies_of() {
-  sed -n '/^dependencies:/,/^[^ #]/p' "$1/pubspec.yaml" | sed -nE 's/^  ([a-z0-9_]+):.*/\1/p'
-}
-
-# Whether an example draws 3D, itself or through packages of the workspace, as
-# TalksFolder.hasSpace finds it.
-draws_3d() {
-  local open=("$1") seen=' ' dir name
-  while ((${#open[@]})); do
-    dir=${open[-1]}
-    unset 'open[-1]'
-    while read -r name; do
-      [[ $name == presentor_3d ]] && return
-      [[ $seen == *" $name "* ]] && continue
-      seen+="$name "
-      if [[ -n ${folder_of[$name]:-} ]]; then open+=("${folder_of[$name]}"); fi
-    done < <(dependencies_of "$dir")
-  done
-  return 1
-}
+every_package='["cli","launcher","test timing studio video"]'
+every_space_job=$(.github/scripts/space_tests.sh)
 
 selected=()
 scenes=$space
@@ -103,10 +81,10 @@ done
 goldens=false
 if [[ $launcher == true || ${#selected[@]} -gt 0 ]]; then goldens=true; fi
 guard=$launcher
-packages='["cli","launcher","test timing studio video"]'
-[[ $core == true ]] || packages='[]'
-space_jobs=$(.github/scripts/space_tests.sh)
-[[ $space == true ]] || space_jobs='[]'
+packages='[]'
+[[ $core == true ]] && packages=$every_package
+space_jobs='[]'
+[[ $space == true ]] && space_jobs=$every_space_job
 space_example=$space
 install=$core
 devenv=$core
@@ -115,42 +93,52 @@ web=$launcher
 matches '^(examples/|tool/web_check/)' && web=true
 
 if [[ $draft == true ]]; then
+  selected=() packages='[]' space_jobs='[]'
+  core=false goldens=false scenes=false guard=false space_example=false devenv=false
+  install=false web=false
+  matches '^packages/presentor_(cli|studio|timing)/|^\.claude/' && install=true
+  matches '^(lib|assets|apps/launcher|third_party|examples|tool/web_check|packages/presentor_(3d|cli|launcher|video))/' &&
+    web=true
+fi
+
+if [[ $base != all ]]; then
   files=$(mktemp)
   echo "$changed" >"$files"
   affected=$(.github/scripts/affected_tests.sh "$files")
   tests_in() { grep -qE "^$1" <<<"$affected"; }
-  yes_when() { if "$@"; then echo true; else echo false; fi; }
-  core=$(yes_when tests_in 'test/')
-  goldens=$(yes_when tests_in 'apps/launcher/test/goldens_test')
-  scenes=$(yes_when tests_in 'apps/launcher/test/space_')
-  guard=$(yes_when tests_in 'apps/launcher/test/[^gs]|apps/launcher/test/spinning')
-  space_example=$(yes_when tests_in 'packages/presentor_3d/example/test/')
-  packages=$(
-    jq -r '.[]' <<<"$packages" | while read -r names; do
-      kept=()
-      for name in $names; do
-        if tests_in "packages/presentor_$name/test/"; then kept+=("$name"); fi
-      done
-      echo "${kept[*]}"
-    done | jq -cRn '[inputs | select(. != "")]'
-  )
-  space_jobs=$(
-    jq -r '.[]' <<<"$space_jobs" | while read -r job; do
-      while read -r file; do
-        if [[ $file == test/* ]] && tests_in "packages/presentor_3d/$file"; then
-          echo "$job"
-          break
-        fi
-      done < <(cd packages/presentor_3d && ../../.github/scripts/space_tests.sh "$job")
-    done | jq -cRn '[inputs]'
-  )
-  selected=()
+  in_launcher=$(grep '^apps/launcher/test/' <<<"$affected" || true)
+  launcher_tests() { [[ -n $(.github/scripts/tagged_tests.sh "$@" <<<"$in_launcher") ]]; }
+  tests_in 'test/' && core=true
+  launcher_tests '' guard space && goldens=true
+  launcher_tests space && scenes=true
+  launcher_tests guard space && guard=true
+  tests_in 'packages/presentor_3d/example/test/' && space_example=true
   for dir in "${talks[@]}"; do
-    if tests_in "$dir/test/"; then selected+=("$dir"); fi
+    if tests_in "$dir/test/" && [[ " ${selected[*]} " != *" $dir "* ]]; then selected+=("$dir"); fi
   done
-  install=$(yes_when matches '^packages/presentor_(cli|studio|timing)/|^\.claude/')
-  devenv=false
-  web=$(yes_when matches '^(lib|assets|apps/launcher|third_party|examples|tool/web_check|packages/presentor_(3d|cli|launcher|video))/')
+  if [[ $packages == '[]' ]]; then
+    packages=$(
+      jq -r '.[]' <<<"$every_package" | while read -r names; do
+        kept=()
+        for name in $names; do
+          if tests_in "packages/presentor_$name/test/"; then kept+=("$name"); fi
+        done
+        echo "${kept[*]}"
+      done | jq -cRn '[inputs | select(. != "")]'
+    )
+  fi
+  if [[ $space_jobs == '[]' ]]; then
+    space_jobs=$(
+      jq -r '.[]' <<<"$every_space_job" | while read -r job; do
+        while read -r file; do
+          if [[ $file == test/* ]] && tests_in "packages/presentor_3d/$file"; then
+            echo "$job"
+            break
+          fi
+        done < <(cd packages/presentor_3d && ../../.github/scripts/space_tests.sh "$job")
+      done | jq -cRn '[inputs]'
+    )
+  fi
 fi
 
 job_of() {

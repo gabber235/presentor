@@ -620,6 +620,24 @@ void main() {
           );
         }
       });
+
+      test("a sketch by its directives alone", () async {
+        final folder = await made();
+        File(p.join(folder, "room.dart")).writeAsStringSync(
+          'import "package:presentor_3d/presentor_3d.dart";\n',
+        );
+        for (final (text, drawn) in [
+          ('export r"room.dart";\n', true),
+          ("const help = '''\nimport \"room.dart\";\n''';\n", false),
+        ]) {
+          File(p.join(folder, "sketch.dart")).writeAsStringSync(text);
+          expect(
+            await draws(folder, ["shoot", "--sketch", "sketch.dart"]),
+            drawn,
+            reason: "Dart decides what $text takes in",
+          );
+        }
+      });
     });
 
     group("a film of a talk with choices that are still open", () {

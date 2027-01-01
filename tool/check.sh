@@ -68,14 +68,16 @@ part() {
   commands+=("$(printf '%q ' "$@")")
 }
 
-# The tests of one package, by name when only some of them are affected.
+# The tests of one package with the tags <wanted> and without <unwanted>, by name
+# when only some of them are affected.
 package_part() {
-  local dir=$1 name=$2 tool=flutter flags=(--no-pub) length width=2 workers
-  shift 2
+  local dir=$1 name=$2 wanted_tag=$3 unwanted_tag=$4 tool=flutter flags=(--no-pub) length width=2 workers
+  shift 4
   local wanted=() count
-  while read -r file; do wanted+=("${file#"$dir"/}"); done < <(tests_of "$dir" "$tests")
+  tagged() { tests_of "$dir" "$1" | .github/scripts/tagged_tests.sh "$wanted_tag" "$unwanted_tag"; }
+  while read -r file; do wanted+=("${file#"$dir"/}"); done < <(tagged "$tests")
   ((${#wanted[@]})) || return 0
-  count=$(tests_of "$dir" "$all_tests" | wc -l)
+  count=$(tagged "$all_tests" | wc -l)
   grep -q "sdk: flutter" "$dir/pubspec.yaml" || { tool=dart flags=(); }
   length=${#wanted[@]}
   if ((length > 30)); then width=3; fi
@@ -86,6 +88,8 @@ package_part() {
     width=$((cores / 2 > 2 ? cores / 2 : 2))
     workers=$((width / 2))
   fi
+  if [[ -n $wanted_tag ]]; then flags+=(--tags "$wanted_tag"); fi
+  if [[ -n $unwanted_tag ]]; then flags+=(--exclude-tags "$unwanted_tag"); fi
   if ((${#wanted[@]} == count)); then wanted=(); fi
   part "$length" "$width" "$name" "$dir" "$tool" test "${flags[@]}" --concurrency "$workers" \
     --reporter failures-only "$@" "${wanted[@]}"
@@ -106,16 +110,17 @@ if ((${#dart_files[@]})); then
   part 20 1 format . dart format --output=none --set-exit-if-changed "${dart_files[@]}"
 fi
 if [[ -s $logs/changed ]]; then part 30 2 analyze . flutter analyze --no-pub; fi
+with_3d=$(.github/scripts/space_packages.sh)
 for dir in $packages; do
   name=${dir//\//_}
   [[ $dir == . ]] && name=presentor
   if grep -qs "^  space:" "$dir/dart_test.yaml"; then
-    package_part "$dir" "$name" --exclude-tags space
-    package_part "$dir" "$name-3d" --tags space "${space_flags[@]}"
-  elif grep -q "^  presentor_3d:\|^name: presentor_3d$" "$dir/pubspec.yaml"; then
-    package_part "$dir" "$name" "${space_flags[@]}"
+    package_part "$dir" "$name" '' space
+    package_part "$dir" "$name-3d" space '' "${space_flags[@]}"
+  elif grep -qxF "$dir" <<<"$with_3d"; then
+    package_part "$dir" "$name" '' '' "${space_flags[@]}"
   else
-    package_part "$dir" "$name"
+    package_part "$dir" "$name" '' ''
   fi
 done
 
@@ -134,6 +139,7 @@ flutter pub get --enforce-lockfile >"$logs/packages.log" 2>&1 || {
   cat "$logs/packages.log"
   exit 1
 }
+.github/scripts/recheck_hooks.sh
 
 run_part() {
   local name=$1 folder busy=''

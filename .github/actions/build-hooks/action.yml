@@ -28,10 +28,10 @@ runs:
           echo "END"
         } >> "$GITHUB_OUTPUT"
 
-    # An old file is built anew and never used: the hook runner keeps a hash of
-    # the content of every source and every output, and the 3D engine stamps each
-    # shader with its compiler and the content of its sources. Both stand in one
-    # entry, since the runner does not know the shaders are its output.
+    # An entry of an older lockfile or older shaders is used too, since most of it
+    # is still right. The hooks compare the content of every source with what they
+    # made it from, and build anew what differs (recheck_hooks.sh). Both stand in
+    # one entry, since the runner does not know the shaders are its output.
     - if: inputs.keep == 'true'
       uses: actions/cache@v4
       with:
@@ -44,3 +44,5 @@ runs:
         path: ${{ steps.entry.outputs.paths }}
         key: ${{ steps.entry.outputs.start }}${{ hashFiles('pubspec.lock', 'third_party/scene3d/**', 'packages/presentor_3d/shaders/**', 'packages/presentor_3d/hook/**') }}
         restore-keys: ${{ steps.entry.outputs.start }}
+    - shell: bash
+      run: .github/scripts/recheck_hooks.sh

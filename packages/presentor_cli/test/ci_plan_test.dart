@@ -6,9 +6,13 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/doctor/space_checks.dart";
+import "package:presentor_cli/src/talks_folder.dart";
 import "package:test/test.dart";
 
-final _scripts = p.normalize(p.absolute("../../.github/scripts"));
+final _repository = p.normalize(p.absolute("../.."));
+final _scripts = p.join(_repository, ".github", "scripts");
+final _check = p.join(_repository, "tool", "check.sh");
 
 void main() {
   late Directory root;
@@ -40,13 +44,12 @@ void main() {
     root = Directory.systemTemp.createTempSync("ci_plan");
     addTearDown(() => root.deleteSync(recursive: true));
     for (final script in [
-      "ci_plan.sh",
-      "affected_tests.sh",
-      "space_tests.sh",
+      for (final script in Directory(_scripts).listSync()) script.path,
+      _check,
     ]) {
-      final copy = p.join(root.path, ".github", "scripts", script);
+      final copy = p.join(root.path, p.relative(script, from: _repository));
       Directory(p.dirname(copy)).createSync(recursive: true);
-      File(p.join(_scripts, script)).copySync(copy);
+      File(script).copySync(copy);
     }
     void package(String folder, {List<String> needs = const []}) => write(
       "$folder/pubspec.yaml",
@@ -56,6 +59,7 @@ void main() {
           "dev_dependencies:\n  test: any\n",
     );
     const folders = {
+      "apps/launcher": <String>[],
       "packages/presentor_3d": <String>[],
       "packages/presentor_cli": <String>[],
       "packages/presentor_video": <String>[],
@@ -102,12 +106,27 @@ import "support/player.dart";
 import "package:presentor_3d/$part.dart";
 """);
     }
+    write("apps/launcher/dart_test.yaml", "tags:\n  guard:\n  space:\n");
+    for (final (name, tags) in [
+      ("pictures", ["golden"]),
+      ("rooms", ["golden", "space"]),
+      ("turns", ["guard"]),
+    ]) {
+      write(
+        "apps/launcher/test/${name}_test.dart",
+        "@Tags(${jsonEncode(tags)})\nlibrary;\n",
+      );
+    }
+    write("third_party/engine/pubspec.yaml", "name: engine\n");
+    write("third_party/engine/lib/engine.dart", "");
     write(
       "pubspec.yaml",
       "name: root\nworkspace:\n"
           "${[for (final folder in folders.keys) "  - $folder\n"].join()}"
-          "dependencies:\n  path: any\n",
+          "dependencies:\n  path: any\n"
+          "dependency_overrides:\n  engine:\n    path: third_party/engine\n",
     );
+    write(".gitignore", "build/\n");
     run("git", ["init", "--quiet"]);
     commit();
   });
@@ -122,6 +141,22 @@ import "package:presentor_3d/$part.dart";
     return {
       for (final line in const LineSplitter().convert(lines))
         line.split("=").first: line.substring(line.indexOf("=") + 1),
+    };
+  }
+
+  /// What the check of a change to [path] would run: the command of each part.
+  Map<String, String> checkAfter(String path) {
+    write(
+      path,
+      File(p.join(root.path, path)).existsSync()
+          ? "${File(p.join(root.path, path)).readAsStringSync()}\n"
+          : "changed",
+    );
+    final lines = run("bash", ["tool/check.sh", "changed", "HEAD", "--list"]);
+    return {
+      for (final line in const LineSplitter().convert(lines))
+        if (RegExp(r"^  (\S+): (.*)$").firstMatch(line) case final part?)
+          part[1]!: part[2]!,
     };
   }
 
@@ -172,6 +207,80 @@ import "package:presentor_3d/$part.dart";
     );
   });
 
+  test("a pull request that is ready also runs what only reaches the change "
+      "through a text", () {
+    write("packages/presentor_cli/test/engine_test.dart", """
+const program = 'import "package:engine/engine.dart";';
+""");
+    commit();
+    final plan = planAfter("third_party/engine/lib/engine.dart");
+    expect(jsonDecode(plan["packages"]!), [
+      "cli",
+    ], reason: "Its test starts a program with the engine");
+    expect(
+      jsonDecode(plan["space_jobs"]!),
+      hasLength(greaterThan(5)),
+      reason: "Everything that draws 3D stands on the engine",
+    );
+    expect(plan["core"], "false", reason: "The framework does not use it");
+  });
+
+  test("the tags of a launcher test decide its job", () {
+    for (final (name, job) in [
+      ("pictures", "goldens"),
+      ("rooms", "scenes"),
+      ("turns", "guard"),
+    ]) {
+      write("apps/launcher/test/${name}_test.dart", "");
+      run("git", ["checkout", "--quiet", "."]);
+      final file = File(
+        p.join(root.path, "apps/launcher/test/${name}_test.dart"),
+      );
+      file.writeAsStringSync("${file.readAsStringSync()}// changed\n");
+      commit();
+      final lines = run(".github/scripts/ci_plan.sh", ["HEAD~1", "draft"]);
+      expect(
+        [
+          for (final job in ["goldens", "scenes", "guard"])
+            if (lines.contains("$job=true\n")) job,
+        ],
+        [job],
+        reason: "$name runs in $job only",
+      );
+    }
+  });
+
+  group("a check during work", () {
+    test("runs a launcher test only the way its tags say", () {
+      expect(checkAfter("apps/launcher/test/rooms_test.dart").keys, [
+        "analyze",
+        "apps_launcher-3d",
+        "format",
+      ], reason: "The other way has nothing to run, which fails");
+      run("git", ["checkout", "--quiet", "."]);
+      expect(
+        checkAfter("apps/launcher/test/turns_test.dart").keys,
+        unorderedEquals(["analyze", "apps_launcher", "format"]),
+        reason: "It draws nothing in 3D",
+      );
+    });
+
+    test("draws what gets its 3D through a kit as CI does", () {
+      final parts = checkAfter("examples/deep/lib/deep.dart");
+      expect(
+        parts["examples_deep"],
+        contains(flags),
+        reason: "Without the two switches it has no 3D",
+      );
+      run("git", ["checkout", "--quiet", "."]);
+      expect(
+        checkAfter("examples/flat/lib/flat.dart")["examples_flat"],
+        isNot(contains(flags)),
+        reason: "The switches draw what is flat a little differently",
+      );
+    });
+  });
+
   group("a draft", () {
     test("runs only the tests that reach the change", () {
       final plan = planAfter(
@@ -200,6 +309,77 @@ import "package:presentor_3d/$part.dart";
         reason: "Its test uses the file through two",
       );
       expect(plan["packages"], "[]", reason: "No package uses it");
+    });
+
+    for (final (name, directive) in [
+      ("the first", "export 'src/other.dart' if (dart.library.io) 'FILE';"),
+      ("the last", "export 'FILE' if (dart.library.io) 'src/other.dart';"),
+      ("a raw", "export r'FILE';"),
+      (
+        "a line of its own with",
+        "export 'src/other.dart'\n"
+            "    if (dart.library.js_interop) 'src/other.dart'\n"
+            "    if (dart.library.io) 'FILE';",
+      ),
+      ("a second directive with", "export 'src/other.dart';export 'FILE';"),
+    ]) {
+      test("follows $name URI of a directive", () {
+        write("lib/src/other.dart", "");
+        write("lib/src/some.dart", "");
+        write("lib/root.dart", directive.replaceFirst("FILE", "src/some.dart"));
+        commit();
+        for (final file in ["some", "other"]) {
+          if (!directive.contains("other") && file == "other") continue;
+          final plan = planAfter("lib/src/$file.dart", draft: true);
+          expect(
+            plan["core"],
+            "true",
+            reason: "On some platform the test uses $file.dart",
+          );
+        }
+      });
+    }
+
+    for (final (name, text) in [
+      ("imports a file that is not there", "import 'gone.dart';\n"),
+      ("cannot be read", "import 'a\\u002edart';\n"),
+      (
+        "goes up to a folder it puts together",
+        "final root = join(here, '..', '..');\n",
+      ),
+      ("goes up to a file it puts together", "final a = '../../\$name';\n"),
+    ]) {
+      test("runs a test that $name after any change", () {
+        write("packages/presentor_video/test/video_test.dart", text);
+        commit();
+        final plan = planAfter("examples/flat/lib/flat.dart", draft: true);
+        expect(jsonDecode(plan["packages"]!), [
+          "video",
+        ], reason: "Nobody knows what it uses");
+      });
+    }
+
+    test("follows a path in a test that leaves its package", () {
+      write(
+        "packages/presentor_video/test/video_test.dart",
+        "final tool = File('../../tool/make.dart');\n"
+            "final talks = Directory('../../kits');\n",
+      );
+      write("tool/make.dart", "");
+      write("kits/lamp_kit/lib/lamp.dart", "");
+      commit();
+      for (final (path, packages) in [
+        ("tool/make.dart", ["video"]),
+        ("kits/lamp_kit/lib/lamp.dart", ["video"]),
+        ("examples/flat/lib/flat.dart", <String>[]),
+      ]) {
+        final plan = planAfter(path, draft: true);
+        expect(
+          jsonDecode(plan["packages"]!),
+          packages,
+          reason: "It reads a file and a folder, and nothing else",
+        );
+      }
     });
 
     test("runs of the 3D only the jobs with a test of the change", () {
@@ -233,6 +413,85 @@ import "package:presentor_3d/$part.dart";
         reason: "Every test runs on the packages it names",
       );
     });
+  });
+
+  group("a build hook after a restored cache", () {
+    const notes = ".dart_tool/hooks_runner/presentor_3d/one";
+    const made = "packages/presentor_3d/flutter_scene_generated";
+
+    setUp(() {
+      write(
+        "$notes/dependencies.dependencies_hash_file.json",
+        jsonEncode({
+          "file_system": [
+            {"path": "/a.frag", "hash": 7, "size": 3, "last_modified": 12},
+          ],
+        }),
+      );
+      write(
+        "$made/manifest.json",
+        const JsonEncoder.withIndent("  ").convert({
+          "entries": [
+            {"id": "space", "file": "vulkan/space.shaderbundle", "stamp": "a"},
+          ],
+        }),
+      );
+      write("$made/vulkan/space.shaderbundle", "");
+    });
+
+    bool exists(String path) =>
+        FileSystemEntity.typeSync(p.join(root.path, path)) !=
+        FileSystemEntityType.notFound;
+
+    test("compares the content of its sources", () {
+      run(".github/scripts/recheck_hooks.sh", []);
+      final file = "$notes/dependencies.dependencies_hash_file.json";
+      expect(jsonDecode(File(p.join(root.path, file)).readAsStringSync()), {
+        "file_system": [
+          {"path": "/a.frag", "hash": 7, "size": 3},
+        ],
+      }, reason: "With the time it would not look at the content");
+    });
+
+    for (final gone in ["manifest.json", "vulkan/space.shaderbundle"]) {
+      test("runs again when $gone is gone", () {
+        File(p.join(root.path, made, gone)).deleteSync();
+        write(".dart_tool/hooks_runner/sound/one/output.json", "");
+        run(".github/scripts/recheck_hooks.sh", []);
+        expect(exists(notes), isFalse, reason: "It has to make the file again");
+        expect(
+          exists(".dart_tool/hooks_runner/sound/one/output.json"),
+          isTrue,
+          reason: "What another hook made is still there",
+        );
+      });
+    }
+
+    test("has nothing to do before the first build", () {
+      Directory(p.join(root.path, ".dart_tool")).deleteSync(recursive: true);
+      run(".github/scripts/recheck_hooks.sh", []);
+      expect(exists(".dart_tool"), isFalse, reason: "No hook has run yet");
+    });
+  });
+
+  test("the checks and the command line agree on which talk draws 3D", () {
+    final result = Process.runSync(
+      p.join(_scripts, "space_packages.sh"),
+      [],
+      workingDirectory: _repository,
+    );
+    final folder = TalksFolder.read(_repository);
+    expect(
+      const LineSplitter()
+          .convert("${result.stdout}")
+          .where((path) => path.startsWith("examples/")),
+      unorderedEquals([
+        for (final talk in folder.talks)
+          if (folder.hasSpace(talk))
+            p.relative(talk.package.path, from: _repository),
+      ]),
+      reason: "A talk should be tested the way it is drawn",
+    );
   });
 }
 
