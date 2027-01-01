@@ -262,15 +262,10 @@ class _PresentationState extends State<Presentation> {
 
   /// Plays the deck again with the new [Presentation.overrides], from the
   /// position it shows.
-  void _override() {
-    final position = _presentor.position.value;
-    final accepted = _presentor.accepted;
-    _talkTiming.dispose();
-    _presentor.dispose();
-    _signals = Signals(overrides: widget.overrides);
-    _presentor = _createPresentor(position)..restoreAccepted(accepted);
-    _talkTiming = _createTalkTiming();
-  }
+  void _override() => _replacePresentor(
+    _presentor.position.value,
+    () => _signals = Signals(overrides: widget.overrides),
+  );
 
   void _reloadAfterReassemble(List<Slide> previousSlides) {
     if (!_reassembled) return;
@@ -280,10 +275,19 @@ class _PresentationState extends State<Presentation> {
       previousSlides,
       widget.slides,
     );
+    _replacePresentor(position, () => _signals.patchAll(const {}));
+  }
+
+  /// Goes on at [position] with a new presentor that holds what the old one
+  /// accepted, on the signals [renewSignals] makes ready.
+  void _replacePresentor(
+    PresentationPosition position,
+    VoidCallback renewSignals,
+  ) {
     final accepted = _presentor.accepted;
     _talkTiming.dispose();
     _presentor.dispose();
-    _signals.patchAll(const {});
+    renewSignals();
     _presentor = _createPresentor(position)..restoreAccepted(accepted);
     _talkTiming = _createTalkTiming();
   }
