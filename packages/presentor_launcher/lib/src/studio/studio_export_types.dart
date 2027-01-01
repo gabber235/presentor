@@ -548,16 +548,3 @@ String formatExportLeft(Duration left) {
   final (hours, rest) = (minutes ~/ 60, minutes % 60);
   return "About $hours h${rest == 0 ? "" : " $rest min"} left";
 }
-
-/// Formats [elapsed] as `m:ss` (or `h:mm:ss` past one hour).
-String formatExportElapsed(Duration elapsed) {
-  final totalSeconds = elapsed.inSeconds < 0 ? 0 : elapsed.inSeconds;
-  final hours = totalSeconds ~/ 3600;
-  final minutes = (totalSeconds % 3600) ~/ 60;
-  final seconds = totalSeconds % 60;
-  final secText = seconds.toString().padLeft(2, "0");
-  if (hours > 0) {
-    return "$hours:${minutes.toString().padLeft(2, "0")}:$secText";
-  }
-  return "$minutes:$secText";
-}

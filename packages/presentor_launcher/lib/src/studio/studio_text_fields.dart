@@ -160,6 +160,7 @@ class _ClipField extends StatelessWidget {
     final set = clip.values[field] != null;
     return _TextEntry(
       label: label,
+      inline: field == ClipField.offset,
       text: set ? studioTime(clip.values[field]! as Duration) : "",
       hint: switch (hint) {
         final hint? => studioTime(hint),
@@ -253,6 +254,7 @@ class _TextEntry extends StatelessWidget {
     this.note,
     this.hint,
     this.onReset,
+    this.inline = false,
     super.key,
   });
 
@@ -263,14 +265,11 @@ class _TextEntry extends StatelessWidget {
   final ValueChanged<String> onSubmit;
   final VoidCallback? onReset;
 
+  /// Whether the field stands beside its name instead of below it.
+  final bool inline;
+
   @override
   Widget build(BuildContext context) {
-    final inline = const {
-      "Start",
-      "Offset",
-      "Plays",
-      "Fade over",
-    }.contains(label);
     final name = Row(
       mainAxisSize: MainAxisSize.min,
       children: [

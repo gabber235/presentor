@@ -3,6 +3,7 @@ import "dart:async";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_key_names.dart";
 
 PopupMenuItem<VoidCallback> _action(
   IconData icon,
@@ -102,9 +103,7 @@ Future<void> showClipMenu(
       "Split at playhead",
       studio.split,
       enabled: studio.canSplit,
-      hint: Theme.of(context).platform == TargetPlatform.macOS
-          ? "Cmd B"
-          : "Ctrl B",
+      hint: "${context.commandKey} B",
     ),
     if (studio.canLift)
       _action(
@@ -117,9 +116,7 @@ Future<void> showClipMenu(
       Icons.copy_rounded,
       "Duplicate",
       studio.duplicate,
-      hint: Theme.of(context).platform == TargetPlatform.macOS
-          ? "Cmd D"
-          : "Ctrl D",
+      hint: "${context.commandKey} D",
     ),
     _action(
       Icons.graphic_eq_rounded,

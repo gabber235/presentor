@@ -594,9 +594,7 @@ extension _TimelineTracks on _TimelineViewState {
         least: _span(6),
       ),
       gripColor: note.state.look,
-      tells: part
-          ? "${((placed.end - placed.start).inMilliseconds / 1000).toStringAsFixed(2)} s"
-          : null,
+      tells: part ? (placed.end - placed.start).secondsText(2) : null,
       shows: [note, max(0.0, -left), _studio.noteLine(placed)],
       builder: (_) => _NoteFlag(
         id: note.id,

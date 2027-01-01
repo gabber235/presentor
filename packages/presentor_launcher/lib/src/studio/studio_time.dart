@@ -29,6 +29,20 @@ Duration studioTimeInput(
   }
 }
 
+/// [studioTimeInput], where a bare number means seconds.
+Duration studioSecondsInput(String raw) {
+  final text = raw.trim();
+  final isBare = RegExp(r"^\d+(?:\.\d+)?$").hasMatch(text);
+  return studioTimeInput(isBare ? "${text}s" : text);
+}
+
+/// How the fields of Studio write a length.
+extension StudioSeconds on Duration {
+  /// This length in seconds with [digits] decimals, such as `1.50 s`.
+  String secondsText(int digits) =>
+      "${(inMilliseconds / 1000).toStringAsFixed(digits)} s";
+}
+
 String _clockInput(String text) {
   final match = RegExp(
     r"^([+-]?)([0-9]+):([0-5]?[0-9](?:\.[0-9]{1,3})?)$",

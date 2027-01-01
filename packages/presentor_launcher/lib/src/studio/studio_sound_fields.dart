@@ -457,8 +457,8 @@ class _Length extends StatelessWidget {
           _TextEntry(
             key: const ValueKey("inspector_plays"),
             label: "Plays",
-            text:
-                "${(placed.played.inMilliseconds / 1000).toStringAsFixed(2)} s",
+            inline: true,
+            text: placed.played.secondsText(2),
             onSubmit: (text) => studio.setPlayed(placed, _seconds(text)),
           ),
         ],
@@ -644,8 +644,8 @@ class _Music extends StatelessWidget {
           _TextEntry(
             key: const ValueKey("inspector_handover"),
             label: "Fade over",
-            text:
-                "${(clip.handover.inMilliseconds / 1000).toStringAsFixed(1)} s",
+            inline: true,
+            text: clip.handover.secondsText(1),
             onSubmit: (text) =>
                 studio.setClip(clip.copyWith(handover: _seconds(text))),
           ),
@@ -674,7 +674,7 @@ class _FadeField extends StatelessWidget {
     return _TextEntry(
       key: ValueKey(rises ? "inspector_fade_in" : "inspector_fade_out"),
       label: rises ? "Fade in" : "Fade out",
-      text: "${(fade.inMilliseconds / 1000).toStringAsFixed(1)} s",
+      text: fade.secondsText(1),
       onSubmit: (text) {
         studio
           ..preview(studio.fadeEdit(placed, edge, _seconds(text)))
