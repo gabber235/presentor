@@ -21,7 +21,7 @@ extension StudioTimingEdits on StudioController {
   List<RowEdit> endEdit(TimelineStage stage, Duration length) {
     final hold = _hold(length);
     final edit = holdEdit(stage.key, hold);
-    final eases = stage.speed > 1 && !StudioController._isHeld(stage);
+    final eases = stage.speed > 1 && !_isHeld(stage);
     if (stage.rests == Duration.zero) return [edit];
     if (hold >= stage.rests && !eases) return [edit];
     final fits =
@@ -34,7 +34,7 @@ extension StudioTimingEdits on StudioController {
   List<RowEdit> stageSpeedEdit(TimelineStage stage, double speed) {
     final edit = _paceEdit(stage, speed);
     if (edit == null) return const [];
-    final held = stage.hold != null && StudioController._isHeld(stage);
+    final held = stage.hold != null && _isHeld(stage);
     if (held || stage.holdFrom != StudioSource.studio) return [edit];
     final to = speed.clamp(StudioValue.slowest, StudioValue.fastest);
     return [edit, holdEdit(stage.key, stage.rests * (stage.speed / to))];
@@ -75,4 +75,60 @@ extension StudioTimingEdits on StudioController {
 
   Duration _wait(Duration wait) =>
       StudioController._rounded(wait.isNegative ? Duration.zero : wait);
+
+  /// The edits that have [stage] last [length] and [next], the stage after
+  /// it, make up for it, so everything after [next] stays where it is.
+  ///
+  /// [next] gives what it is held at rest first and then plays its motion
+  /// faster, and is held longer where [stage] gets shorter, as [endEdit] has
+  /// it. The border stops where either would have to play faster than a
+  /// stage can.
+  List<RowEdit> borderEdit(
+    TimelineStage stage,
+    TimelineStage next,
+    Duration length,
+  ) {
+    final both = next.end - stage.start;
+    final least = _shortestOf(stage);
+    final most = both - _shortestOf(next);
+    if (most < least) return const [];
+    final bounded = length < least
+        ? least
+        : length > most
+        ? most
+        : length;
+    final lasts = _hold(bounded).onFrame;
+    return [...endEdit(stage, lasts), ...endEdit(next, both - lasts)];
+  }
+
+  static Duration _shortestOf(TimelineStage stage) =>
+      stage.rests * (stage.speed / StudioValue.fastest) + 2.frames;
+
+  static bool _isHeld(TimelineStage stage) =>
+      stage.length - stage.rests > 2.frames;
+
+  /// Sets the length of the beat of [key], and of every round of its loop.
+  void setLength(String key, Duration length) => _cell(
+    StudioSetting.length.on(ScriptKey.withoutRounds(key)),
+    _length(_atScriptPace(key, length)),
+  );
+
+  /// The same length for a drag preview and a saved edit.
+  RowEdit lengthEdit(String key, Duration length) => RowEdit.cell(
+    StudioSetting.length.on(ScriptKey.withoutRounds(key)),
+    _length(_atScriptPace(key, length)),
+  );
+
+  /// Sets how long the beat of [key] waits before it starts, in every round
+  /// of its loop.
+  void setWait(String key, Duration wait) => _cell(
+    StudioSetting.wait.on(ScriptKey.withoutRounds(key)),
+    _wait(_atScriptPace(key, wait)),
+  );
+
+  /// The same wait for a drag preview and a saved edit.
+  RowEdit waitEdit(String key, Duration wait) => RowEdit.cell(
+    StudioSetting.wait.on(ScriptKey.withoutRounds(key)),
+    _wait(_atScriptPace(key, wait)),
+  );
 }

@@ -378,4 +378,73 @@ extension StudioPlaying on StudioController {
     }
     _notify();
   }
+
+  void _clearAudition() {
+    _auditionTimer?.cancel();
+    _audition = null;
+    _previewId = null;
+  }
+
+  PlacedClip _solo(PlacedClip p) =>
+      p.clip.muted ? p.withClip(p.clip.copyWith(muted: false)) : p;
+
+  /// Plays [mix], and says once which sound could not be loaded, until it
+  /// plays again.
+  Future<void> _sound(
+    List<ClipMix> mix, {
+    StudioSound? preview,
+    String? previewId,
+    Duration? lasts,
+  }) async {
+    final request = ++_playRequest;
+    _clearAudition();
+    _audition = preview;
+    _previewId = previewId;
+    if (preview != null) _notify();
+    _preparingAudio = _playing && mix.isNotEmpty;
+    final List<StudioSound> missing;
+    try {
+      missing = await session.audio.play(mix);
+    } on Object catch (error) {
+      if (request != _playRequest) return;
+      _clearAudition();
+      _playing = false;
+      _error = "The studio cannot play: $error";
+      _notify();
+      return;
+    } finally {
+      if (request == _playRequest && _preparingAudio) {
+        _preparingAudio = false;
+        _notify();
+      }
+    }
+    if (request != _playRequest) return;
+    if (preview != null) {
+      if (mix.isEmpty || missing.contains(preview)) {
+        _clearAudition();
+        _notify();
+      } else {
+        _auditionTimer = Timer(lasts ?? mix.first.plays, () {
+          _clearAudition();
+          _notify();
+        });
+      }
+    }
+    final silent = {for (final sound in missing) sound.hash};
+    _unplayable.removeWhere(
+      (hash) =>
+          !silent.contains(hash) &&
+          mix.any((play) => play.placed.sound.hash == hash),
+    );
+    final fresh = [
+      for (final sound in missing)
+        if (_unplayable.add(sound.hash)) sound,
+    ];
+    if (fresh.isEmpty) return;
+    final names = fresh.map((sound) => sound.name).join(", ");
+    _say(
+      "Cannot play $names. Check that the audio files are available and readable.",
+    );
+    _notify();
+  }
 }

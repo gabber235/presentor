@@ -48,6 +48,7 @@ part "studio_settings.dart";
 part "studio_sound_fields.dart";
 part "studio_text_fields.dart";
 part "studio_top_bar.dart";
+part "studio_version_value.dart";
 part "take_inspector.dart";
 part "take_list.dart";
 part "take_outcome_editor.dart";

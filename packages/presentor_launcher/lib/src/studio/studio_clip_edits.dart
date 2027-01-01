@@ -3,6 +3,22 @@ part of "studio_controller.dart";
 /// The edits of a clip on the timeline: where it plays, which part of its
 /// sound, how fast and what it follows.
 extension StudioClipEdits on StudioController {
+  /// The shortest an automatic sound is trimmed to.
+  static final _shortest = 20.ms;
+
+  static Duration _inSource(PlacedClip p, Duration time) =>
+      (time.inMicroseconds * p.speed).round().microseconds;
+
+  /// The clip of [p] with its sound its own, also when the library picked it.
+  StudioClip _held(PlacedClip p) => p.clip.sound is AutoSound
+      ? p.clip.copyWith(sound: PinnedSound(p.sound.hash))
+      : p.clip;
+
+  static Duration _lasting(Duration source, double speed) {
+    final length = StudioController._rounded(source * (1 / speed));
+    return length < 1.ms ? 1.ms : length;
+  }
+
   StudioChange _withFollowers(RowEdit edit) {
     final row = edit.row;
     if (edit.table != StudioTable.clips ||
@@ -212,11 +228,8 @@ extension StudioClipEdits on StudioController {
     final clip = _held(p);
     final from = clip.fromIn(p.sound);
     if (edge == ClipField.cutIn) {
-      final last =
-          from +
-          StudioController._inSource(p, p.played) -
-          StudioController._shortest;
-      final cut = from + StudioController._inSource(p, to - p.start);
+      final last = from + _inSource(p, p.played) - _shortest;
+      final cut = from + _inSource(p, to - p.start);
       final at = cut.isNegative
           ? Duration.zero
           : cut > last
@@ -230,9 +243,9 @@ extension StudioClipEdits on StudioController {
         {ClipField.cutIn, ClipField.offset, ClipField.sound},
       );
     }
-    final cut = from + StudioController._inSource(p, to - p.start);
-    final at = cut < from + StudioController._shortest
-        ? from + StudioController._shortest
+    final cut = from + _inSource(p, to - p.start);
+    final at = cut < from + _shortest
+        ? from + _shortest
         : cut > p.sound.length
         ? p.sound.length
         : cut;
@@ -254,7 +267,7 @@ extension StudioClipEdits on StudioController {
   RowEdit _stretchEdit(PlacedClip p, Duration to, ClipField edge) {
     final clip = _held(p);
     final window = clip.toIn(p.sound) - clip.fromIn(p.sound);
-    final lead = StudioController._inSource(p, p.lead);
+    final lead = _inSource(p, p.lead);
     Duration bounded(Duration length) {
       final (:slowest, :fastest) = PlacedClip.stretches;
       final least = window * (1 / fastest);
@@ -272,7 +285,7 @@ extension StudioClipEdits on StudioController {
       final heard = window - lead;
       final length = heard > Duration.zero && to > p.lands
           ? window * ((to - p.lands).inMicroseconds / heard.inMicroseconds)
-          : StudioController._shortest;
+          : _shortest;
       return _fieldsEdit(clip.copyWith(length: () => bounded(length)), {
         ClipField.length,
         ClipField.sound,
@@ -326,7 +339,7 @@ extension StudioClipEdits on StudioController {
     final clip = p.clip;
     final (start: a, end: b) = p.part;
     final limit = p.sound.length;
-    final least = p.kind == null ? 1.ms : StudioController._shortest;
+    final least = p.kind == null ? 1.ms : _shortest;
     final minLength = b - a < least ? b - a : least;
     Duration bound(Duration low, Duration high) {
       final d = StudioController._rounded(delta);
@@ -384,9 +397,7 @@ extension StudioClipEdits on StudioController {
     if (p.fit == ClipFit.stretch) {
       if (clip.length == null) return _fieldsEdit(clip, fields);
       return _fieldsEdit(
-        clip.copyWith(
-          length: () => StudioController._lasting(to - from, p.speed),
-        ),
+        clip.copyWith(length: () => _lasting(to - from, p.speed)),
         {...fields, ClipField.length},
       );
     }
@@ -418,7 +429,7 @@ extension StudioClipEdits on StudioController {
             cutIn: () => start,
             cutOut: () => StudioController._rounded(end),
             fadeOut: p.clip.fadeOut == Duration.zero
-                ? StudioController._lasting(p.fadeOut, to / p.stretch)
+                ? _lasting(p.fadeOut, to / p.stretch)
                 : null,
           )
         : held;
@@ -432,9 +443,8 @@ extension StudioClipEdits on StudioController {
           : wouldBeCut
           ? ClipFit.whole
           : null,
-      length: () => recorded
-          ? null
-          : StudioController._lasting(window, to * p.speed / p.stretch),
+      length: () =>
+          recorded ? null : _lasting(window, to * p.speed / p.stretch),
     );
     final led = _led(p, clip);
     return _fieldsEdit(clip.copyWith(offset: clip.offset + led), {
