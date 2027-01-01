@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:io";
 
 import "package:path/path.dart" as p;
@@ -72,6 +73,8 @@ class HostProgram {
     return HostProgram._(name, program);
   }
 
+  static const _toEnd = Duration(seconds: 10);
+
   static const _bundledDart = ["cache", "dart-sdk", "bin", "dart.exe"];
 
   /// The program's name as a person types it.
@@ -100,6 +103,41 @@ class HostProgram {
         environment: environment,
         runInShell: runInShell,
       );
+
+  /// Runs it with [arguments] in [folder] to its end, or for [limit] by the
+  /// clock: then it is stopped and this gives null. It has a moment to end what
+  /// it started itself.
+  ///
+  /// Throws a [ProcessException] when the program is not on the path.
+  Future<ProcessResult?> runWithin(
+    Duration limit,
+    List<String> arguments, {
+    String? folder,
+  }) async {
+    final process = await Process.start(
+      executable,
+      [...leading, ...arguments],
+      workingDirectory: folder,
+      environment: environment,
+      runInShell: runInShell,
+    );
+    final said = [
+      for (final stream in [process.stdout, process.stderr])
+        stream.transform(systemEncoding.decoder).join(),
+    ];
+    var isLate = false;
+    late Timer timer;
+    timer = Timer(limit, () {
+      isLate = true;
+      process.kill();
+      timer = Timer(_toEnd, () => process.kill(ProcessSignal.sigkill));
+    });
+    final code = await process.exitCode;
+    timer.cancel();
+    if (isLate) return null;
+    final [out, error] = await Future.wait(said);
+    return ProcessResult(process.pid, code, out, error);
+  }
 
   /// Runs it with [arguments] in [folder] in this terminal, and returns its
   /// exit code.

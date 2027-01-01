@@ -109,6 +109,36 @@ class _Opens extends Slide {
   }
 }
 
+/// A slide with [spaces] side by side.
+class _Spaces extends Slide {
+  const _Spaces(this.spaces);
+
+  final List<Space> spaces;
+
+  @override
+  String get id => "spaces";
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Turn turn(AnimationRef ref) => const Turn.cut();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage(
+      "are there",
+      (ref) => [
+        ref.leaveOthers(spaces, duration: Duration.zero),
+        [for (final space in spaces) space.fadeIn(duration: 0.ms)].all(),
+      ],
+    );
+  }
+}
+
 class _Title extends Slide {
   const _Title();
 
@@ -128,36 +158,42 @@ class _Title extends Slide {
 }
 
 /// Keeps pictures for as long as a test goes on.
-class _Kept implements FirstPictures {
-  final pictures = <FirstLook, ui.Image>{};
-  final asked = <FirstLook>[];
+class _Kept implements FirstPicture {
+  final pictures = <String, ui.Image>{};
+  final asked = <String>[];
+
+  @override
+  bool keeps = true;
 
   /// The colour that stands for every picture there is, or null for the
   /// pictures themselves.
   ui.Image? always;
 
   @override
-  ui.Image? find(FirstLook look) {
+  ui.Image? find(String look) {
     asked.add(look);
     return (always ?? pictures[look])?.clone();
   }
 
   @override
-  void expect(Set<String> moments) {}
-
-  @override
-  void keep(FirstLook look, ui.Image picture) => pictures[look] = picture;
+  void keep(String look, ui.Image picture) => pictures[look] = picture;
 }
 
 /// A talk in a window of [_size], with what it kept from before.
 class _Show {
-  _Show(this.tester, List<Slide> slides, this.kept, {Overrides? overrides})
-    : deck = Deck(
-        title: "Talk",
-        slides: slides,
-        designSize: _size,
-        overrides: overrides ?? Overrides.none,
-      );
+  _Show(
+    this.tester,
+    List<Slide> slides,
+    this.kept, {
+    Overrides? overrides,
+    bool secrets = false,
+  }) : deck = Deck(
+         title: "Talk",
+         secrets: secrets,
+         slides: slides,
+         designSize: _size,
+         overrides: overrides ?? Overrides.none,
+       );
 
   final WidgetTester tester;
   final Deck deck;
@@ -181,7 +217,7 @@ class _Show {
         theme: deck.themeFor(brightness),
         home: RepaintBoundary(
           key: _key,
-          child: FirstPicturesScope(
+          child: FirstPictureScope(
             kept,
             child: Builder(
               builder: (context) => deck.build(context, start: start),
@@ -405,6 +441,23 @@ void main() {
     expect(isLoading, isTrue, reason: "The app is on the screen now");
   });
 
+  testWidgets("a slide that left before the window shows starts no 3D", (
+    tester,
+  ) async {
+    var isLoading = false;
+    final room = _Room("room", loads: () async => isLoading = true);
+    tester.binding.deferFirstFrame();
+    final show = _Show(tester, [_Opens(room)], _Kept());
+    await show.open();
+    await tester.pumpWidget(const SizedBox());
+    tester.binding.allowFirstFrame();
+    for (var frame = 0; frame < 5; frame++) {
+      await tester.runAsync(() => Future<void>.delayed(2.ms));
+      await tester.pump(16.ms);
+    }
+    expect(isLoading, isFalse, reason: "Nobody will see it");
+  });
+
   testWidgets("a picture of something else is not shown", (tester) async {
     final kept = _Kept();
     final first = _Show(tester, [_Opens(_Room("room"))], kept);
@@ -433,41 +486,120 @@ void main() {
 
     await first.open();
     expect(kept.asked.last, look, reason: "As it was, the picture is right");
-    await first.step(40);
-    await first.open(start: const PresentationPosition(0, 1));
-    expect(kept.asked.last, isNot(look), reason: "Another stage");
   }, timeout: roomTime);
 
-  testWidgets("a slide later in the talk shows its picture at once", (
+  testWidgets("only the moment a talk opens with has a picture", (
     tester,
   ) async {
     final kept = _Kept();
-    final first = _Show(tester, [const _Title(), _Opens(_Room("room"))], kept);
-    await first.open();
-    await first.step(5);
-    first.presentor.nextStage();
-    await first.step();
-    await first.wait();
-    final box = first.at(60, 90);
-    await first.step(3);
-    expect(kept.pictures, hasLength(1), reason: "It is for the next time");
-
-    final show = _Show(tester, [
-      const _Title(),
-      _Opens(_Room("room", loads: () => Completer<void>().future)),
-    ], kept);
-    await show.open();
-    await show.step(5);
-    show.presentor.nextStage();
-    await show.step();
-    expect(
-      show.at(60, 90),
-      looksLike(box),
-      reason: "The very first frame of the slide shows the red box",
-    );
+    final later = _Show(tester, [const _Title(), _Opens(_Room("room"))], kept);
+    await later.open();
+    await later.step(5);
+    later.presentor.nextStage();
+    await later.step();
+    await later.wait();
+    await later.step(3);
+    for (final start in const [
+      PresentationPosition(0, 1),
+      PresentationPosition(1),
+    ]) {
+      await later.open(start: start);
+      await later.wait();
+      await later.step(3);
+    }
+    expect(kept.asked, isEmpty, reason: "It shows the ground or the slide");
+    expect(kept.pictures, isEmpty, reason: "Nobody would look for it");
   }, timeout: roomTime);
 
-  testWidgets("what goes wrong is told over the picture", (tester) async {
+  testWidgets("what changes while it loads is no picture of the opening", (
+    tester,
+  ) async {
+    final kept = _Kept()..always = await tester.runAsync(() => _plain(_label));
+    for (final isPutBack in [false, true]) {
+      final gate = Completer<void>();
+      final room = _Room("room", loads: () => gate.future);
+      final show = _Show(tester, [_Opens(room)], kept);
+      await show.open();
+      await show.step(3);
+      expect(show.at(60, 90), looksLike(_label), reason: "Setup: a picture");
+      final place = show.presentor.signals.read(room.box.place);
+      show.presentor.signals.set(room.box.place, const Spot(145, 90, z: 20));
+      await show.step(2);
+      expect(
+        show.at(60, 90),
+        isNot(looksLike(_label)),
+        reason: "The box is somewhere else now",
+      );
+      if (isPutBack) show.presentor.signals.set(room.box.place, place);
+      kept.always = null;
+      gate.complete();
+      await show.step();
+      await show.wait();
+      await show.step(6);
+      expect(
+        kept.pictures,
+        isEmpty,
+        reason: "The next audience would begin where this one was",
+      );
+      kept.always = await tester.runAsync(() => _plain(_label));
+    }
+  }, timeout: roomTime);
+
+  testWidgets("two spaces at once have no picture", (tester) async {
+    final kept = _Kept();
+    final show = _Show(tester, [
+      _Spaces([
+        for (final (left, color) in const [
+          (0.0, Color(0xffbb5522)),
+          (160.0, Color(0xff2255bb)),
+        ])
+          Space(
+            "room",
+            place: Place.rect(Rect.fromLTWH(left, 0, 160, 180)),
+            light: _evening,
+            behind: (read) =>
+                (canvas, view) => canvas.drawPaint(Paint()..color = color),
+          ),
+      ]),
+    ], kept);
+    await show.open();
+    await show.wait();
+    await show.step(4);
+    expect(
+      show.at(50, 90),
+      isNot(looksLike(show.at(240, 90), within: 20)),
+      reason: "Setup: they look different",
+    );
+    expect(kept.asked, isEmpty, reason: "One could show that of the other");
+    expect(kept.pictures, isEmpty, reason: "Nothing tells them apart");
+  }, timeout: roomTime);
+
+  testWidgets("a talk that keeps secrets has no picture", (tester) async {
+    final kept = _Kept();
+    final show = _Show(tester, [_Opens(_Room("room"))], kept, secrets: true);
+    await show.open();
+    tester
+        .widgetList<SecretMode>(find.byType(SecretMode))
+        .firstWhere((mode) => mode.control != null)
+        .control!
+        .reveal();
+    await show.wait();
+    await show.step(4);
+    expect(kept.asked, isEmpty, reason: "It may show an answer from before");
+    expect(kept.pictures, isEmpty, reason: "The answer was on the screen");
+  }, timeout: roomTime);
+
+  testWidgets("who keeps no new picture is given none", (tester) async {
+    final kept = _Kept()..keeps = false;
+    final show = _Show(tester, [_Opens(_Room("room"))], kept);
+    await show.open();
+    await show.wait();
+    await show.step(3);
+    expect(kept.asked, isNotEmpty, reason: "Setup: it looked for one");
+    expect(kept.pictures, isEmpty, reason: "A built app has nowhere to put it");
+  }, timeout: roomTime);
+
+  testWidgets("what goes wrong is told once the talk goes on", (tester) async {
     addTearDown(() => CardWatch.patience = 20.seconds);
     CardWatch.patience = 1.seconds;
     final kept = _Kept()..always = await tester.runAsync(() => _plain(_label));
@@ -481,8 +613,8 @@ void main() {
     FlutterError.onError = report;
     expect(
       fails.at(3, 3),
-      looksLike(Color.alphaBlend(const Color(0xe6402020), _label)),
-      reason: "The message lies over the picture, which stays",
+      looksLike(Color.alphaBlend(const Color(0xe6402020), fails.at(250, 20))),
+      reason: "The message lies over the slide, as the picture is of before",
     );
     expect(
       fails.at(100, 100),
@@ -519,7 +651,7 @@ void main() {
     for (final use in [DrawnFor.still, DrawnFor.film]) {
       final key = GlobalKey();
       await tester.pumpWidget(
-        FirstPicturesScope(
+        FirstPictureScope(
           kept,
           child: RepaintBoundary(
             key: key,
@@ -538,64 +670,67 @@ void main() {
     }
   }, timeout: roomTime);
 
-  testWidgets("a build makes the pictures that the talk then opens with", (
+  testWidgets("a build makes the picture that the talk then opens with", (
     tester,
   ) async {
-    final folder = FirstPictureFolder(
-      Directory.systemTemp.createTempSync("opening").path,
-    );
-    addTearDown(() => Directory(folder.path).deleteSync(recursive: true));
+    final root = Directory.systemTemp.createTempSync("opening");
+    addTearDown(() => root.deleteSync(recursive: true));
+    final file = FirstPictureFile.of(root.path, "talk");
     await tester.runAsync(Engine.load);
-    final show = _Show(tester, [
-      const _Title(),
-      _Opens(_Room("room")),
-    ], _Kept());
-    Future<MadeFirstPictures> make(String stamp) => tester.makeFirstPictures(
-      show.deck,
-      folder,
-      stamp: stamp,
-      width: _size.width,
-    );
+    final show = _Show(tester, [_Opens(_Room("room"))], _Kept());
+    Future<MadeFirstPicture> make(String stamp, [Deck? deck]) =>
+        tester.makeFirstPicture(
+          deck ?? show.deck,
+          file,
+          stamp: stamp,
+          width: _size.width,
+        );
 
-    final late = await tester.makeFirstPictures(
-      show.deck,
-      folder,
-      stamp: "old",
-      width: _size.width,
-      within: Duration.zero,
-    );
-    expect(late.made, 0, reason: "There was no time for any");
-    expect(
-      late.problems,
-      contains(contains("too long")),
-      reason: "The presenter should hear why one is missing",
-    );
-
-    final made = await make("old");
-    expect(made.problems, isEmpty, reason: "All can be drawn");
-    expect(made.looks, hasLength(1), reason: "Light and dark show the same");
-    expect(made.made, 1, reason: "There were none");
-    expect((await make("old")).made, 0, reason: "They are all there");
-    expect((await make("new")).made, 1, reason: "The talk has changed");
-
-    Future<void> comeToTheRoom() async {
-      await show.open();
-      await show.step(5);
-      show.presentor.nextStage();
-      await show.step();
+    for (final (what, deck) in [
+      ("keeps secrets", show.deck.copyWith(secrets: true)),
+      (
+        "opens without 3D",
+        _Show(tester, [const _Title(), _Opens(_Room("room"))], _Kept()).deck,
+      ),
+    ]) {
+      final none = await make("old", deck);
+      expect(none.has, isFalse, reason: "The talk $what");
+      expect(none.said, startsWith("none, as"), reason: "It says why");
+      expect(file.read(), isNull, reason: "The talk $what");
     }
 
-    await comeToTheRoom();
-    final look = show.kept.asked.last;
-    final file = folder.find("$look", stamp: "new");
-    expect(file, isNotNull, reason: "The talk should look for that picture");
-    final still = await show.wait();
-    expect(still, isNotNull, reason: "Setup: it shows itself");
-    show.kept.pictures[look] = (await tester.runAsync(() async {
-      final codec = await ui.instantiateImageCodec(file!.readAsBytesSync());
+    Future<void> makesNew(String stamp, String why) async {
+      final made = await make(stamp);
+      expect(made.has, isTrue, reason: made.said);
+      expect(made.said, contains("new"), reason: why);
+      expect(file.read()?.stamp, stamp, reason: "It is that of this app");
+    }
+
+    await makesNew("old", "There was none");
+    final old = file.file.readAsBytesSync();
+    final again = await make("old");
+    expect(again.has, isTrue, reason: again.said);
+    expect(again.said, contains("still right"), reason: "It is there");
+    expect(file.file.readAsBytesSync(), old, reason: "Nothing is made anew");
+    file.file.writeAsBytesSync(old.sublist(0, old.length ~/ 2));
+    await makesNew("old", "The file was broken");
+    file.file.deleteSync();
+    await makesNew("old", "The file was gone");
+    await makesNew("new", "The talk has changed");
+
+    await show.open();
+    final kept = file.read()!;
+    expect(
+      show.kept.asked.last,
+      kept.look,
+      reason: "The talk should look for that picture",
+    );
+    await show.wait();
+    show.kept.pictures[kept.look] = (await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(kept.png);
       return (await codec.getNextFrame()).image;
     }))!;
-    await comeToTheRoom();
+    await show.open();
     expect(
       _gapOf(await show.wait(), show.dots),
       lessThanOrEqualTo(2),

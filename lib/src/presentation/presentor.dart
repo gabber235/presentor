@@ -9,15 +9,6 @@ import "package:presentor/src/presentation/animator_host.dart";
 import "package:presentor/src/presentation/visit.dart";
 import "package:presentor/src/script/script_player.dart" show ScriptPeers;
 
-/// A moment of a stage that a talk can open at.
-enum StageEdge {
-  /// It begins, as when the presenter comes to it.
-  start,
-
-  /// It has played, as when the presenter jumps to it.
-  end,
-}
-
 /// Shows a deck as one script over one world: the [signals] hold the world,
 /// every slide is a chapter of the script, and a position is a chapter, a
 /// stage and a time.
@@ -458,22 +449,28 @@ class Presentor with ChangeNotifier {
     if (isHeld != _held.value) _tell(() => _held.value = isHeld);
   }
 
-  /// Where in the stage shown a talk that opens there has everything as it is
-  /// now: no answer, no click and nothing a slide before left behind changed
-  /// it. Null in the middle of a move.
+  bool _isWhereItOpened = true;
+
+  /// The actor that takes its time ([Actor.takesTime]) in the moment the talk
+  /// opens with from its beginning, for as long as everything in the talk is as
+  /// it was then. Null at any other moment, and when several do.
   ///
-  /// It plays the talk to that moment beside this one to find out.
-  StageEdge? get opensAt {
+  /// It opens the talk anew beside this one to find out.
+  Actor? get opensWith {
+    if (!_isWhereItOpened) return null;
+    final slow = [
+      for (final actor in signals.read(Cast.onStage).actors)
+        if (actor.takesTime) actor,
+    ];
+    if (slow.length != 1) return null;
     final opened = Presentor(
       signals: Signals(overrides: signals.overrides),
       slides: slides,
       playthrough: playthrough,
     )..reducesMotion = reducesMotion;
     try {
-      opened.jumpTo(_position.value, time: Duration.zero);
-      if (signals.hold(opened.signals)) return StageEdge.start;
-      opened.jumpTo(_position.value);
-      return signals.hold(opened.signals) ? StageEdge.end : null;
+      opened.jumpTo(PresentationPosition.start, time: Duration.zero);
+      return signals.hold(opened.signals) ? slow.single : null;
     } finally {
       opened.dispose();
     }
@@ -537,6 +534,7 @@ class Presentor with ChangeNotifier {
   );
 
   void _moveTo(PresentationPosition at) {
+    if (at != PresentationPosition.start) _isWhereItOpened = false;
     _lookIfHeld();
     _tell(() => _position.value = at);
   }

@@ -2,6 +2,7 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_timing/host.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
 void main() {
@@ -186,5 +187,27 @@ void main() {
       [("dart", false), ("flutter", false)],
       reason: "the system finds scripts by itself",
     );
+  });
+
+  test("a program that takes too long is stopped by the clock", () async {
+    final folder = Directory.systemTemp.createTempSync("host");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final program = File(p.join(folder.path, "waits.dart"))
+      ..writeAsStringSync("""
+void main(List<String> arguments) async {
+  print("starts");
+  await Future<void>.delayed(Duration(seconds: int.parse(arguments.first)));
+}
+""");
+    final dart = HostProgram.dart();
+    final ends = await dart.runWithin(1.minutes, [program.path, "0"]);
+    expect(ends!.stdout, contains("starts"), reason: "It had the time");
+    final clock = Stopwatch()..start();
+    expect(
+      await dart.runWithin(1.seconds, [program.path, "60"]),
+      isNull,
+      reason: "It had no time left",
+    );
+    expect(clock.elapsed, lessThan(30.seconds), reason: "Nobody waits for it");
   });
 }

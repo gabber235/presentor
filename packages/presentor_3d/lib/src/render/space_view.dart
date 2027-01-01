@@ -81,10 +81,10 @@ class _SpacePicture extends LeafRenderObjectWidget {
     _screenOf(context),
     Presentation.maybePresentorOf(context),
     coming,
-  )..opensWith(FirstPictures.maybeOf(context), _pagesIn(context));
+  )..opensWith(FirstPicture.maybeOf(context), _pagesIn(context));
 
   /// What the pages of the solids look like besides what their code says, as
-  /// far as the picture of a first moment depends on it.
+  /// far as the picture the talk opens with depends on it.
   static Map<String, Object?> _pagesIn(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return {
@@ -122,7 +122,7 @@ class _SpacePicture extends LeafRenderObjectWidget {
       ..signals = Presentation.signalsOf(context)
       ..screen = _screenOf(context)
       ..presentor = Presentation.maybePresentorOf(context)
-      ..opensWith(FirstPictures.maybeOf(context), _pagesIn(context));
+      ..opensWith(FirstPicture.maybeOf(context), _pagesIn(context));
   }
 }
 
@@ -369,6 +369,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _leaveClock();
     _presentor = value;
     _breath = Breath(value);
+    _opening?.dispose();
+    _opening = null;
+    _hasChanged = false;
     if (attached) _joinClock();
   }
 
@@ -419,47 +422,51 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// The pieces of work the card has done to get ready.
   int _slices = 0;
 
-  FirstPictures? _pictures;
+  FirstPicture? _firstPicture;
   Map<String, Object?> _pages = const {};
   Opening? _opening;
-  _Moment? _opensAt;
-  PresentationPosition? _opensIn;
   bool _hasOpened = false;
+  bool _hasChanged = false;
 
-  /// The pictures of first moments are in [pictures], if there are any, and the
+  /// The picture the talk opens with is in [picture], if there is one, and the
   /// pages of the solids are made with [pages].
-  void opensWith(FirstPictures? pictures, Map<String, Object?> pages) {
-    _pictures = pictures;
+  void opensWith(FirstPicture? picture, Map<String, Object?> pages) {
+    _firstPicture = picture;
     _pages = pages;
   }
 
   /// Whether it comes with depth and has not shown itself yet.
   bool get _isOpening => !_hasOpened && !_hasLain && !_now.isFlat;
 
+  /// What decides besides the code how this looks, when the talk opens with it
+  /// and nothing in the talk has changed since. Null otherwise, and from then
+  /// on.
+  String? get _openingLook {
+    final presentor = _presentor;
+    if (_hasChanged || _firstPicture == null || presentor == null) return null;
+    if (!identical(presentor.opensWith, space)) {
+      _hasChanged = true;
+      return null;
+    }
+    return FirstPicture.lookOf(presentor, {
+      "size": [size.width, size.height],
+      if (_now.stances.keys.any((solid) => solid.page != null)) "pages": _pages,
+    });
+  }
+
   /// Shows what there is until the space can show itself. It goes on from a
   /// picture of that moment, so that has to have its light at rest as well.
-  /// Where the talk went on without it, the picture of how the stage began
-  /// stays.
   void _paintOpening(Canvas canvas, Offset offset) {
-    final now = _now;
-    final pictures = _pictures;
-    final presentor = _presentor;
-    if (pictures != null && presentor != null && !identical(now, _opensAt)) {
-      _opensAt = now;
-      final look = FirstLook.of(presentor, space.name, {
-        "size": [size.width, size.height],
-        if (now.stances.keys.any((solid) => solid.page != null))
-          "pages": _pages,
-      });
-      final at = presentor.position.value;
-      if (at != _opensIn || look != null && look != _opening?.look) {
-        _opensIn = at;
-        _opening?.dispose();
-        _opening = Opening(pictures, look, markNeedsPaint);
-      }
+    final look = _openingLook;
+    if (look != _opening?.look) {
+      _opening?.dispose();
+      _opening = look == null
+          ? null
+          : Opening(_firstPicture!, look, markNeedsPaint);
     }
     final opening = _opening;
-    if (_drawn != null && (opening?.look == null || !_isSettling)) {
+    final isAtRest = !_isSettling && identical(_drawn, _now);
+    if (_drawn != null && (opening == null || isAtRest)) {
       _hasOpened = true;
       opening?.end(size, _dotsPerPixel, (canvas) {
         _paintAll(canvas, Offset.zero);
@@ -470,7 +477,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     final box = offset & size;
     if (opening?.paint(canvas, box) ?? false) return;
     if (space.behind == null || !_screen.isLive) return;
-    canvas.drawRect(box, Paint()..color = now.light.onGround);
+    canvas.drawRect(box, Paint()..color = _now.light.onGround);
   }
 
   final _views = <Solid, RenderSolid>{};
@@ -925,7 +932,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     );
   }
 
-  /// Ends once the window shows the app.
+  /// Ends once the window shows the app, or when this is no longer on a slide.
   ///
   /// Getting 3D ready holds up every frame and every picture that comes after
   /// it. So what the app opens with goes first, when it waits for that. On Linux
@@ -937,10 +944,10 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         binding.sendFramesToEngine &&
         _screen.window.physicalSize.shortestSide > 1;
     if (isOpen()) return;
-    while (!isOpen()) {
+    while (attached && !isOpen()) {
       await binding.endOfFrame;
     }
-    for (var frame = 0; frame < _framesToShow; frame++) {
+    for (var frame = 0; attached && frame < _framesToShow; frame++) {
       await binding.endOfFrame;
     }
   }
@@ -955,6 +962,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _waking = true;
     try {
       await _appIsSeen();
+      if (!attached) return;
       final loads = outside(() async => space.loads?.call())..ignore();
       final engine = await Engine.load();
       await loads;

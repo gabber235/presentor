@@ -261,6 +261,12 @@ class Deck {
   /// a thumbnail: [designSize], or 1920 by 1080 without one.
   Size get canvasSize => designSize ?? const Size(1920, 1080);
 
+  /// Whether nothing but its slides, Studio and the screen decides what it opens
+  /// with, so that a picture from an earlier time may stand in for that
+  /// ([FirstPicture]). A deck that keeps [secrets] may have shown them then, and
+  /// [extensions] or a [builder] may show what they remember, such as scores.
+  bool get opensAlike => !secrets && extensions.isEmpty && builder == null;
+
   /// Builds the [Presentation] for this deck, wrapped by [builder] when set.
   ///
   /// The result needs a [MaterialApp] above it. Each call creates a
@@ -284,13 +290,14 @@ class Deck {
       reducesMotion: reducesMotion,
     );
     final builder = this.builder;
-    return PresentorCreditScope(
+    final presented = PresentorCreditScope(
       enabled: credit,
       child: PresenterInterfaceScope(
         interface: presenter,
         child: builder == null ? presentation : builder(context, presentation),
       ),
     );
+    return opensAlike ? presented : FirstPictureScope(null, child: presented);
   }
 
   /// Builds slide [slide] on its own, the way the presentation shows it at

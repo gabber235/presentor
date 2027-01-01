@@ -6,7 +6,7 @@ library;
 export "src/deck_goldens.dart";
 export "src/deck_lint.dart";
 export "src/deck_tool.dart";
-export "src/first_pictures.dart";
+export "src/first_picture.dart";
 export "src/fonts.dart";
 export "src/frame/frame.dart";
 export "src/lint.dart";

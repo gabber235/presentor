@@ -74,7 +74,7 @@ Future<void> runLauncher(
   runPresentor(
     launcher.app,
     title: launcher.title,
-    opens: pictures[_talkId]?.opened,
+    opens: pictures[_talkId]?.load(),
   );
 }
 
@@ -85,7 +85,7 @@ Future<void> runLauncher(
 /// in [built], and only those may open a studio session that writes it;
 /// with [talksRoot] the studio follows the folder's sound library too. A
 /// talk without a followed file has its studio in [bundled], which plays the
-/// sound a built app carries. A talk with 3D has its first moments in
+/// sound a built app carries. A talk with 3D opens with its picture in
 /// [pictures].
 ///
 /// Throws an [ArgumentError] when [talk] names no talk of [talks].
@@ -96,7 +96,7 @@ Future<void> runLauncher(
   String? talksRoot,
   Map<String, StudioLayer> built = const {},
   Map<String, TalkStudio> bundled = const {},
-  Map<String, StoredPictures> pictures = const {},
+  Map<String, StoredPicture> pictures = const {},
   String title = "Presentor",
   Map<String, TalkStudio> Function(
         Map<String, String> files, {
@@ -151,7 +151,7 @@ Future<void> runLauncher(
   }
   final deck = recorded[talk]!;
   return (
-    app: TalkApp(deck: deck, studio: studios[talk], pictures: pictures[talk]),
+    app: TalkApp(deck: deck, studio: studios[talk], picture: pictures[talk]),
     title: deck.title,
   );
 }

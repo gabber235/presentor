@@ -127,7 +127,7 @@ export "src/widgets/paint/canvas_kit.dart";
 export "src/widgets/paint/plot.dart";
 export "src/widgets/primitives/color.dart";
 export "src/widgets/primitives/drawing_for.dart";
-export "src/widgets/primitives/first_pictures.dart";
+export "src/widgets/primitives/first_picture.dart";
 export "src/widgets/primitives/flip.dart";
 export "src/widgets/primitives/getting_ready.dart";
 export "src/widgets/primitives/interactive_viewer.dart";

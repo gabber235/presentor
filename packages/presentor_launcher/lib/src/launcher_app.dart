@@ -65,8 +65,8 @@ class LauncherApp extends StatefulWidget {
   /// closed.
   final Map<Deck, TalkStudio> studios;
 
-  /// What each talk with 3D shows first, until that is ready.
-  final Map<Deck, StoredPictures> pictures;
+  /// The picture each talk with 3D opens with, until that is ready.
+  final Map<Deck, StoredPicture> pictures;
 
   @override
   State<LauncherApp> createState() => _LauncherAppState();
@@ -87,6 +87,14 @@ class _LauncherAppState extends State<LauncherApp> {
       if (linked == null || linked.deck == _started?.deck) return;
       setState(() => _started = linked);
     });
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    for (final picture in widget.pictures.values) {
+      picture.stop();
+    }
   }
 
   @override
@@ -136,7 +144,7 @@ class _LauncherAppState extends State<LauncherApp> {
                   key: ObjectKey(started),
                   deck: started.deck,
                   studio: widget.studios[started.deck],
-                  pictures: widget.pictures[started.deck],
+                  picture: widget.pictures[started.deck],
                   start: started.position,
                 ),
               ),
@@ -153,7 +161,7 @@ class TalkApp extends StatefulWidget {
   const TalkApp({
     required this.deck,
     this.studio,
-    this.pictures,
+    this.picture,
     this.themeMemory = const ThemeModeMemory.userFile(),
     super.key,
   });
@@ -165,8 +173,8 @@ class TalkApp extends StatefulWidget {
   /// that writes it; null for a talk without one.
   final TalkStudio? studio;
 
-  /// What the 3D of the talk shows first, until it is ready.
-  final StoredPictures? pictures;
+  /// The picture the talk opens with, until its 3D is ready.
+  final StoredPicture? picture;
 
   /// Remembers whether the talk is shown light, dark or following the
   /// system.
@@ -178,6 +186,12 @@ class TalkApp extends StatefulWidget {
 
 class _TalkAppState extends State<TalkApp> {
   late final _themeMode = ThemeModeSetting(memory: widget.themeMemory);
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    widget.picture?.stop();
+  }
 
   @override
   void dispose() {
@@ -192,7 +206,7 @@ class _TalkAppState extends State<TalkApp> {
     home: TalkView(
       deck: widget.deck,
       studio: widget.studio,
-      pictures: widget.pictures,
+      picture: widget.picture,
     ),
   );
 }
@@ -209,7 +223,7 @@ class TalkView extends StatefulWidget {
   const TalkView({
     required this.deck,
     this.studio,
-    this.pictures,
+    this.picture,
     this.start,
     super.key,
   });
@@ -221,8 +235,8 @@ class TalkView extends StatefulWidget {
   /// or null.
   final TalkStudio? studio;
 
-  /// What the 3D of the talk shows first, until it is ready.
-  final StoredPictures? pictures;
+  /// The picture the talk opens with, until its 3D is ready.
+  final StoredPicture? picture;
 
   /// Where the presentation starts, or null for the deck's own start.
   final PresentationPosition? start;
@@ -262,14 +276,9 @@ class _TalkViewState extends State<TalkView> {
   @override
   void initState() {
     super.initState();
+    unawaited(widget.picture?.load());
     _openSound();
     _exit = AppLifecycleListener(onExitRequested: _endBeforeExit);
-  }
-
-  @override
-  void reassemble() {
-    super.reassemble();
-    widget.pictures?.forget();
   }
 
   @override
@@ -277,6 +286,7 @@ class _TalkViewState extends State<TalkView> {
     if (_studio case final studio?) _ending.add(studio.end().logged());
     unawaited(_endAfterLeaving());
     _closeSound();
+    widget.picture?.release();
     _soundSetting.dispose();
     super.dispose();
   }
@@ -526,8 +536,13 @@ class _TalkViewState extends State<TalkView> {
     );
   }
 
-  Widget _presented() => switch (widget.pictures) {
-    final pictures? => FirstPicturesScope(pictures, child: _talk()),
+  /// The talk with the picture it opens with. A performance that is recorded
+  /// has none, as its film would not show it either.
+  Widget _presented() => switch (widget.picture) {
+    final picture? => FirstPictureScope(
+      _take == null ? picture : null,
+      child: _talk(),
+    ),
     null => _talk(),
   };
 

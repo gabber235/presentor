@@ -10,7 +10,7 @@ import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/app_identity.dart";
-import "package:presentor_cli/src/standalone/app_pictures.dart";
+import "package:presentor_cli/src/standalone/app_picture.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_timing/host.dart";
@@ -19,8 +19,8 @@ import "package:yaml/yaml.dart";
 /// The app `presentor build` builds: a copy of the launcher under
 /// `build/standalone/<name>` of the talks folder that depends only on the
 /// talks it opens, so no code, picture or sound of another talk gets into
-/// it, and that carries their studio sound and the pictures their 3D opens with
-/// as assets.
+/// it, and that carries their studio sound and the picture each opens its 3D
+/// with as assets.
 ///
 /// The copy is brought up to date on every build and keeps its own `build`
 /// folder, so a next build is quick. The launcher itself is not changed.
@@ -64,13 +64,13 @@ class StandaloneApp {
   String get path => p.join(folder.root, "build", "standalone", name);
 
   /// Brings the app up to date with the launcher and its talks, with their
-  /// sound in a form that plays on [platform] and the [pictures] each opens its
-  /// 3D with, by talk id.
+  /// sound in a form that plays on [platform] and the picture each opens its 3D
+  /// with from [pictures], by talk id.
   ///
   /// Throws a [CommandException] when it cannot be built.
   Future<void> prepare(
     BuildPlatform platform, {
-    Map<String, AppPictures> pictures = const {},
+    Map<String, File> pictures = const {},
   }) async {
     if (_hasSpace) _checkSpace(platform);
     _mirror("", _hasSpace ? const {} : _plainRunners());
@@ -79,8 +79,10 @@ class StandaloneApp {
       if (old.existsSync()) old.deleteSync(recursive: true);
     }
     await _gatherSound(p.join(path, soundFolder), platform);
-    for (final MapEntry(key: id, value: pictures) in pictures.entries) {
-      pictures.writeInto(p.join(path, AppPictures.folder, id));
+    for (final MapEntry(key: id, value: picture) in pictures.entries) {
+      final target = File(p.join(path, pictureFolder, "$id.picture"));
+      target.parent.createSync(recursive: true);
+      picture.copySync(target.path);
     }
     File(p.join(path, talksFile)).writeAsStringSync(talksSource(talks));
     File(
@@ -266,7 +268,7 @@ void main() => testWidgets(
   };
 
   /// The folders of assets that are made for the app.
-  static const _assets = [soundFolder, AppPictures.folder];
+  static const _assets = [soundFolder, pictureFolder];
 
   /// What the app writes itself, at its top.
   static const _own = {

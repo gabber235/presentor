@@ -6,14 +6,14 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/light.dart";
 
-/// What a space shows until it can show itself, when it opens with depth: the
-/// picture of that moment from an earlier time, when there is one that is still
-/// true.
+/// What a space shows until it can show itself, when a talk opens with it: the
+/// picture of that moment from an earlier time, when there is one of exactly
+/// that.
 class Opening {
-  /// Looks in [_pictures] for the picture of [look]. Where that takes a while,
-  /// it tells [_changed] once it knows.
-  Opening(this._pictures, this.look, this._changed) {
-    switch (look == null ? null : _pictures.find(look!)) {
+  /// Looks in [_kept] for the picture of [look]. Where that takes a while, it
+  /// tells [_changed] once it knows.
+  Opening(this._kept, this.look, this._changed) {
+    switch (_kept.find(look)) {
       case final Future<ui.Image?> found:
         unawaited(
           found.then((picture) {
@@ -27,11 +27,11 @@ class Opening {
     }
   }
 
-  final FirstPictures _pictures;
+  final FirstPicture _kept;
   final VoidCallback _changed;
 
-  /// What the space shows first, or null for a moment that does not come back.
-  final FirstLook? look;
+  /// Everything besides the code that decides what the space shows first.
+  final String look;
 
   ui.Image? _picture;
   bool _isOver = false;
@@ -55,12 +55,11 @@ class Opening {
     return true;
   }
 
-  /// The space shows itself from now on. What [draw] draws on a canvas of
-  /// [size] is kept for the next time when there was no picture, with [ratio]
-  /// dots per pixel.
+  /// The space shows itself from now on, and still as it opened. What [draw]
+  /// draws on a canvas of [size] is kept for the next time when there was no
+  /// picture, with [ratio] dots per pixel.
   void end(Size size, double ratio, void Function(Canvas canvas) draw) {
-    final look = this.look;
-    if (_hasNone && look != null) {
+    if (_hasNone && _kept.keeps) {
       final recorder = ui.PictureRecorder();
       draw(Canvas(recorder)..scale(ratio));
       final drawn = recorder.endRecording();
@@ -70,7 +69,7 @@ class Opening {
               max(1, (size.width * ratio).round()),
               max(1, (size.height * ratio).round()),
             )
-            .then((image) => _pictures.keep(look, image))
+            .then((image) => _kept.keep(look, image))
             .whenComplete(drawn.dispose),
       );
     }

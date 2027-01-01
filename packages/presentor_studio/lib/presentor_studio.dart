@@ -10,7 +10,7 @@
 library;
 
 export "src/audio_probe.dart";
-export "src/first_picture_folder.dart";
+export "src/first_picture_file.dart";
 export "src/shared_files.dart";
 export "src/sound_metering.dart";
 export "src/studio_backup.dart";

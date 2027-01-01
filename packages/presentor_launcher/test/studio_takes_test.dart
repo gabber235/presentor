@@ -9,6 +9,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
+import "package:presentor_launcher/src/opening/stored_picture.dart";
 import "package:presentor_launcher/src/studio/studio_screen.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/take_controller.dart";
@@ -256,6 +257,7 @@ extension on WidgetTester {
     _Store store, {
     SoundLibrary library = SoundLibrary.none,
     Deck deck = _deck,
+    StoredPicture? picture,
   }) async {
     view
       ..physicalSize = const Size(1440, 900)
@@ -264,6 +266,7 @@ extension on WidgetTester {
     await pumpWidget(
       TalkApp(
         deck: deck,
+        picture: picture,
         themeMemory: ThemeModeMemory.none,
         studio: TalkStudio(
           ValueNotifier(StudioLayer.none),
@@ -313,6 +316,25 @@ List<(String, VisitEntry)> _visitsOf(ResolvedTake take) => [
 
 void main() {
   setUp(Playthrough.forgetShared);
+
+  testWidgets("a performance that is recorded opens without a picture", (
+    tester,
+  ) async {
+    FirstPicture? shown() =>
+        FirstPicture.maybeOf(tester.element(find.byType(Presentation).first));
+    final deck = Deck(title: _deck.title, slides: _deck.slides);
+    final picture = BundledPicture("studio_test", "app");
+    await tester.openStudio(_Store(), deck: deck, picture: picture);
+    await tester.hit(LogicalKeyboardKey.keyS, 300.ms);
+    expect(shown(), picture, reason: "An audience sees it");
+    await tester.hit(LogicalKeyboardKey.keyS);
+    await tester.tapOn("studio_takes");
+    await tester.tapOn("take_record");
+    await tester.play(600.ms);
+    expect(shown(), isNull, reason: "The film would not show it either");
+    await tester.hit(LogicalKeyboardKey.keyS);
+    await tester.pump(100.ms);
+  });
 
   testWidgets("Studio explains an interrupted recording once", (tester) async {
     final store = _Store();
