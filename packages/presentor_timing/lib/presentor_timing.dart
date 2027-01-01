@@ -22,6 +22,7 @@ export "src/kept_picture.dart";
 export "src/launcher_names.dart";
 export "src/overrides.dart";
 export "src/placed_clip.dart";
+export "src/rehearsal_history.dart";
 export "src/script_key.dart";
 export "src/sound_balance.dart";
 export "src/sound_kind.dart";
