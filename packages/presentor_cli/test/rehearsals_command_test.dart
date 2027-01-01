@@ -6,6 +6,8 @@ import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/rehearsals_command.dart";
 import "package:test/test.dart";
 
+import "studio_test_files.dart";
+
 void main() {
   test("the report names each step by the key of its stage", () {
     final folder = Directory.systemTemp.createTempSync("rehearsals");
@@ -61,7 +63,7 @@ void main() {
       runZoned(
         () => IOOverrides.runZoned(
           () => reportRehearsals(file, talk: "launch"),
-          stderr: () => _Lines(printed.err),
+          stderr: () => CapturedStdout(printed.err),
         ),
         zoneSpecification: ZoneSpecification(
           print: (_, _, _, line) => printed.out.add(line),
@@ -139,17 +141,4 @@ void main() {
       );
     });
   });
-}
-
-/// Keeps what is written to it.
-class _Lines implements Stdout {
-  _Lines(this.lines);
-
-  final List<String> lines;
-
-  @override
-  void writeln([Object? object = ""]) => lines.add("$object\n");
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

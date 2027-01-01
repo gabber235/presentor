@@ -385,7 +385,7 @@ void main() {
       final errors = <String>[];
       await IOOverrides.runZoned(
         () => studio(arguments),
-        stderr: () => _Lines(errors),
+        stderr: () => CapturedStdout(errors),
       );
       return errors.join();
     }
@@ -398,7 +398,7 @@ void main() {
       final out = <String>[];
       await IOOverrides.runZoned(
         () => studio(arguments, timeline: timeline),
-        stdout: () => _Lines(out),
+        stdout: () => CapturedStdout(out),
       );
       return out.join();
     }
@@ -989,8 +989,8 @@ void main() {
                 if (applied.wroteClip(clip.id)) "Set the gain of ${clip.id}.",
             ],
           )).coded,
-          stdout: () => _Lines(lines),
-          stderr: () => _Lines(lines),
+          stdout: () => CapturedStdout(lines),
+          stderr: () => CapturedStdout(lines),
         );
       } finally {
         store.close();
@@ -1054,7 +1054,7 @@ void main() {
 
         await IOOverrides.runZoned(
           () => studio(["clip", "add", "intro", "Launch/intro", second]),
-          stdout: () => _Lines(out),
+          stdout: () => CapturedStdout(out),
         );
 
         expect(failedWith, 0, reason: "a second voice should be taken");
@@ -1221,7 +1221,7 @@ void main() {
             ],
           },
         ),
-        stderr: () => _Lines(errors),
+        stderr: () => CapturedStdout(errors),
       );
 
       expect(failedWith, 1, reason: "clips no play reaches should fail check");
@@ -1527,22 +1527,6 @@ void main() {
       reason: "the hold the voice clip gives should travel with its clip",
     );
   });
-}
-
-/// A standard error that keeps what is written to it.
-class _Lines implements Stdout {
-  _Lines(this.lines);
-
-  final List<String> lines;
-
-  @override
-  void write(Object? object) => lines.add("$object");
-
-  @override
-  void writeln([Object? object = ""]) => lines.add("$object\n");
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 /// Holds the write lock of the studio file at [path] while it moves the

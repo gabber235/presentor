@@ -96,8 +96,8 @@ void main() {
         folder: folder,
         timeline: (_) async => const DeckReport(json: _timeline),
       )).coded,
-      stdout: () => _Lines(out),
-      stderr: () => _Lines(out),
+      stdout: () => CapturedStdout(out),
+      stderr: () => CapturedStdout(out),
     );
     return out.join();
   }
@@ -110,7 +110,7 @@ void main() {
         ...["add", "-", file.path],
         ...["source=own", "license=CC0-1.0", "author=A"],
       ], folder: folder)).coded,
-      stdout: () => _Lines([]),
+      stdout: () => CapturedStdout([]),
     );
   }
 
@@ -191,7 +191,7 @@ void main() {
 
     await IOOverrides.runZoned(
       (() => runSounds(["prune"], folder: folder)).coded,
-      stdout: () => _Lines([]),
+      stdout: () => CapturedStdout([]),
     );
     expect(
       folder.readLibrary((store) => store.library.sounds),
@@ -244,8 +244,8 @@ void main() {
 
     await IOOverrides.runZoned(
       (() => runSounds(["prune"], folder: folder)).coded,
-      stdout: () => _Lines([]),
-      stderr: () => _Lines([]),
+      stdout: () => CapturedStdout([]),
+      stderr: () => CapturedStdout([]),
     );
     expect(
       folder.readLibrary((store) => store.library.sounds),
@@ -275,19 +275,4 @@ void main() {
       reason: "an unknown field should be named",
     );
   });
-}
-
-class _Lines implements Stdout {
-  _Lines(this.lines);
-
-  final List<String> lines;
-
-  @override
-  void write(Object? object) => lines.add("$object");
-
-  @override
-  void writeln([Object? object = ""]) => lines.add("$object\n");
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

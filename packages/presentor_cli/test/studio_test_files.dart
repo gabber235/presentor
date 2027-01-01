@@ -116,3 +116,21 @@ extension TalkPubspec on Talk {
     );
   }
 }
+
+/// A standard output or error that keeps what is written to it in [lines].
+class CapturedStdout implements Stdout {
+  /// Adds what is written to [lines].
+  CapturedStdout(this.lines);
+
+  /// What was written, one piece per write.
+  final List<String> lines;
+
+  @override
+  void write(Object? object) => lines.add("$object");
+
+  @override
+  void writeln([Object? object = ""]) => lines.add("$object\n");
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

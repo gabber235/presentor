@@ -95,8 +95,8 @@ void main() {
     final out = <String>[];
     await IOOverrides.runZoned(
       run,
-      stdout: () => _Lines(out),
-      stderr: () => _Lines(out),
+      stdout: () => CapturedStdout(out),
+      stderr: () => CapturedStdout(out),
     );
     return out.join();
   }
@@ -995,18 +995,3 @@ void main() {
 String sha256Of(String name) => [
   for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
 ].join().padRight(64, "0").substring(0, 64);
-
-class _Lines implements Stdout {
-  _Lines(this.lines);
-
-  final List<String> lines;
-
-  @override
-  void write(Object? object) => lines.add("$object");
-
-  @override
-  void writeln([Object? object = ""]) => lines.add("$object\n");
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}

@@ -436,12 +436,12 @@ void main() {
   /// What `presentor studio` with [words] prints to stderr, and its exit
   /// code.
   Future<(int, String)> errorsOf(List<String> words) async {
-    final errors = StringBuffer();
+    final errors = <String>[];
     final code = await IOOverrides.runZoned(
       () => studio(words),
-      stderr: () => _Buffer(errors),
+      stderr: () => CapturedStdout(errors),
     );
-    return (code, "$errors");
+    return (code, errors.join());
   }
 
   for (final how in _Meet.values) {
@@ -935,20 +935,4 @@ void main() {
       }
     });
   }
-}
-
-/// A [Stdout] that writes into [buffer].
-class _Buffer implements Stdout {
-  _Buffer(this.buffer);
-
-  final StringBuffer buffer;
-
-  @override
-  void write(Object? object) => buffer.write(object);
-
-  @override
-  void writeln([Object? object = ""]) => buffer.writeln(object);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
 }
