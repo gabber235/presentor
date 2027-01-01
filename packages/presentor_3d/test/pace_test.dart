@@ -1,6 +1,7 @@
 import "dart:ui" show FrameTiming;
 
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/render/pace.dart";
 
 /// A card that needs [full] seconds for a picture as fine as the screen, of
@@ -42,12 +43,15 @@ class _Card {
       if (_refresh % pace.step.every != 0) continue;
       final now = _refresh / refreshes;
       _done.removeWhere((it) => it <= now);
-      pace.asked(frame: _refresh.round(), isBehind: _done.length > 1);
+      final tell = pace.asked(
+        frame: _refresh.round(),
+        isBehind: _done.length > 1,
+      );
       if (_done.length >= _held) continue;
       final dots = pace.step.dots;
       final from = _done.isEmpty ? now : _done.last;
       _done.add(from + (fixed + (full - fixed) * dots * dots) * load);
-      pace.done(Duration(microseconds: ((_done.last - now) * 1e6).round()));
+      tell(Duration(microseconds: ((_done.last - now) * 1e6).round()));
       came.add((_done.last * refreshes).ceil());
     }
   }
@@ -94,9 +98,7 @@ class _WaitingEngine {
         missed.add(_refresh);
         continue;
       }
-      pace
-        ..asked(frame: ++_frame, isBehind: false)
-        ..done(Duration.zero);
+      pace.asked(frame: ++_frame, isBehind: false)(Duration.zero);
       final dots = pace.step.dots;
       final from = _free > now ? _free : now;
       _free = from + (hiccups.contains(_frame) ? .05 : full * dots * dots);
@@ -264,8 +266,8 @@ void main() {
     }
     expect(
       card.steps.skip(1).where((it) => it.dots == 1),
-      hasLength(inInclusiveRange(1, 3)),
-      reason: "It should try less and less in 45 minutes: ${card.steps}",
+      hasLength(inInclusiveRange(1, 10)),
+      reason: "It should try at most every 5 minutes: ${card.steps}",
     );
   });
 
@@ -284,10 +286,10 @@ void main() {
     final tries = card.steps.skip(1).where((it) => it.dots == 1);
     expect(
       tries,
-      hasLength(inInclusiveRange(1, 3)),
+      hasLength(inInclusiveRange(1, 10)),
       reason:
-          "It should try 20 seconds, 3 minutes and half an hour after it was "
-          "too much: ${card.steps}",
+          "It should try 20 seconds and 3 minutes after it was too much, and "
+          "then every 5: ${card.steps}",
     );
   });
 
@@ -309,6 +311,82 @@ void main() {
     expect(pace.step.dots, 1, reason: "The small one never was");
     large();
     expect(pace.step, softer, reason: "The large one is still too much");
+  });
+
+  test("a picture that is late now and then does not keep it soft", () {
+    final pace = Pace()..open(refreshes: 60, dots: 1920 * 1080);
+    void play(int frames, {required bool Function(int frame) isLate}) {
+      for (var frame = 0; frame < frames; frame++) {
+        pace.asked(frame: frame, isBehind: isLate(frame))(3.ms);
+      }
+    }
+
+    play(3, isLate: (_) => true);
+    expect(pace.step.dots, lessThan(1), reason: "Three in a row are too many");
+    play(60 * 60, isLate: (frame) => frame % 1000 == 999);
+    expect(pace.step, (every: 1, dots: 1), reason: "The card has kept up");
+  });
+
+  test("the picture comes back in minutes however often the card was late", () {
+    final pace = Pace()..open(refreshes: 60, dots: 1920 * 1080);
+    double secondsUntilFine() {
+      var frames = 0;
+      for (; pace.step.dots < 1 && frames < 60 * 3600; frames++) {
+        pace.asked(frame: frames, isBehind: false)(3.ms);
+      }
+      return frames / 60;
+    }
+
+    void burst() {
+      for (var frame = 0; frame < 3; frame++) {
+        pace.asked(frame: frame, isBehind: true);
+      }
+    }
+
+    for (var times = 1; times <= 6; times++) {
+      burst();
+      expect(
+        secondsUntilFine(),
+        inInclusiveRange(19, 301),
+        reason: "Burst $times should not leave the rest of the talk soft",
+      );
+    }
+    for (var frame = 0; frame < 301 * 60; frame++) {
+      pace.asked(frame: frame, isBehind: false)(3.ms);
+    }
+    burst();
+    expect(
+      secondsUntilFine(),
+      lessThan(21),
+      reason: "Five good minutes should make up for what was before",
+    );
+  });
+
+  test("the time of the card goes to the size it was for", () {
+    for (final comesLate in [false, true]) {
+      final pace = Pace();
+      void large() => pace.open(refreshes: 60, dots: 1920 * 1080);
+      void small() => pace.open(refreshes: 60, dots: 640 * 360);
+      for (var frame = 0; frame < 1300; frame++) {
+        large();
+        final ofLarge = pace.asked(frame: frame, isBehind: frame < 3);
+        if (!comesLate) ofLarge(12.ms);
+        small();
+        final ofSmall = pace.asked(frame: frame, isBehind: false);
+        if (comesLate) ofLarge(12.ms);
+        ofSmall(3.ms);
+      }
+      small();
+      expect(pace.step.dots, 1, reason: "The small one has time to spare");
+      large();
+      expect(
+        pace.step.dots,
+        lessThan(1),
+        reason:
+            "A finer large one takes over 16 ms, also when its time is told "
+            "${comesLate ? "after" : "before"} the small one is asked for",
+      );
+    }
   });
 
   test("two late pictures change nothing", () {
@@ -342,7 +420,7 @@ void main() {
     });
   }
 
-  test("a step that is too much is tried less and less where it only shows "
+  test("a step that is too much is hardly tried where it only shows "
       "in late pictures", () {
     final engine = _WaitingEngine(full: .0195);
     final steps = <PaceStep>[];
@@ -354,7 +432,7 @@ void main() {
     }
     expect(
       steps.where((it) => it.dots == 1).length,
-      lessThanOrEqualTo(3),
+      lessThanOrEqualTo(10),
       reason: "In 45 minutes, where nothing tells of the card's work",
     );
   });

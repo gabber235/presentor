@@ -467,6 +467,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     SchedulerBinding.instance.removeTimingsCallback(Pace.shared.took);
     _forgetSignals();
     _leaveClock();
+    _card.stop();
     _moment = null;
     super.detach();
   }
@@ -480,6 +481,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     }
     _pictures.clear();
     _notice.dispose();
+    _giveUpDrawing?.call();
     _scene?.dispose();
     _scene = null;
     super.dispose();
@@ -725,6 +727,11 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// asked of the card, such as the page a solid shows.
   bool get isDrawing => _isDrawing;
   bool _isDrawing = false;
+  VoidCallback? _giveUpDrawing;
+
+  late final _card = CardWatch(() {
+    if (attached) markNeedsPaint();
+  });
 
   /// Whether what the space draws around its solids is on the slide as it is
   /// now. It may have to load first, also while the solids lie flat.
@@ -733,6 +740,19 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   /// What [Space.behind] and [Space.front] last drew.
   _Moment? _layered;
+
+  /// The pictures that are left, and before those what has to load and the
+  /// graphics card to get ready.
+  @override
+  int get stepsLeft {
+    if (isReady) return 0;
+    final scene = _scene;
+    final loads = scene == null ? 1 << 20 : scene.toLoad;
+    return (loads + (_isWarm ? 0 : 1)) * 10000 +
+        _unsettled +
+        (scene?.toMirror ?? 0) +
+        1;
+  }
 
   @override
   String get waitsFor {
@@ -755,6 +775,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   Object? get error =>
       _error ??
       _scene?.error ??
+      (_card.isStuck ? const StuckCard() : null) ??
       (_isLeftOut ? "Solids only show once the talk is open." : null);
 
   /// Whether nobody opened the talk, so that what needs the card stays away.
@@ -842,9 +863,12 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _told = error;
     _notice
       ..text = TextSpan(
-        text: error is NoDepth
-            ? "This app cannot draw 3D: Flutter GPU is not on."
-            : "This part did not load. Click to try again.",
+        text: switch (error) {
+          NoDepth() => "This app cannot draw 3D: Flutter GPU is not on.",
+          StuckCard() =>
+            "The graphics card is stuck. This comes back once it goes on.",
+          _ => "This part did not load. Click to try again.",
+        },
         style: const TextStyle(color: Color(0xffffffff), fontSize: 26),
       )
       ..layout(maxWidth: size.width - 48);
@@ -876,6 +900,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   bool hitTestSelf(Offset position) =>
       error != null &&
       error is! NoDepth &&
+      error is! StuckCard &&
       !_isLeftOut &&
       _noticeBox.contains(position);
 
@@ -986,13 +1011,13 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   void _draw(SpaceScene scene, _Moment now) {
     var ratio = _dotsPerPixel;
     final pace = Pace.shared;
+    void Function(Duration work)? tellPace;
     if (_screen.isLive) {
-      pace
-        ..open(
-          refreshes: _screen.refreshes,
-          dots: size.width * size.height * ratio * ratio,
-        )
-        ..asked(frame: _frame, isBehind: isCardBehind);
+      pace.open(
+        refreshes: _screen.refreshes,
+        dots: size.width * size.height * ratio * ratio,
+      );
+      tellPace = pace.asked(frame: _frame, isBehind: isCardBehind);
       ratio *= pace.step.dots;
     }
     final standsAlone =
@@ -1007,11 +1032,17 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (!_canShow && error == null) return;
     _asDrawn = now;
     scene.present(this, ratio);
-    if (_screen.isLive) return whenCardIsDone(pace.done);
+    if (tellPace != null) {
+      _card.look();
+      whenCardIsDone(tellPace);
+      return;
+    }
     _isDrawing = true;
-    whenCardIsDone((_) => _isDrawing = false);
+    _giveUpDrawing = whenCardIsDone((_) => _isDrawing = false);
   }
 
+  /// Whether it gets the card ready now, or waits for it to do so.
+  bool get isWarming => _isWarming;
   bool _isWarming = false;
 
   /// The faintest light there is. The light that bounces around is remembered
@@ -1038,7 +1069,14 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   Future<void> _warmUp(SpaceScene scene) async {
     _isWarming = true;
     try {
-      await scene.warmUp(_screen.isLive ? _breath.call : null);
+      await scene.warmUp(
+        _screen.isLive
+            ? () {
+                _card.look();
+                return _breath();
+              }
+            : null,
+      );
       _isWarm = true;
     } on Object catch (error, stack) {
       if (identical(_scene, scene)) _fail(error, stack);

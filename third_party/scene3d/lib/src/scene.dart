@@ -1203,6 +1203,7 @@ base class Scene implements SceneGraph {
       return;
     }
     _disposed = true;
+    rendererSubmissions.recheck();
     removeMaterialMutationListener(_materialListener);
     _releasePace(notify: false);
     surface.dispose();
@@ -3050,7 +3051,7 @@ base class Scene implements SceneGraph {
         // yet adds work, so a slow GPU would never catch up.
         if (slice > 0) {
           await awaitRasterThread();
-          await awaitSubmissions();
+          await awaitSubmissions(isOver: () => _disposed);
         }
         if (_disposed) return;
         final paced = _pacedFrameCount;

@@ -11,27 +11,35 @@ import "package:presentor_test/presentor_test.dart";
 /// A picture that is red for its first [frames] and then green, or stays red
 /// and says that it is [broken].
 class _Slow extends LeafRenderObjectWidget {
-  const _Slow({this.frames = 12, this.broken});
+  const _Slow({this.frames = 12, this.broken, this.comesNearer = true});
 
   final int frames;
+
+  /// Whether each frame is one less to wait for.
+  final bool comesNearer;
   final String? broken;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderSlow(frames, broken);
+      _RenderSlow(frames, broken, comesNearer: comesNearer);
 }
 
 class _RenderSlow extends RenderBox implements GettingReady {
-  _RenderSlow(this._left, this._broken);
+  _RenderSlow(this._left, this._broken, {required this.comesNearer});
 
   int _left;
+  int _asked = 0;
+  final bool comesNearer;
   final String? _broken;
 
   @override
   bool get isReady => _left == 0;
 
   @override
-  String get waitsFor => "$_left more frames";
+  String get waitsFor => "$_left more frames, asked ${_asked++} times";
+
+  @override
+  int get stepsLeft => _left;
 
   @override
   Object? get error => isReady ? _broken : null;
@@ -50,7 +58,7 @@ class _RenderSlow extends RenderBox implements GettingReady {
     );
     if (isReady) return;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
-      _left--;
+      if (comesNearer) _left--;
       if (attached) markNeedsPaint();
     });
   }
@@ -137,6 +145,28 @@ void main() {
         ),
       ),
       reason: "It should say what it was waiting for",
+    );
+  });
+
+  testWidgets("a wait ends where only what it says changes", (tester) async {
+    await tester.pumpWidget(const _Slow(comesNearer: false));
+    final wait = ReadyWait(
+      tester.renderObject(find.byType(_Slow)),
+      limit: 60.ms,
+    );
+    expect(wait.goesOn(), isTrue, reason: "It has only just begun");
+    Future<void> waitOn() async {
+      for (var frame = 0; frame < 9; frame++) {
+        await tester.runAsync(() => Future<void>.delayed(20.ms));
+        await tester.pump();
+        wait.goesOn();
+      }
+    }
+
+    await expectLater(
+      waitOn(),
+      throwsA(isA<NotReady>()),
+      reason: "It says something else each time and comes no nearer",
     );
   });
 

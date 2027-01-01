@@ -115,6 +115,9 @@ class _RenderUndrawn extends RenderBox implements GettingReady {
   String get waitsFor => "nothing";
 
   @override
+  int get stepsLeft => 0;
+
+  @override
   Object? get error => "There is no graphics card.";
 
   @override
@@ -471,9 +474,6 @@ void main() {
     expect(await tester.imageSize(handout.pages.single), const Size(160, 90));
   });
 
-  testWidgets("live content and broken slides get pages that say so", (
-    tester,
-  ) async {
   testWidgets("a drawing that makes pictures of its own is told pixelRatio", (
     tester,
   ) async {
@@ -484,6 +484,9 @@ void main() {
     }, reason: "It would be soft in a page of twice the size otherwise");
   });
 
+  testWidgets("live content and broken slides get pages that say so", (
+    tester,
+  ) async {
     final handout = await tester.renderHandout(
       _deck(const [
         _TextSlide("intro"),

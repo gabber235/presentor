@@ -1,6 +1,8 @@
+import "dart:async";
 import "dart:math";
-import "dart:ui" show FramePhase, FrameTiming;
+import "dart:ui" show FramePhase, FrameTiming, VoidCallback;
 
+import "package:flutter/foundation.dart" show visibleForTesting;
 import "package:scene3d/src/render/frame_transients.dart";
 
 /// How the solids are drawn when a card cannot draw all their dots at every
@@ -16,9 +18,11 @@ typedef PaceStep = ({int every, double dots});
 /// one once everything rests, so that the finer picture is the first of the
 /// next move, or while things move on and on once the card has kept up for
 /// twenty seconds. That is one step at a time. A step that was too much before
-/// has to wait until the card has kept up for as long again, and ten times as
-/// long after each time it was, so that a load that has gone does not stay in
-/// the picture and one that has not is hardly tried.
+/// has to wait until the card has kept up for as long again, ten times as long
+/// after each time it was, and never more than five minutes, so that a load
+/// that has gone does not stay in the picture and one that has not is hardly
+/// tried. A step that then holds for five minutes starts afresh. One picture
+/// that comes late now and then hardly counts.
 class Pace {
   /// Creates the pace for a card nothing is known about.
   Pace();
@@ -61,12 +65,12 @@ class Pace {
   }
 
   /// One picture was asked for in [frame]: whether the card was [isBehind] by
-  /// then.
-  void asked({required int frame, required bool isBehind}) =>
-      _size.asked(frame, isBehind: isBehind);
-
-  /// The card had the last picture done [work] after it was given.
-  void done(Duration work) => _size.done(work);
+  /// then. Tell what comes back how long after it was given the card had it
+  /// done, whatever other size is drawn in the meantime.
+  void Function(Duration work) asked({
+    required int frame,
+    required bool isBehind,
+  }) => _size.asked(frame, isBehind: isBehind);
 
   /// What [frames] took. Where the engine itself waits for the card, no
   /// pictures pile up for [asked] to see: the frame then takes longer than a
@@ -135,25 +139,34 @@ class _Size {
   /// For how many seconds of moves the card has kept up at this step.
   double _calm = 0;
 
+  /// How many seconds of that one picture that comes late costs.
+  static const _costsOfLate = 5.0;
+
   /// How many seconds of that each step that was too much still has to wait
   /// before it is tried again.
   final _waits = <int, double>{};
   static const _firstWait = 20.0;
   static const _longer = 10;
+  static const _longestWait = 300.0;
 
   /// The part of the time for a picture that a finer one may take by what is
   /// known of this one. What else is on the slide needs the card as well.
   static const _mayTake = .8;
 
-  void asked(int frame, {required bool isBehind}) {
+  void Function(Duration work) asked(int frame, {required bool isBehind}) {
+    final at = _at;
     _pictures.add(frame);
     if (_pictures.length > _mostPictures) _pictures.remove(_pictures.first);
     _calm += step.every / refreshes;
     _look(_behind, isBehind, _looksAt);
+    if (_calm >= _longestWait) _waits.remove(_at);
     if (_calm >= _firstWait) _refine();
+    return (work) {
+      if (_at == at) _done(work);
+    };
   }
 
-  void done(Duration work) {
+  void _done(Duration work) {
     _works.add(work.inMicroseconds / Duration.microsecondsPerSecond);
     if (_works.length > _looksBackAt) _works.removeAt(0);
   }
@@ -165,13 +178,15 @@ class _Size {
   /// Adds [isBad] to the last [most] looks of [seen], and takes a cheaper step
   /// once too many of them are.
   void _look(List<bool> seen, bool isBad, int most) {
-    if (isBad) _calm = 0;
+    if (isBad) _calm = max(0, _calm - _costsOfLate);
     seen.add(isBad);
     if (seen.length > most) seen.removeAt(0);
     if (seen.where((it) => it).length < _tooMany) return;
     if (_at == _steps.length - 1) return _forget();
     final waited = _waits[_at];
-    _waits[_at] = waited == null ? _firstWait : waited * _longer;
+    _waits[_at] = waited == null
+        ? _firstWait
+        : min(_longestWait, waited * _longer);
     _go(_at + 1);
   }
 
@@ -240,10 +255,13 @@ extension on FrameTiming {
 }
 
 /// Calls [tell] with how long the card took, once it has done all that it was
-/// given up to now.
-void whenCardIsDone(void Function(Duration work) tell) {
+/// given up to now. What comes back gives that up.
+VoidCallback whenCardIsDone(void Function(Duration work) tell) {
   final until = rendererSubmissions.latestSubmission;
-  if (rendererSubmissions.completedThrough >= until) return tell(Duration.zero);
+  if (rendererSubmissions.completedThrough >= until) {
+    tell(Duration.zero);
+    return () {};
+  }
   final since = Stopwatch()..start();
   void check() {
     if (rendererSubmissions.completedThrough < until) return;
@@ -252,6 +270,81 @@ void whenCardIsDone(void Function(Duration work) tell) {
   }
 
   rendererSubmissions.addCompletionListener(check);
+  return () => rendererSubmissions.removeCompletionListener(check);
+}
+
+/// Looks whether the card still gets anything done of what it was given.
+class CardWatch {
+  /// Creates a watch that calls [onChanged] whenever [isStuck] changes.
+  CardWatch(this.onChanged);
+
+  /// Called whenever [isStuck] changes.
+  final VoidCallback onChanged;
+
+  /// How long the card may work without finishing anything. A driver gives up
+  /// on a card of its own well before that.
+  @visibleForTesting
+  static Duration patience = const Duration(seconds: 20);
+
+  /// Whether the card finished nothing for too long. It ends by itself once
+  /// the card goes on.
+  bool get isStuck => _isStuck;
+  bool _isStuck = false;
+
+  Timer? _timer;
+  final _since = Stopwatch();
+  int _done = 0;
+
+  static bool get _isIdle =>
+      rendererSubmissions.completedThrough >=
+      rendererSubmissions.latestSubmission;
+
+  /// Looks at the card until it has nothing left to do.
+  void look() {
+    if (_timer != null || _isIdle) return;
+    _done = rendererSubmissions.completedThrough;
+    _since
+      ..reset()
+      ..start();
+    rendererSubmissions.addCompletionListener(_hear);
+    _timer = Timer.periodic(patience * .25, (_) {
+      if (!_isStuck && _since.elapsed >= patience) _tell(isStuck: true);
+    });
+  }
+
+  /// Stops looking.
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+    _isStuck = false;
+    rendererSubmissions.removeCompletionListener(_hear);
+  }
+
+  void _hear() {
+    final done = rendererSubmissions.completedThrough;
+    if (done == _done) return;
+    _done = done;
+    _since.reset();
+    final wasStuck = _isStuck;
+    if (_isIdle) stop();
+    if (wasStuck) _tell(isStuck: false);
+  }
+
+  void _tell({required bool isStuck}) {
+    _isStuck = isStuck;
+    onChanged();
+  }
+}
+
+/// The card gets nothing done any more of what it was given.
+class StuckCard implements Exception {
+  /// Creates the exception.
+  const StuckCard();
+
+  @override
+  String toString() =>
+      "The graphics card has finished nothing for "
+      "${CardWatch.patience.inSeconds} seconds.";
 }
 
 /// Whether the card is behind with the pictures it was given: it always works

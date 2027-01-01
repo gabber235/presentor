@@ -1137,6 +1137,9 @@ class _RenderHeavy extends RenderBox implements GettingReady {
   String get waitsFor => "nothing";
 
   @override
+  int get stepsLeft => 0;
+
+  @override
   Object? get error => _use == DrawnFor.glance ? "It is left out." : null;
 
   @override

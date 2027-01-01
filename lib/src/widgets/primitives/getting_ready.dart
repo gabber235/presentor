@@ -14,9 +14,14 @@ abstract interface class GettingReady {
   bool get isReady;
 
   /// What it waits for while it is not ready, in words that follow "waiting
-  /// for". They change as it comes nearer, so that whoever waits can tell
-  /// something slow from something that hangs.
+  /// for". Whoever waits only shows them, and goes by [stepsLeft].
   String get waitsFor;
+
+  /// How many steps it still has to take until it is ready, such as frames, as
+  /// far as it knows, and 0 once it is. Whoever waits tells something slow from
+  /// something that hangs by it: only a number lower than every one before
+  /// means that it came nearer.
+  int get stepsLeft;
 
   /// Why it cannot show what it should, or null.
   Object? get error;
@@ -31,12 +36,13 @@ extension ReadyTree on RenderObject {
 
   /// What the first thing in it that is not ready waits for
   /// ([GettingReady.waitsFor]), or null when everything is ready.
-  String? get readyWait {
-    if (this case GettingReady(isReady: false, :final waitsFor)) {
-      return waitsFor;
-    }
-    String? found;
-    _visitShown((child) => found ??= child.readyWait);
+  String? get readyWait => _unready.firstOrNull?.waitsFor;
+
+  /// Everything in it that is not ready.
+  List<GettingReady> get _unready {
+    if (this case final GettingReady one when !one.isReady) return [one];
+    final found = <GettingReady>[];
+    _visitShown((child) => found.addAll(child._unready));
     return found;
   }
 
@@ -77,27 +83,46 @@ class ReadyWait {
   /// What has to get ready.
   final RenderObject slide;
 
-  /// How long it may wait for the same thing
-  /// ([GettingReady.waitsFor]) before it counts as stuck.
+  /// How long nothing may come nearer ([GettingReady.stepsLeft]) before it
+  /// counts as stuck.
   final Duration limit;
 
   final _since = Stopwatch()..start();
-  String? _last;
+
+  /// The fewest steps each thing it waited for has had left.
+  final _nearest = Map<GettingReady, int>.identity();
 
   /// Whether something is still not ready, so the still has to wait.
   ///
   /// Throws a [NotReady] when the still will never be right: something cannot
   /// show what it should, or came no further for [limit].
   bool goesOn() {
-    final now = slide.readyWait;
-    if (now == null) {
+    final waiting = slide._unready;
+    if (waiting.isEmpty) {
       if (slide.readyError case final error?) throw NotReady("$error");
       return false;
     }
-    if (now != _last) _since.reset();
-    _last = now;
+    if (_isNearer(waiting)) _since.reset();
     if (_since.elapsed <= limit) return true;
-    throw NotReady("For ${limit.inSeconds} seconds it has waited for $now.");
+    throw NotReady(
+      "For ${limit.inSeconds} seconds it came no nearer, waiting for "
+      "${waiting.first.waitsFor}.",
+    );
+  }
+
+  bool _isNearer(List<GettingReady> waiting) {
+    final left = Map<GettingReady, int>.identity()
+      ..addEntries([
+        for (final one in _nearest.keys) MapEntry(one, 0),
+        for (final one in waiting) MapEntry(one, one.stepsLeft),
+      ]);
+    var isNearer = false;
+    for (final MapEntry(key: one, value: steps) in left.entries) {
+      if (_nearest[one] case final nearest? when steps >= nearest) continue;
+      _nearest[one] = steps;
+      isNearer = true;
+    }
+    return isNearer;
   }
 }
 

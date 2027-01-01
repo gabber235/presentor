@@ -399,6 +399,13 @@ class SpaceScene {
   /// Whether every page has a picture and every model is there.
   bool get isThere => _pages.every((page) => page.isThere) && _hasModels;
 
+  /// How many pages and models [isReady] still waits for.
+  int get toLoad =>
+      _pages.where((page) => !page.isFresh).length +
+      _bodies.entries
+          .where((it) => !_expected.contains(it.key) && it.value.isLoading)
+          .length;
+
   /// What [isReady] waits for.
   String get waitsFor {
     if (!_hasModels) return "a model to load";

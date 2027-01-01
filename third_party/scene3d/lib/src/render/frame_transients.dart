@@ -207,6 +207,12 @@ class GpuSubmissionTracker {
   @visibleForTesting
   void complete(int id) {
     _pending.remove(id);
+    recheck();
+  }
+
+  /// Runs the completion listeners without a completion, for one that also
+  /// waits for something else.
+  void recheck() {
     for (final listener in List.of(_onCompleted)) {
       listener();
     }
@@ -224,12 +230,17 @@ GpuSubmissionTracker _rendererTracker() {
   return tracker;
 }
 
-/// Completes once the GPU has finished everything submitted so far.
-Future<void> awaitSubmissions() {
+/// Completes once the GPU has finished everything submitted so far, or once
+/// [isOver] says that nobody waits for it any more. Whoever makes that true
+/// calls [GpuSubmissionTracker.recheck].
+Future<void> awaitSubmissions({bool Function()? isOver}) {
   final until = rendererSubmissions.latestSubmission;
   final finished = Completer<void>();
   void check() {
-    if (rendererSubmissions.completedThrough < until) return;
+    if (rendererSubmissions.completedThrough < until &&
+        !(isOver?.call() ?? false)) {
+      return;
+    }
     rendererSubmissions.removeCompletionListener(check);
     if (!finished.isCompleted) finished.complete();
   }
