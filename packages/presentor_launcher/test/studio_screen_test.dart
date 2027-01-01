@@ -1,10 +1,8 @@
 import "dart:async";
-import "dart:convert";
 import "dart:io";
 import "dart:math";
 import "dart:ui" show AppExitResponse, PointerDeviceKind;
 
-import "package:crypto/crypto.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart"
     show PointerScrollEvent, kSecondaryButton;
@@ -27,37 +25,7 @@ import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 
 import "studio_fakes.dart";
-
-final _height = Signal.constant(0.0, debugLabel: "height");
-
-class _Launch extends Slide {
-  const _Launch();
-
-  @override
-  String get id => "Launch";
-
-  @override
-  Widget build(BuildContext context) => const Center(child: Text("launch"));
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    yield ref.stage("intro", (ref) sync* {
-      yield ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
-    });
-    yield ref.stage("orbit", (ref) sync* {
-      yield ref.beat("drift", 500.ms, (time) => _height(2.0, time));
-    });
-  }
-}
-
-const _orbit = "Launch/orbit";
-const _drift = "$_orbit/drift";
-
-const _deck = Deck(
-  title: "Launch",
-  slides: [_Launch()],
-  designSize: Size(320, 180),
-);
+import "studio_talk.dart";
 
 const _whoosh = SoundKind("whoosh", importance: SoundImportance.low);
 
@@ -82,7 +50,7 @@ class _Kinds extends Slide {
       yield ref.beat(
         "swoosh",
         length,
-        (time) => _height(1.0, time),
+        (time) => launchHeight(1.0, time),
         sounds: [kind],
       );
     });
@@ -118,28 +86,6 @@ const _strokeDeck = Deck(
   designSize: Size(320, 180),
 );
 
-/// A slide too long to play within a frame.
-class _LongSlide extends Slide {
-  const _LongSlide();
-
-  @override
-  String get id => "Long";
-
-  @override
-  Widget build(BuildContext context) => const Center(child: Text("long"));
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    for (final name in ["one", "two", "three"]) {
-      yield ref.stage(name, (ref) sync* {
-        for (var part = 0; part < 4; part++) {
-          yield ref.beat("part$part", 2.minutes, (time) => _height(1, time));
-        }
-      });
-    }
-  }
-}
-
 class _Overlaps extends Slide {
   const _Overlaps();
 
@@ -153,12 +99,12 @@ class _Overlaps extends Slide {
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("both", (ref) sync* {
       yield [
-        Beat("long", 2.seconds, (time) => _height(1, time)),
+        Beat("long", 2.seconds, (time) => launchHeight(1, time)),
         Beat("short", 500.ms, wait).delayed(500.ms),
       ].all();
     });
     yield ref.stage("alone", (ref) sync* {
-      yield ref.beat("later", 40.seconds, (time) => _height(2, time));
+      yield ref.beat("later", 40.seconds, (time) => launchHeight(2, time));
     });
   }
 }
@@ -169,340 +115,21 @@ const _overlapDeck = Deck(
   designSize: Size(320, 180),
 );
 
-const _longDeck = Deck(
-  title: "Long",
-  slides: [_LongSlide()],
-  designSize: Size(320, 180),
-);
-
-/// Audio that plays nothing and remembers what it was asked to play and
-/// whose waveforms it was asked for; the sounds of [missing] do not load.
-/// A recorder that writes a short tone as its take when stopped, after a
-/// pause as the system's recorder takes, and lets go of its take when it is
-/// disposed. A start waits for [starting] when it is set, and fails with
-/// [failure] when that is set.
-class _Recorder implements StudioRecorder {
-  String? recording;
-
-  /// What happened to it, in order: start, started, stop and dispose.
-  final events = <String>[];
-  int starts = 0;
-  int stops = 0;
-  Completer<bool>? starting;
-
-  /// When set, a stop ends only once it completes.
-  Completer<void>? stopping;
-  Exception? failure;
-
-  /// When set, letting go of the microphone fails with it.
-  Exception? disposeFailure;
-
-  @override
-  Future<bool> start(String path) async {
-    starts++;
-    events.add("start");
-    if (failure case final failure?) throw failure;
-    final started = await (starting?.future ?? Future.value(true));
-    events.add("started");
-    if (started) recording = path;
-    return started;
-  }
-
-  @override
-  Future<String?> stop() async {
-    stops++;
-    events.add("stop");
-    await (stopping?.future ?? Future<void>.value());
-    final path = recording;
-    recording = null;
-    if (path == null) return null;
-    File(path).writeAsBytesSync(
-      wavOf([
-        for (var i = 0; i < 24000; i++) (sin(i / 8) * 9000).round(),
-      ], rate: 48000),
-    );
-    return path;
-  }
-
-  @override
-  Stream<double> get level => const Stream.empty();
-
-  @override
-  Future<void> dispose() async {
-    events.add("dispose");
-    recording = null;
-    if (disposeFailure case final failure?) throw failure;
-  }
-}
-
-/// A studio file that writes through [_file] and, while [holding], holds
-/// back what happened to the file until it is let go ([release]), as a
-/// write that waits for another writer's lock does.
-class _HeldFile implements StudioFile {
-  _HeldFile(this._file) {
-    _file.events.listen((event) {
-      if (holding) {
-        _held.add(event);
-      } else {
-        _events.add(event);
-      }
-    }, onDone: _events.close);
-  }
-
-  final StudioFile _file;
-  final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
-  final _held = <StudioFileEvent>[];
-  bool holding = false;
-
-  /// Lets go of what was held back, in order, and holds no more.
-  void release() {
-    holding = false;
-    for (final event in [..._held]) {
-      _events.add(event);
-    }
-    _held.clear();
-  }
-
-  @override
-  String get folder => _file.folder;
-
-  @override
-  AudioFolders get folders => _file.folders;
-
-  @override
-  SoundLibrary get library => _file.library;
-
-  @override
-  StudioRows get rows => _file.rows;
-
-  @override
-  Stream<StudioFileEvent> get events => _events.stream;
-
-  @override
-  void apply(StudioChange change) => _file.apply(change);
-
-  @override
-  StudioFileBroken? get broken => _file.broken;
-
-  @override
-  Future<void> repair() => _file.repair();
-
-  @override
-  Future<StudioSound> measure(String path, {required String name}) =>
-      _file.measure(path, name: name);
-
-  @override
-  Future<void> addToLibrary(StudioSound sound, String path, {String? group}) =>
-      _file.addToLibrary(sound, path, group: group);
-
-  @override
-  String takePath() => _file.takePath();
-
-  @override
-  void discardTake(String path) => _file.discardTake(path);
-
-  @override
-  Future<void> close() => _file.close();
-}
-
-/// A sound named [name] that lasts [length], with a made up hash.
-StudioSound _sound(String name, Duration length) => StudioSound(
-  hash: sha256.convert(utf8.encode(name)).toString(),
-  name: name,
-  format: "wav",
-  length: length,
-);
-
-/// A talk folder with a studio file holding a voice on the intro and a
-/// tick on the drift, owned as the launcher owns it ([StudioFiles]) on
-/// this isolate and followed by hand: [follow] reads the file again, as
-/// the owner does every frame after another process wrote it.
 const _halfSecond = Offset(40, 0);
-
-class _Talk {
-  _Talk({bool library = false})
-    : folder = Directory.systemTemp.createTempSync("studio_ui").path {
-    if (library) _writeLibrary();
-    StudioStore.create(db)
-      ..apply(
-        StudioChange([
-          for (final clip in [
-            StudioClip(
-              track: ClipTrack.voice,
-              key: "Launch/intro",
-              sound: TalkSound(voice),
-            ),
-            StudioClip(
-              id: "tick",
-              track: ClipTrack.sound,
-              key: _drift,
-              sound: TalkSound(tick),
-              offset: 100.ms,
-            ),
-          ])
-            RowEdit.clip(clip.id, clip),
-        ]),
-      )
-      ..close();
-    files = StudioFiles(
-      {"launch": db},
-      library: libraryFile,
-      background: false,
-      every: null,
-    );
-  }
-
-  /// The folder's sound library, beside the talk: a whoosh group of two
-  /// tones that swell for 100 ms, their audio in `sounds/audio`.
-  String get libraryFile => "$folder/sounds/${SoundLibrary.file}";
-
-  /// The whoosh sounds of the library, once written.
-  final whooshes = <StudioSound>[];
-
-  void _writeLibrary() {
-    final sounds = Directory("$folder/sounds")..createSync(recursive: true);
-    final edits = <RowEdit>[];
-    final audio = <String, String>{};
-    for (final (name, hertz) in [("whoosh_a", 300), ("whoosh_b", 500)]) {
-      final made = File("$folder/$name.wav")
-        ..writeAsBytesSync(
-          wavOf([
-            for (var i = 0; i < 9600; i++)
-              (sin(2 * pi * hertz * i / 48000) * 8000 * min(1, i / 4800))
-                  .round(),
-          ], rate: 48000),
-        );
-      final sound = made
-          .measuredWav(name: name)
-          .withCredits(source: "own", license: "CC0-1.0", author: "test");
-      whooshes.add(sound);
-      edits.addAll([
-        RowEdit.sound(sound.hash, sound),
-        RowEdit.group("whoosh", sound.hash),
-      ]);
-      audio[sound.hash] = made.path;
-    }
-    StudioStore.create(libraryFile, schema: StudioSchema.library)
-      ..apply(StudioChange(edits, audio: audio), folder: sounds.path)
-      ..close();
-  }
-
-  final String folder;
-  late final StudioFiles files;
-  final voice = _sound("voice", 1500.ms);
-  final tick = _sound("tick", 200.ms);
-  final audio = RecordingStudioAudio();
-  late final recorder = _Recorder();
-
-  String get db => "$folder/studio.db";
-
-  /// The layer the owner follows.
-  ValueListenable<StudioLayer> get layer => files.followed["launch"]!.live;
-
-  /// How many sessions opened.
-  int sessions = 0;
-  Future<StudioSound> Function(String)? readAudio;
-
-  /// A studio session of the talk, as S opens one: a writer of its file,
-  /// with the talk's audio and recorder.
-  StudioSession session() {
-    sessions++;
-    final writer = files.writerOf("launch");
-    return StudioSession(
-      readAudio: readAudio ?? (path) async => File(path).measured(name: "new"),
-      file: held = _HeldFile(writer),
-      audio: audio,
-      recorder: recorder,
-    );
-  }
-
-  /// The file of the last session, whose results can be held back.
-  _HeldFile? held;
-
-  /// What `presentor studio show` reads of the file now.
-  StudioLayer read() => StudioStore.read(db, (store) => store.layer);
-
-  void follow() => files.look();
-
-  /// The takes left in the talk's build folder.
-  List<FileSystemEntity> takes() {
-    final takes = Directory("$folder/build/studio_takes");
-    return takes.existsSync() ? takes.listSync() : const [];
-  }
-
-  void delete() {
-    files.dispose();
-    Directory(folder).deleteSync(recursive: true);
-  }
-}
-
-Future<StudioController> _open(
-  WidgetTester tester,
-  _Talk talk, {
-  Deck deck = _deck,
-}) async {
-  await tester.pumpWidget(
-    TalkApp(
-      deck: deck,
-      themeMemory: ThemeModeMemory.none,
-      studio: TalkStudio(talk.layer, openSession: talk.session),
-    ),
-  );
-  await tester.pump();
-  await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
-  await tester.pump();
-  final screen = tester.widget<StudioScreen>(find.byType(StudioScreen));
-  return screen.controller;
-}
-
-/// Scrolls the wheel by [delta] over the timeline's voice track, or at [at].
-Future<void> _wheel(WidgetTester tester, Offset delta, {Offset? at}) async {
-  await tester.sendEventToBinding(
-    PointerScrollEvent(
-      position:
-          at ?? tester.getCenter(find.byKey(const ValueKey("track:Voice"))),
-      scrollDelta: delta,
-    ),
-  );
-  await tester.pump();
-}
 
 /// [cues] on a clock that starts at [start].
 List<StudioCue> _from(List<StudioCue> cues, Duration start) => [
   for (final (:key, :kind, :at) in cues) (key: key, kind: kind, at: at - start),
 ];
 
-/// The talk's own sound a clip plays.
-extension on StudioClip {
-  StudioSound get played => switch (sound) {
-    TalkSound(:final sound) => sound,
-    final other => throw StateError("$id plays no sound of the talk: $other"),
-  };
-}
-
-/// The box to type in of the field called [label].
-Finder _typedIn(String label) => find.descendant(
-  of: find.byWidgetPredicate(
-    (widget) => widget is KnobEntry<String> && widget.edit.label == label,
-    description: "the field $label",
-  ),
-  matching: find.byType(TextField),
-);
-
 void main() {
-  late _Talk talk;
+  late ScreenTalk talk;
 
-  setUp(() => talk = _Talk());
+  setUp(() => talk = ScreenTalk());
   tearDown(() => talk.delete());
 
-  Finder clipBlock(String id) => find.byWidgetPredicate(
-    (w) =>
-        w.key is ValueKey<String> &&
-        (w.key! as ValueKey<String>).value.startsWith("clip:$id:"),
-  );
-
   testWidgets("go to time and mark a range from the keyboard", (tester) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
     await tester.pumpAndSettle();
     final field = find.byKey(const ValueKey("seek_time"));
@@ -543,7 +170,7 @@ void main() {
   testWidgets(
     "source view protects the clip and uses source time for seeking",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.select(const SelectedClip("Launch/intro"));
       studio.setClip(
         studio.selectedClip!.copyWith(
@@ -608,7 +235,7 @@ void main() {
   testWidgets("a cut dragged in the waveform keeps the one someone else made", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio
       ..select(const SelectedClip("Launch/intro"))
       ..setClip(
@@ -663,7 +290,7 @@ void main() {
   testWidgets("manual split in the source keeps the editor and return time", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio
       ..select(const SelectedClip("Launch/intro"))
       ..seek(200.ms, sound: false)
@@ -687,7 +314,7 @@ void main() {
   testWidgets("audio edits reuse the play unless a hold changes", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final play = studio.play;
     studio
       ..select(const SelectedClip("tick"))
@@ -710,7 +337,7 @@ void main() {
   testWidgets(
     "importing a credited sound again keeps its credits and the selection",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.select(const SelectedClip("tick"));
       final wav = File("${talk.folder}/save.wav")
         ..writeAsBytesSync(
@@ -751,7 +378,7 @@ void main() {
   testWidgets("placement search accepts a time and the fixed clock", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     for (var i = 0; i < 9; i++) {
       studio.insert(talk.tick, ClipTrack.sound, (100 * i).ms);
     }
@@ -789,7 +416,7 @@ void main() {
   testWidgets("gain accepts a precise value and returns focus to shortcuts", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedClip("tick"));
     await tester.pumpAndSettle();
     String shown(double decibels) =>
@@ -807,7 +434,7 @@ void main() {
     );
     await tester.tap(find.text(shown(level)));
     await tester.pumpAndSettle();
-    await tester.enterText(_typedIn("Volume"), "${level - 7.3}");
+    await tester.enterText(typedIn("Volume"), "${level - 7.3}");
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(
@@ -850,15 +477,15 @@ void main() {
     testWidgets("scroll up and down under the stages, and sideways in time", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
-      studio.setHold(_orbit, 60.seconds);
+      final studio = await tester.openStudio(talk);
+      studio.setHold(orbitStage, 60.seconds);
       await tester.pump();
       final stage = find.byKey(const ValueKey("stage:Launch/intro"));
       final before = tester.getTopLeft(stage);
       final voice = tester.getTopLeft(track("Voice"));
       final music = tester.getTopLeft(track("Music"));
 
-      await _wheel(tester, const Offset(3, 30));
+      await tester.wheel(const Offset(3, 30));
       expect(
         tester.getTopLeft(track("Voice")) - voice,
         const Offset(0, -30),
@@ -870,7 +497,7 @@ void main() {
         reason: "the stages should stay, and a slight slant not move the time",
       );
 
-      await _wheel(tester, const Offset(0, 4000));
+      await tester.wheel(const Offset(0, 4000));
       final panel = tester.getRect(find.byType(StudioScreen));
       expect(
         tester.getRect(track("Music")).bottom,
@@ -907,13 +534,13 @@ void main() {
     testWidgets("grow one at a time with Option, in place, and by hand", (
       tester,
     ) async {
-      await _open(tester, talk);
+      await tester.openStudio(talk);
       final sounds = tester.getRect(track("Sounds"));
       final voice = tester.getRect(track("Voice"));
       final at = Offset(voice.center.dx, voice.top + voice.height * .75);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
-      await _wheel(tester, const Offset(0, -150), at: at);
+      await tester.wheel(const Offset(0, -150), at: at);
       final grown = tester.getRect(track("Voice"));
       expect(
         grown.height,
@@ -931,7 +558,7 @@ void main() {
         reason: "the other tracks should keep their height",
       );
       final stages = tester.getRect(track("Stages"));
-      await _wheel(tester, const Offset(0, -150), at: stages.center);
+      await tester.wheel(const Offset(0, -150), at: stages.center);
       expect(
         tester.getRect(track("Stages")).height,
         greaterThan(stages.height * 1.5),
@@ -966,7 +593,7 @@ void main() {
     testWidgets("give each sound that overlaps a whole row, in sight", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final one = tester.getSize(track("Sounds")).height;
       studio.insert(
         talk.voice,
@@ -995,7 +622,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio
       ..toggleSnap()
       ..insert(talk.voice, ClipTrack.music, Duration.zero);
@@ -1074,7 +701,7 @@ void main() {
   testWidgets("a slowed sound keeps its speed when it is split or lifted", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.insert(talk.voice, ClipTrack.sound, Duration.zero);
     await tester.pumpAndSettle();
     final whole = studio.placement!;
@@ -1135,7 +762,7 @@ void main() {
   testWidgets("a sideways preview followed by a lane change moves only once", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio
       ..toggleSnap()
       ..insert(talk.voice, ClipTrack.narration, 200.ms);
@@ -1171,7 +798,7 @@ void main() {
   testWidgets(
     "lifting the visible tail of a music handover leaves no extra piece",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.insert(talk.voice, ClipTrack.music, Duration.zero);
       final first = studio.placement!;
       studio.insert(talk.voice, ClipTrack.music, 500.ms);
@@ -1207,7 +834,7 @@ void main() {
     testWidgets("looping music that stops at a key leaves Music by $way", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final stop = studio.timeline.stages.last;
       studio.insert(talk.voice, ClipTrack.music, stop.start - 300.ms);
       await tester.pumpAndSettle();
@@ -1266,7 +893,7 @@ void main() {
   testWidgets("a vertical drag changes tracks and leaves the timing alone", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final before = studio.timeline.clips.firstWhere((p) => p.clip.id == "tick");
     final tick = clipBlock("tick");
     final dy =
@@ -1304,7 +931,7 @@ void main() {
   testWidgets(
     "a manual narration cut follows its source and keeps children in sync",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final length = studio.timeline.length;
       studio.insert(talk.voice, ClipTrack.narration, 100.ms);
       final id = studio.selectedClip!.id;
@@ -1392,7 +1019,7 @@ void main() {
   testWidgets("importing and reusing a recording keeps one local copy", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final wav = File("${talk.folder}/new.wav")
       ..writeAsBytesSync(
         wavOf([
@@ -1450,11 +1077,11 @@ void main() {
   testWidgets("dragging from the browser places the file at the drop point", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     await tester.tap(find.byTooltip("Show audio"));
     await tester.pumpAndSettle();
     final row = find.byKey(ValueKey("browser:sound:${talk.tick.hash}"));
-    await _wheel(tester, const Offset(0, 400));
+    await tester.wheel(const Offset(0, 400));
     final band = tester.getRect(find.byKey(const ValueKey("track:Music")));
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
@@ -1524,14 +1151,14 @@ void main() {
   testWidgets("a library drag can reach later audio without zooming out", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
-    studio.setHold(_orbit, 60.seconds);
+    final studio = await tester.openStudio(talk);
+    studio.setHold(orbitStage, 60.seconds);
     await tester.pump();
     await tester.tap(find.byTooltip("Show audio"));
     await tester.pumpAndSettle();
     final row = find.byKey(ValueKey("browser:sound:${talk.tick.hash}"));
     await tester.ensureVisible(row);
-    await _wheel(tester, const Offset(0, 400));
+    await tester.wheel(const Offset(0, 400));
     final band = tester.getRect(find.byKey(const ValueKey("track:Music")));
     final gesture = await tester.startGesture(tester.getCenter(row));
     await gesture.moveBy(const Offset(26, 0));
@@ -1563,7 +1190,7 @@ void main() {
     addTearDown(tester.view.reset);
     final ready = Completer<StudioSound>();
     talk.readAudio = (_) => ready.future;
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     const name = "starlink_score_music_only_polished";
     const title = "Starlink score music only polished";
     final wav = File("${talk.folder}/$name.wav")
@@ -1615,7 +1242,7 @@ void main() {
   testWidgets("the audio picker tolerates cancellation, failure and retry", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     await tester.tap(find.byTooltip("Show audio"));
     await tester.pumpAndSettle();
     final button = find.byKey(const ValueKey("browser:import"));
@@ -1657,7 +1284,7 @@ void main() {
   testWidgets("the desktop drop channel imports directly onto Voice", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final wav = File("${talk.folder}/voice.wav")
       ..writeAsBytesSync(
         wavOf([
@@ -1712,7 +1339,7 @@ void main() {
   testWidgets("monitor mix changes live and solo restores prior mutes", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final before = talk.read();
     final sounds = find.byKey(const ValueKey("monitor:Sounds"));
     final voice = find.byKey(const ValueKey("monitor:Voice"));
@@ -1767,7 +1394,7 @@ void main() {
   testWidgets("solo preview starts under the head and Space stops it", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio
       ..select(const SelectedClip("Launch/intro"))
       ..seek(500.ms, sound: false);
@@ -1803,7 +1430,7 @@ void main() {
   testWidgets("Delete with a disjoint range leaves the selected clip intact", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.insert(talk.tick, ClipTrack.sound, Duration.zero);
     final original = studio.placement!.clip;
     studio.selectRange(400.ms, 800.ms);
@@ -1820,7 +1447,7 @@ void main() {
   testWidgets("muting keeps an editable placement out of playback", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     await tester.tap(clipBlock("tick"), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text("Mute"));
@@ -1854,7 +1481,7 @@ void main() {
   testWidgets("trim keeps children synced and moving still carries them", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.insert(talk.voice, ClipTrack.narration, Duration.zero);
     final p = studio.placement!;
     studio.setClip(
@@ -1912,7 +1539,7 @@ void main() {
   testWidgets("Escape abandons a drag and system shortcuts do not edit", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final before = studio.layer;
     final gesture = await tester.startGesture(
       tester.getCenter(clipBlock("tick")),
@@ -1949,7 +1576,7 @@ void main() {
   testWidgets("trackpad movement over the waveform cannot edit a take", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedClip("Launch/intro"));
     final original = studio.selectedClip!;
     studio.openWaveform();
@@ -1975,7 +1602,7 @@ void main() {
   testWidgets(
     "lifting a range edits one take and preserves every other clock",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.insert(talk.voice, ClipTrack.narration, 100.ms);
       final original = studio.placement!;
       studio.selectRange(400.ms, 800.ms);
@@ -2010,7 +1637,7 @@ void main() {
   );
 
   testWidgets("the last stage grows only when requested", (tester) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final before = studio.timeline.length;
     final starts = studio.timeline.stages.map((s) => s.start).toList();
     studio.insert(talk.voice, ClipTrack.narration, before - 400.ms);
@@ -2044,7 +1671,7 @@ void main() {
   testWidgets("explicit stage takes convert without losing attachments", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final start = studio.timeline.stages.last.start;
     studio.insert(talk.voice, ClipTrack.narration, start);
     final id = studio.placement!.clip.id;
@@ -2058,7 +1685,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       studio.placement!.clip.id,
-      _orbit,
+      orbitStage,
       reason: "Only an explicit conversion gives this recording a stage",
     );
     final length = studio.timeline.length;
@@ -2083,7 +1710,7 @@ void main() {
     await studio.undo();
     await tester.pumpAndSettle();
     expect(
-      studio.voiceOf(_orbit),
+      studio.voiceOf(orbitStage),
       isNotNull,
       reason: "Undo brings back the original stage take",
     );
@@ -2100,11 +1727,11 @@ void main() {
     );
     addTearDown(files.dispose);
     final studio = StudioController(
-      deck: _deck,
+      deck: launchDeck,
       session: StudioSession(
         file: files.writerOf("launch"),
         audio: RecordingStudioAudio(),
-        recorder: _Recorder(),
+        recorder: ToneRecorder(),
       ),
     );
     addTearDown(studio.dispose);
@@ -2144,7 +1771,7 @@ void main() {
   testWidgets("dragging blank track space pans without seeking or editing", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final stage = find.byKey(const ValueKey("stage:Launch/intro"));
     final pivot = tester.getCenter(stage);
     final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
@@ -2152,7 +1779,7 @@ void main() {
     await pad.panZoomUpdate(pivot, scale: 3);
     await pad.panZoomEnd();
     await tester.pump();
-    await _wheel(tester, const Offset(0, 400));
+    await tester.wheel(const Offset(0, 400));
     final origin = tester.getCenter(stage);
     final blank = tester.getCenter(find.byKey(const ValueKey("track:Music")));
     final head = studio.playhead;
@@ -2206,7 +1833,7 @@ void main() {
   testWidgets("trackpad zoom stays under the pointer and panning never edits", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final stage = find.byKey(const ValueKey("stage:Launch/intro"));
     final pivot = tester.getCenter(stage);
     final width = tester.getSize(stage).width;
@@ -2242,7 +1869,7 @@ void main() {
   testWidgets("cancelling a drag restores the preview without a write", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final original = studio.timeline.length;
     final edge = find.descendant(
       of: find.byKey(const ValueKey("stage:Launch/intro")),
@@ -2278,7 +1905,7 @@ void main() {
   testWidgets("range handles keep the opposite edge and cancel cleanly", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.selectRange(500.ms, 2.seconds);
     await tester.pump();
     final left = find.byKey(const ValueKey("range_start"));
@@ -2317,7 +1944,7 @@ void main() {
   testWidgets("the compact clip controls share history with the inspector", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedClip("Launch/intro"));
     await tester.pump();
     await tester.tap(find.byTooltip("Hide inspector"));
@@ -2355,7 +1982,7 @@ void main() {
   testWidgets(
     "a plain ruler drag scrubs without marking or replacing a range",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
       await tester.dragFrom(
         ruler.centerLeft + const Offset(24, 0),
@@ -2393,7 +2020,7 @@ void main() {
   testWidgets("selecting a loop clips audio and preserves overshoot", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final ruler = find.byKey(const ValueKey("studio_ruler"));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.dragFrom(
@@ -2462,7 +2089,7 @@ void main() {
   testWidgets("a drag previews downstream clips before one undoable write", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.seek(900.ms, sound: false);
     final original = studio.timeline.clips.last.start;
     final edge = find.descendant(
@@ -2510,7 +2137,7 @@ void main() {
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.select(const SelectedClip("tick"));
       await tester.pump();
       final inspector = find.byKey(const ValueKey("studio_inspector"));
@@ -2575,8 +2202,8 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final controller = await _open(tester, talk);
-    controller.select(const SelectedStage(_orbit));
+    final controller = await tester.openStudio(talk);
+    controller.select(const SelectedStage(orbitStage));
     await tester.pump();
     final record = tester.getRect(find.text("record"));
     final studio = tester.getRect(find.byKey(const ValueKey("studio")));
@@ -2592,9 +2219,9 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final kinds = _Talk(library: true);
+    final kinds = ScreenTalk(library: true);
     addTearDown(kinds.delete);
-    final studio = await _open(tester, kinds, deck: _kindDeck);
+    final studio = await tester.openStudio(kinds, deck: _kindDeck);
     const key = "Kinds/hit/swoosh";
     PlacedClip pick() => studio.timeline.clips.singleWhere(
       (placed) => placed.clip.track == ClipTrack.pick,
@@ -2637,9 +2264,9 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final kinds = _Talk(library: true);
+    final kinds = ScreenTalk(library: true);
     addTearDown(kinds.delete);
-    final studio = await _open(tester, kinds, deck: _kindDeck);
+    final studio = await tester.openStudio(kinds, deck: _kindDeck);
     const key = "Kinds/hit/swoosh";
 
     final pick = studio.timeline.clips.singleWhere(
@@ -2713,15 +2340,15 @@ void main() {
 
   group("how long an automatic sound plays", () {
     const key = "Kinds/hit/swoosh";
-    late _Talk kinds;
+    late ScreenTalk kinds;
     late StudioController studio;
 
     Future<void> open(WidgetTester tester, Deck deck) async {
       await tester.binding.setSurfaceSize(const Size(1600, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      kinds = _Talk(library: true);
+      kinds = ScreenTalk(library: true);
       addTearDown(kinds.delete);
-      studio = await _open(tester, kinds, deck: deck);
+      studio = await tester.openStudio(kinds, deck: deck);
       studio.selectPlacement(
         studio.timeline.clips.singleWhere((placed) => placed.kind != null),
       );
@@ -3003,7 +2630,7 @@ void main() {
 
       await tester.tap(find.text("${pick().stretch.toStringAsFixed(2)}×"));
       await tester.pumpAndSettle();
-      await tester.enterText(_typedIn("Speed"), "9");
+      await tester.enterText(typedIn("Speed"), "9");
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(
@@ -3011,7 +2638,7 @@ void main() {
         findsOneWidget,
         reason: "a speed out of reach should say what is possible",
       );
-      await tester.enterText(_typedIn("Speed"), "0,5");
+      await tester.enterText(typedIn("Speed"), "0,5");
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       final slow = pick();
@@ -3095,7 +2722,7 @@ void main() {
   testWidgets("a sound of the talk can be chosen for a beat", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final kinds = _Talk(library: true);
+    final kinds = ScreenTalk(library: true);
     addTearDown(kinds.delete);
     final recorded = File("${kinds.folder}/tock.wav")
       ..writeAsBytesSync(
@@ -3112,7 +2739,7 @@ void main() {
       )
       ..close();
     kinds.follow();
-    final studio = await _open(tester, kinds, deck: _kindDeck);
+    final studio = await tester.openStudio(kinds, deck: _kindDeck);
     studio.selectPlacement(
       studio.timeline.clips.singleWhere((placed) => placed.kind != null),
     );
@@ -3147,9 +2774,9 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final kinds = _Talk(library: true);
+    final kinds = ScreenTalk(library: true);
     addTearDown(kinds.delete);
-    final studio = await _open(tester, kinds, deck: _kindDeck);
+    final studio = await tester.openStudio(kinds, deck: _kindDeck);
     studio.selectPlacement(
       studio.timeline.clips.singleWhere((placed) => placed.kind != null),
     );
@@ -3181,7 +2808,7 @@ void main() {
   testWidgets("music loops, stops at a beat and fades over", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk)
+    final studio = await tester.openStudio(talk)
       ..insert(talk.tick, ClipTrack.music, Duration.zero);
     await tester.pumpAndSettle();
     PlacedClip music() => studio.timeline.clips.singleWhere(
@@ -3228,9 +2855,9 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final kinds = _Talk(library: true);
+    final kinds = ScreenTalk(library: true);
     addTearDown(kinds.delete);
-    final studio = await _open(tester, kinds, deck: _chimeDeck);
+    final studio = await tester.openStudio(kinds, deck: _chimeDeck);
     final spot = find.byKey(const ValueKey("silent:Kinds/hit/swoosh"));
     expect(
       find.descendant(of: spot, matching: find.textContaining("chime")),
@@ -3267,9 +2894,9 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final kinds = _Talk(library: true);
+    final kinds = ScreenTalk(library: true);
     addTearDown(kinds.delete);
-    final studio = await _open(tester, kinds, deck: _kindDeck);
+    final studio = await tester.openStudio(kinds, deck: _kindDeck);
     const key = "Kinds/hit/swoosh";
     await tester.tap(
       find.byKey(const ValueKey("clip:$key:$key")),
@@ -3306,9 +2933,9 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final kinds = _Talk(library: true);
+    final kinds = ScreenTalk(library: true);
     addTearDown(kinds.delete);
-    final studio = await _open(tester, kinds, deck: _kindDeck);
+    final studio = await tester.openStudio(kinds, deck: _kindDeck);
     const key = "Kinds/hit/swoosh";
     studio.pin(key, kinds.whooshes.first);
     await tester.pumpAndSettle();
@@ -3337,7 +2964,7 @@ void main() {
   testWidgets("S opens and closes studio mode", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
 
     expect(
       find.byKey(const ValueKey("studio")),
@@ -3369,7 +2996,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       TalkApp(
-        deck: _deck,
+        deck: launchDeck,
         themeMemory: ThemeModeMemory.none,
         studio: TalkStudio(talk.layer),
       ),
@@ -3402,11 +3029,11 @@ void main() {
   testWidgets("the launcher's timeline is the film's", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final timeline = studio.timeline;
     await tester.pumpWidget(const SizedBox());
 
-    final filmed = _deck
+    final filmed = launchDeck
         .withStudio(talk.read())
         .copyWith(autoplay: const Autoplay(loop: false));
     final cues = <StudioCue>[];
@@ -3464,7 +3091,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final tick = studio.timeline.clips.firstWhere(
       (placed) => placed.clip.id == "tick",
     );
@@ -3513,7 +3140,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final (intro, orbit) = (
       studio.timeline.stages.elementAt(0),
       studio.timeline.stages.elementAt(1),
@@ -3570,7 +3197,7 @@ void main() {
   testWidgets("no border drag moves what comes after the next stage", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final (intro, orbit) = (
       studio.timeline.stages.elementAt(0),
       studio.timeline.stages.elementAt(1),
@@ -3601,7 +3228,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final orbit = studio.timeline.stageOf(0, 1)!;
 
     await tester.drag(
@@ -3673,7 +3300,7 @@ void main() {
   testWidgets(
     "Shift dragging a sound onto voice links it and fixed time releases it",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       Finder block(String id) => find.byWidgetPredicate(
         (w) =>
             w.key is ValueKey<String> &&
@@ -3730,7 +3357,7 @@ void main() {
   testWidgets("a plain drag onto the stages or beats links a sound", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     Finder tick() => find.byWidgetPredicate(
       (w) =>
           w.key is ValueKey<String> &&
@@ -3774,7 +3401,7 @@ void main() {
   testWidgets("dragging a beat makes it wait and the inspector undoes it", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     const rise = "Launch/intro/rise";
     Duration? wait() =>
         talk.read().settings.valueOf<Duration>(StudioSetting.wait, rise);
@@ -3847,7 +3474,7 @@ void main() {
   testWidgets("snap catches the playhead and N releases it without rebinding", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final tick = studio.timeline.clips.firstWhere((p) => p.clip.id == "tick");
     final block = find.byKey(ValueKey("clip:tick:${tick.key}"));
     studio.seek(tick.start + 350.ms, sound: false);
@@ -3881,7 +3508,7 @@ void main() {
       ..physicalSize = const Size(1440, 900)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    return _open(tester, talk);
+    return tester.openStudio(talk);
   }
 
   for (final (place, spot) in [
@@ -3977,20 +3604,20 @@ void main() {
       matching: find.byKey(const ValueKey("edge")),
     );
 
-    double? speedOf(_Talk talk) =>
-        talk.read().settings.valueOf<double>(StudioSetting.speed, _orbit);
+    double? speedOf(ScreenTalk talk) =>
+        talk.read().settings.valueOf<double>(StudioSetting.speed, orbitStage);
 
     testWidgets("dragging a stage below its motion plays it faster, and "
         "dragging it out again slows it before it holds", (tester) async {
       await tester.binding.setSurfaceSize(const Size(1600, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       TimelineStage orbit() => studio.timeline.stageOf(0, 1)!;
-      studio.setHold(_orbit, orbit().rests);
+      studio.setHold(orbitStage, orbit().rests);
       await tester.pumpAndSettle();
       final beat = orbit().beats.single.length;
 
-      await tester.drag(edge("stage:$_orbit"), const Offset(-20, 0));
+      await tester.drag(edge("stage:$orbitStage"), const Offset(-20, 0));
       await tester.pumpAndSettle();
       expect(
         speedOf(talk),
@@ -4013,7 +3640,7 @@ void main() {
         reason: "the block should say how fast it plays",
       );
 
-      await tester.drag(edge("stage:$_orbit"), const Offset(80, 0));
+      await tester.drag(edge("stage:$orbitStage"), const Offset(80, 0));
       await tester.pumpAndSettle();
       expect(
         speedOf(talk),
@@ -4035,9 +3662,9 @@ void main() {
     testWidgets("undo puts back the hold and the speed of one drag at once", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final before = talk.read().settings;
-      studio.setHold(_orbit, 250.ms);
+      studio.setHold(orbitStage, 250.ms);
       await tester.pumpAndSettle();
       expect(speedOf(talk), 2, reason: "the stage should play faster");
       await studio.undo();
@@ -4052,10 +3679,10 @@ void main() {
     testWidgets("the inspector sets it and keeps a held stage as long", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio
-        ..setHold(_orbit, 3.seconds)
-        ..select(const SelectedStage(_orbit));
+        ..setHold(orbitStage, 3.seconds)
+        ..select(const SelectedStage(orbitStage));
       await tester.pumpAndSettle();
       studio.setStageSpeed(studio.timeline.stageOf(0, 1)!, 2);
       await tester.pumpAndSettle();
@@ -4078,10 +3705,10 @@ void main() {
     testWidgets("a beat of a faster stage takes the length it is dragged to", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
-      studio.setHold(_orbit, 250.ms);
+      final studio = await tester.openStudio(talk);
+      studio.setHold(orbitStage, 250.ms);
       await tester.pumpAndSettle();
-      studio.setLength(_drift, 400.ms);
+      studio.setLength(driftBeat, 400.ms);
       await tester.pumpAndSettle();
       expect(
         studio.timeline.stageOf(0, 1)!.beats.single.length,
@@ -4096,7 +3723,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk, deck: _overlapDeck);
+    final studio = await tester.openStudio(talk, deck: _overlapDeck);
     await tester.pumpAndSettle();
     Rect rect(String key) => tester.getRect(find.byKey(ValueKey(key)));
     double height() => rect("track:Beats").height;
@@ -4149,7 +3776,7 @@ void main() {
 
   testWidgets("dragging a stage follows the pointer before the talk is "
       "played again", (tester) async {
-    final studio = await _open(tester, talk, deck: _longDeck);
+    final studio = await tester.openStudio(talk, deck: longDeck);
     await tester.pumpAndSettle();
     final stages = studio.timeline.stages.toList();
     final played = studio.play;
@@ -4191,7 +3818,7 @@ void main() {
   testWidgets("a stage that only shifts along with a drag keeps its content", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     await tester.pumpAndSettle();
     final first = studio.timeline.stages.first;
     final last = studio.timeline.stages.last;
@@ -4226,7 +3853,7 @@ void main() {
   testWidgets("an export gets a talk that is played to its end", (
     tester,
   ) async {
-    final studio = await _open(tester, talk, deck: _longDeck);
+    final studio = await tester.openStudio(talk, deck: longDeck);
     await tester.pumpAndSettle();
     final stage = studio.timeline.stages.first;
     studio.setHold(stage.key, stage.length + 1.seconds);
@@ -4243,7 +3870,7 @@ void main() {
   testWidgets(
     "source editing replaces the tracks and restores the talk clock",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.seek(300.ms, sound: false);
       await tester.pump();
       final block = find.byWidgetPredicate(
@@ -4313,7 +3940,7 @@ void main() {
   testWidgets("the zoomed waveform follows a seek beyond its window", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio
       ..select(const SelectedClip("Launch/intro"))
       ..openWaveform(at: 200.ms);
@@ -4340,7 +3967,7 @@ void main() {
   testWidgets("slipping a zoomed clip keeps both trim handles anchored", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedClip("Launch/intro"));
     studio.setClip(
       studio.selectedClip!.copyWith(cutIn: () => 400.ms, cutOut: () => 900.ms),
@@ -4395,7 +4022,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio
       ..select(const SelectedClip("Launch/intro"))
       ..openWaveform();
@@ -4477,7 +4104,7 @@ void main() {
   testWidgets("the side panel changes gain and cut", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedClip("Launch/intro"));
     await tester.pump();
 
@@ -4550,7 +4177,7 @@ void main() {
   testWidgets(
     "a failed start stops the transport instead of looping silently",
     (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final first = talk.audio.loading = Completer<void>();
       studio.togglePlay();
       first.completeError(StateError("Audio device disconnected"));
@@ -4577,7 +4204,7 @@ void main() {
   testWidgets("the clock waits for the current mix after a seek", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final first = talk.audio.loading = Completer<void>();
     studio.togglePlay();
     await tester.pump(500.ms);
@@ -4613,10 +4240,10 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final start = studio.timeline.stageOf(0, 1)!.start;
     studio
-      ..select(const SelectedStage(_orbit))
+      ..select(const SelectedStage(orbitStage))
       ..seek(start + 1103.ms, sound: false);
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey("stage_end_here")));
@@ -4651,9 +4278,9 @@ void main() {
   testWidgets("export waits for an edit and can retry after a failed save", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     talk.held!.holding = true;
-    studio.setHold(_orbit, 3210.ms);
+    studio.setHold(orbitStage, 3210.ms);
     await tester.pump();
     final failed = expectLater(
       studio.flush(),
@@ -4661,15 +4288,15 @@ void main() {
       reason: "A rejected pending edit must stop the film",
     );
     expect(
-      talk.held!._held,
+      talk.held!.heldBack,
       hasLength(1),
       reason: "One save should still be waiting for acknowledgement",
     );
-    talk.held!._held[0] = const StudioFileFailed("Disk full");
+    talk.held!.heldBack[0] = const StudioFileFailed("Disk full");
     talk.held!.release();
     await tester.pump();
     await failed;
-    studio.setHold(_orbit, 3220.ms);
+    studio.setHold(orbitStage, 3220.ms);
     await tester.pump();
     await studio.flush();
     expect(
@@ -4678,7 +4305,7 @@ void main() {
       reason: "Saving should leave the selection alone",
     );
     expect(
-      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, orbitStage),
       3220.ms,
       reason: "A retry should read the latest saved timing",
     );
@@ -4687,10 +4314,10 @@ void main() {
   testWidgets("the inspector shows a hold's own length", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio
-      ..setHold(_orbit, 4010.ms)
-      ..select(const SelectedStage(_orbit));
+      ..setHold(orbitStage, 4010.ms)
+      ..select(const SelectedStage(orbitStage));
     await tester.pump();
     await tester.pump();
 
@@ -4719,12 +4346,12 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     await tester.pump();
     final whole = File(talk.db).readAsBytesSync();
     final before = studio.layer;
     File(talk.db).writeAsBytesSync(whole.sublist(0, whole.length ~/ 2));
-    studio.setHold(_orbit, 4.seconds);
+    studio.setHold(orbitStage, 4.seconds);
     await tester.pump();
     await tester.pump();
 
@@ -4752,7 +4379,7 @@ void main() {
   testWidgets("undo and redo restore the cells", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedStage("Launch/orbit"));
     await tester.pump();
     final before = studio.timeline.stageOf(0, 1)!.length;
@@ -4786,7 +4413,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
 
     StudioStore.create(talk.db)
       ..apply(
@@ -4821,7 +4448,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedStage("Launch/orbit"));
     await tester.pump();
 
@@ -4833,7 +4460,7 @@ void main() {
     await tester.pump();
 
     final voice = talk.read().clips.where(
-      (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
+      (clip) => clip.track == ClipTrack.voice && clip.key == orbitStage,
     );
     expect(voice, hasLength(1), reason: "the take is the orbit's voice");
     final file = File("${talk.folder}/${voice.single.played.file}");
@@ -4859,7 +4486,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedStage("Launch/intro"));
     await tester.pump();
 
@@ -4886,7 +4513,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await _open(tester, talk);
+    await tester.openStudio(talk);
 
     final background = tester.widget<ColoredBox>(
       find.byKey(const ValueKey("studio")),
@@ -4925,17 +4552,19 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.period);
     await tester.pump();
-    studio.setLength(_drift, 300.ms);
+    studio.setLength(driftBeat, 300.ms);
     await tester.pump();
 
     StudioStore.create(talk.db)
       ..apply(
-        StudioChange([RowEdit.cell(StudioSetting.hold.on(_orbit), 5.seconds)]),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on(orbitStage), 5.seconds),
+        ]),
       )
       ..close();
     talk.follow();
@@ -4945,12 +4574,12 @@ void main() {
     await tester.pump();
 
     expect(
-      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, orbitStage),
       5.seconds,
       reason: "the agent's hold should survive the undo of the nudge",
     );
     expect(
-      talk.read().settings.valueOf<Duration>(StudioSetting.length, _drift),
+      talk.read().settings.valueOf<Duration>(StudioSetting.length, driftBeat),
       isNull,
       reason: "the length nobody else changed should be undone",
     );
@@ -4965,12 +4594,12 @@ void main() {
       "keeps its redo", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    final hold = StudioSetting.hold.on(_orbit);
-    studio.setHold(_orbit, 3.seconds);
+    final studio = await tester.openStudio(talk);
+    final hold = StudioSetting.hold.on(orbitStage);
+    studio.setHold(orbitStage, 3.seconds);
     await tester.pump();
     talk.held!.holding = true;
-    studio.setHold(_orbit, 4.seconds);
+    studio.setHold(orbitStage, 4.seconds);
     await tester.pump();
 
     var undone = false;
@@ -5004,7 +4633,7 @@ void main() {
       "completes", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final tick = studio.layer.clips.singleWhere((clip) => clip.id == "tick");
     studio.setClip(tick.copyWith(gain: -3));
     await tester.pump();
@@ -5045,13 +4674,15 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.setHold(_orbit, 3.seconds);
+    final studio = await tester.openStudio(talk);
+    studio.setHold(orbitStage, 3.seconds);
     await tester.pump();
 
     StudioStore.create(talk.db)
       ..apply(
-        StudioChange([RowEdit.cell(StudioSetting.hold.on(_orbit), 5.seconds)]),
+        StudioChange([
+          RowEdit.cell(StudioSetting.hold.on(orbitStage), 5.seconds),
+        ]),
       )
       ..close();
     talk.follow();
@@ -5059,7 +4690,7 @@ void main() {
     unawaited(studio.undo());
 
     expect(
-      studio.layer.settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      studio.layer.settings.valueOf<Duration>(StudioSetting.hold, orbitStage),
       5.seconds,
       reason:
           "while the undo is written the studio should already show the "
@@ -5073,7 +4704,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     talk.audio.missing.add(talk.tick.hash);
 
     studio
@@ -5250,11 +4881,11 @@ void main() {
       StudioClip(
         id: sound.name,
         track: ClipTrack.sound,
-        key: _drift,
+        key: driftBeat,
         sound: TalkSound(sound),
       ),
       sound,
-      _drift,
+      driftBeat,
       Duration.zero,
       cents: cents,
     );
@@ -5309,7 +4940,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     final voice = studio.timeline.clips.firstWhere(
       (placed) => placed.clip.track == ClipTrack.voice,
     );
@@ -5346,8 +4977,8 @@ void main() {
   Future<StudioController> recordOrbit(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
     await tester.pump();
@@ -5357,7 +4988,7 @@ void main() {
   void expectKept(String how) {
     expect(
       talk.read().clips.where(
-        (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
+        (clip) => clip.track == ClipTrack.voice && clip.key == orbitStage,
       ),
       hasLength(1),
       reason: "closing the studio with $how should keep the take as the voice",
@@ -5407,7 +5038,7 @@ void main() {
     final studio = await recordOrbit(tester);
     final theirs = StudioClip(
       track: ClipTrack.voice,
-      key: _orbit,
+      key: orbitStage,
       sound: TalkSound(
         StudioSound(
           hash: "d" * 64,
@@ -5425,7 +5056,7 @@ void main() {
     final mine = await tester.runAsync(studio.stopRecording);
     await tester.pump();
     expect(
-      studio.voiceOf(_orbit)?.sound,
+      studio.voiceOf(orbitStage)?.sound,
       mine!.sound,
       reason: "The stage should have the voice that was just recorded",
     );
@@ -5445,10 +5076,10 @@ void main() {
   testWidgets("a folder that cannot hold recordings is explained", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     File("${talk.folder}/build/studio_takes").createSync(recursive: true);
     expect(
-      await studio.startRecording(_orbit),
+      await studio.startRecording(orbitStage),
       isFalse,
       reason: "there is nowhere to record to",
     );
@@ -5491,9 +5122,11 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       LauncherApp(
-        talks: const {"talk": _deck},
+        talks: const {"talk": launchDeck},
         themeMemory: ThemeModeMemory.none,
-        studios: {_deck: TalkStudio(talk.layer, openSession: talk.session)},
+        studios: {
+          launchDeck: TalkStudio(talk.layer, openSession: talk.session),
+        },
       ),
     );
     await tester.pump();
@@ -5503,7 +5136,7 @@ void main() {
     await tester.pump();
     final studio =
         tester.widget<StudioScreen>(find.byType(StudioScreen)).controller
-          ..select(const SelectedStage(_orbit));
+          ..select(const SelectedStage(orbitStage));
     await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
     await tester.pump();
     expect(studio.recording, isTrue, reason: "R records on the stage");
@@ -5569,7 +5202,7 @@ void main() {
           "that was pending completed and was stopped",
     );
     expect(
-      talk.read().clips.where((clip) => clip.key == _orbit),
+      talk.read().clips.where((clip) => clip.key == orbitStage),
       isEmpty,
       reason: "a take that never began records nothing",
     );
@@ -5598,8 +5231,8 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
     final code = studio.selectedStage!.length;
 
@@ -5615,7 +5248,7 @@ void main() {
       reason: "an own edit should never be told as another process's change",
     );
     expect(
-      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, orbitStage),
       code + 60.ms,
       reason: "every repeat of the key should move the hold on",
     );
@@ -5631,8 +5264,8 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
 
     studio.nudge(1);
@@ -5640,7 +5273,7 @@ void main() {
     await tester.pump();
 
     expect(
-      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, orbitStage),
       studio.selectedStage!.hold,
       reason: "the nudge should be written by now",
     );
@@ -5658,8 +5291,8 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
 
     await tester.sendKeyEvent(LogicalKeyboardKey.period);
@@ -5693,7 +5326,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     studio.select(const SelectedClip("tick"));
     await tester.pump();
 
@@ -5722,7 +5355,7 @@ void main() {
 
   testWidgets("a take survives a write that fails", (tester) async {
     final studio = await recordOrbit(tester);
-    studio.setLength(_drift, 300.ms);
+    studio.setLength(driftBeat, 300.ms);
     await tester.pump();
     File(talk.db).renameSync("${talk.db}.away");
 
@@ -5749,8 +5382,8 @@ void main() {
   testWidgets("an undo that cannot be written keeps its entry", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.period);
     await tester.pump();
@@ -5766,15 +5399,15 @@ void main() {
     unawaited(studio.undo());
     await tester.pump();
     expect(
-      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, orbitStage),
       isNull,
       reason: "the next undo should undo the nudge the failed one kept",
     );
   });
 
   testWidgets("undo and redo pressed at once are both done", (tester) async {
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
     final code = studio.selectedStage!.length;
 
@@ -5784,7 +5417,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, orbitStage),
       code + 10.ms,
       reason: "the redo should wait for the undo and bring the nudge back",
     );
@@ -5794,8 +5427,8 @@ void main() {
   testWidgets("a redo that cannot be written keeps its entry", (tester) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
     final code = studio.selectedStage!.length;
     await tester.sendKeyEvent(LogicalKeyboardKey.period);
@@ -5814,7 +5447,7 @@ void main() {
     unawaited(studio.redo());
     await tester.pump();
     expect(
-      talk.read().settings.valueOf<Duration>(StudioSetting.hold, _orbit),
+      talk.read().settings.valueOf<Duration>(StudioSetting.hold, orbitStage),
       code + 10.ms,
       reason: "the next redo should bring back the nudge the failed one kept",
     );
@@ -5833,7 +5466,7 @@ void main() {
 
     expect(
       talk.read().clips.where(
-        (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
+        (clip) => clip.track == ClipTrack.voice && clip.key == orbitStage,
       ),
       hasLength(1),
       reason: "the take should be kept when the app goes away",
@@ -5859,7 +5492,7 @@ void main() {
     expect(response, AppExitResponse.exit, reason: "the app should still quit");
     expect(
       talk.read().clips.where(
-        (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
+        (clip) => clip.track == ClipTrack.voice && clip.key == orbitStage,
       ),
       hasLength(1),
       reason: "the take should be the stage's voice before the app quits",
@@ -5886,7 +5519,7 @@ void main() {
             .read()
             .clips
             .where(
-              (clip) => clip.track == ClipTrack.voice && clip.key == _orbit,
+              (clip) => clip.track == ClipTrack.voice && clip.key == orbitStage,
             )
             .length;
         response = answer;
@@ -5922,7 +5555,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     talk.recorder.disposeFailure = Exception("the microphone is gone");
-    await _open(tester, talk);
+    await tester.openStudio(talk);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
     await tester.runAsync(() => Future<void>.delayed(10.ms));
@@ -5955,7 +5588,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     talk.recorder.disposeFailure = Exception("the microphone is gone");
-    await _open(tester, talk);
+    await tester.openStudio(talk);
 
     AppExitResponse? response;
     await tester.runAsync(() async {
@@ -5979,8 +5612,8 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
-    studio.select(const SelectedStage(_orbit));
+    final studio = await tester.openStudio(talk);
+    studio.select(const SelectedStage(orbitStage));
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.period);
     await tester.pump();
@@ -5994,7 +5627,7 @@ void main() {
       tester
           .widget<StudioScreen>(find.byType(StudioScreen))
           .controller
-          .setHold(_orbit, (open + 1).seconds);
+          .setHold(orbitStage, (open + 1).seconds);
       await tester.pump();
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
@@ -6018,7 +5651,7 @@ void main() {
     talk.audio.missing.add(talk.voice.hash);
     await tester.binding.setSurfaceSize(const Size(1600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    final studio = await _open(tester, talk);
+    final studio = await tester.openStudio(talk);
     await tester.pump();
     final asked = talk.audio.peaksAsked[talk.voice.hash] ?? 0;
 
@@ -6036,8 +5669,8 @@ void main() {
 
   testWidgets("a ruler drag held at the edge scrolls a long talk and stops on "
       "release", (tester) async {
-    final studio = await _open(tester, talk);
-    studio.setHold(_orbit, 60.seconds);
+    final studio = await tester.openStudio(talk);
+    studio.setHold(orbitStage, 60.seconds);
     await tester.pump();
     final ruler = tester.getRect(find.byKey(const ValueKey("studio_ruler")));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -6080,8 +5713,8 @@ void main() {
   testWidgets("Escape abandons a ruler drag and keeps the old range", (
     tester,
   ) async {
-    final studio = await _open(tester, talk);
-    studio.setHold(_orbit, 60.seconds);
+    final studio = await tester.openStudio(talk);
+    studio.setHold(orbitStage, 60.seconds);
     await tester.pump();
     studio
       ..selectRange(1.seconds, 2.seconds)
@@ -6130,8 +5763,8 @@ void main() {
 
   testWidgets("a clip held at the edge keeps moving along a long talk, and "
       "only inside the tracks", (tester) async {
-    final studio = await _open(tester, talk);
-    studio.setHold(_orbit, 60.seconds);
+    final studio = await tester.openStudio(talk);
+    studio.setHold(orbitStage, 60.seconds);
     await tester.pump();
     Duration start() =>
         studio.timeline.clips.firstWhere((p) => p.clip.id == "tick").start;
@@ -6194,7 +5827,7 @@ void main() {
     Future<(StudioController, List<PlacedClip>)> open(
       WidgetTester tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       if (studio.snapping) studio.toggleSnap();
       studio
         ..select(const SelectedClip("tick"))
@@ -6553,7 +6186,7 @@ void main() {
             "when Studio closes ${wait.inMilliseconds} ms later", (
           tester,
         ) async {
-          final studio = await _open(tester, talk);
+          final studio = await tester.openStudio(talk);
           await press(tester, LogicalKeyboardKey.keyM);
           await tester.enterText(
             find.byKey(const ValueKey("note_text")),
@@ -6581,7 +6214,7 @@ void main() {
 
     testWidgets("words that are typed on a note stay with it when another one "
         "is shown", (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       await write(tester, "softer");
       studio.seek(studio.playhead + 2.seconds, sound: false);
       await tester.pumpAndSettle();
@@ -6605,7 +6238,7 @@ void main() {
     testWidgets("a note that is written when the studio closes is saved", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       await press(tester, LogicalKeyboardKey.keyM);
       await tester.enterText(
         find.byKey(const ValueKey("note_text")),
@@ -6622,7 +6255,7 @@ void main() {
 
     testWidgets("the words of a note that are changed when the studio closes "
         "are saved", (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       await write(tester, "softer");
       studio.goToNote("1");
       await tester.pumpAndSettle();
@@ -6643,7 +6276,7 @@ void main() {
     testWidgets("M while playing notes the moment and plays on", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.seek(300.ms, sound: false);
       await press(tester, LogicalKeyboardKey.space);
       expect(studio.playing, isTrue, reason: "the talk should play");
@@ -6676,7 +6309,7 @@ void main() {
     });
 
     testWidgets("Escape leaves no note", (tester) async {
-      await _open(tester, talk);
+      await tester.openStudio(talk);
       await press(tester, LogicalKeyboardKey.keyM);
       await press(tester, LogicalKeyboardKey.escape);
       expect(
@@ -6695,7 +6328,7 @@ void main() {
     testWidgets("M on a selected sound asks to replace it, once", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.selectPlacement(
         studio.timeline.clips.firstWhere((p) => p.clip.id == "tick"),
       );
@@ -6725,7 +6358,7 @@ void main() {
     testWidgets("the range counts only while the playhead is in it", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.selectRange(200.ms, 900.ms);
       await write(tester, "rain here");
       final region = held().notes.single;
@@ -6750,7 +6383,7 @@ void main() {
     testWidgets("the last thing pointed at is what the note is about", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final tick = studio.timeline.clips.firstWhere(
         (placed) => placed.clip.id == "tick",
       );
@@ -6773,7 +6406,7 @@ void main() {
     testWidgets("the box hangs from its spot and keeps words on a click away", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.seek(1.seconds, sound: false);
       await press(tester, LogicalKeyboardKey.keyM);
       final box = tester.getRect(find.byKey(const ValueKey("note_composer")));
@@ -6807,7 +6440,7 @@ void main() {
     testWidgets("a note never takes the place of one of another window", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final theirs = StudioNote(id: "1", key: "Launch/intro", text: "theirs");
       writeElsewhere(RowEdit(StudioTable.notes, ["1"], theirs.toRow()));
 
@@ -6829,7 +6462,7 @@ void main() {
     testWidgets("words for a note keep what another window wrote in it", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       unawaited(studio.leaveNote(studio.noteSpot, "too loud"));
       await tester.pump();
       final note = studio.notes.single.note;
@@ -6859,7 +6492,7 @@ void main() {
     testWidgets("an edit of a sound someone else removed keeps both", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       writeElsewhere(RowEdit.clip("tick", null));
 
       studio
@@ -6880,7 +6513,7 @@ void main() {
     });
 
     testWidgets("the mouse on a note shows all it says", (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       unawaited(
         studio.leaveNote(studio.noteSpot, "first remark\nand a second one"),
       );
@@ -6916,7 +6549,7 @@ void main() {
     }
 
     testWidgets("a note drags along the talk and by its edges", (tester) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       if (studio.snapping) studio.toggleSnap();
       studio.selectRange(200.ms, 1200.ms);
       await write(tester, "rain here");
@@ -6986,7 +6619,7 @@ void main() {
     testWidgets("a note on a moment gets a length and loses it again", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       if (studio.snapping) studio.toggleSnap();
       unawaited(
         studio.leaveNote((at: 300.ms, range: null, sounds: const []), "a pop"),
@@ -7026,7 +6659,7 @@ void main() {
     testWidgets("a note leaves its sound only with words to say", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.selectPlacement(
         studio.timeline.clips.firstWhere((p) => p.clip.id == "tick"),
       );
@@ -7056,7 +6689,7 @@ void main() {
     });
 
     testWidgets("every row keeps its name once notes come in", (tester) async {
-      await _open(tester, talk);
+      await tester.openStudio(talk);
       await write(tester, "a pop");
       final named = [
         for (final name in ["Notes", "Stages", "Beats", "Voice"])
@@ -7072,7 +6705,7 @@ void main() {
     testWidgets("right drag marks a range and right click still opens a menu", (
       tester,
     ) async {
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       final track = tester.getRect(find.byKey(const ValueKey("track:Voice")));
       final from = track.centerLeft + const Offset(16, 0);
       final drag = await tester.startGesture(
@@ -7117,7 +6750,7 @@ void main() {
       );
 
       await tester.tapAt(
-        tester.getCenter(find.byKey(const ValueKey("clip:tick:$_drift"))),
+        tester.getCenter(find.byKey(const ValueKey("clip:tick:$driftBeat"))),
         kind: PointerDeviceKind.mouse,
         buttons: kSecondaryButton,
       );
@@ -7136,10 +6769,10 @@ void main() {
 
     testWidgets("an answer is heard, swapped, and kept", (tester) async {
       talk.delete();
-      talk = _Talk(library: true);
+      talk = ScreenTalk(library: true);
       tester.view.physicalSize = const Size(1440, 900) * 3;
       addTearDown(tester.view.reset);
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.selectPlacement(
         studio.timeline.clips.firstWhere((p) => p.clip.id == "tick"),
       );
@@ -7211,10 +6844,10 @@ void main() {
 
     testWidgets("an answer is sent back with what is wrong", (tester) async {
       talk.delete();
-      talk = _Talk(library: true);
+      talk = ScreenTalk(library: true);
       tester.view.physicalSize = const Size(1440, 900) * 3;
       addTearDown(tester.view.reset);
-      final studio = await _open(tester, talk);
+      final studio = await tester.openStudio(talk);
       studio.selectPlacement(
         studio.timeline.clips.firstWhere((p) => p.clip.id == "tick"),
       );

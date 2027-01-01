@@ -1,5 +1,7 @@
 import "dart:async";
+import "dart:convert";
 
+import "package:crypto/crypto.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 
@@ -58,3 +60,83 @@ class SilentRecorder implements StudioRecorder {
   @override
   Future<void> dispose() async {}
 }
+
+/// A studio file that writes through [_file] and, while [holding], holds
+/// back what happened to the file until it is let go ([release]), as a
+/// write that waits for another writer's lock does.
+class HeldStudioFile implements StudioFile {
+  HeldStudioFile(this._file) {
+    _file.events.listen((event) {
+      if (holding) {
+        heldBack.add(event);
+      } else {
+        _events.add(event);
+      }
+    }, onDone: _events.close);
+  }
+
+  final StudioFile _file;
+  final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
+
+  /// What happened to the file and is held back, in order.
+  final heldBack = <StudioFileEvent>[];
+  bool holding = false;
+
+  /// Lets go of what was held back, in order, and holds no more.
+  void release() {
+    holding = false;
+    for (final event in [...heldBack]) {
+      _events.add(event);
+    }
+    heldBack.clear();
+  }
+
+  @override
+  String get folder => _file.folder;
+
+  @override
+  AudioFolders get folders => _file.folders;
+
+  @override
+  SoundLibrary get library => _file.library;
+
+  @override
+  StudioRows get rows => _file.rows;
+
+  @override
+  Stream<StudioFileEvent> get events => _events.stream;
+
+  @override
+  void apply(StudioChange change) => _file.apply(change);
+
+  @override
+  StudioFileBroken? get broken => _file.broken;
+
+  @override
+  Future<void> repair() => _file.repair();
+
+  @override
+  Future<StudioSound> measure(String path, {required String name}) =>
+      _file.measure(path, name: name);
+
+  @override
+  Future<void> addToLibrary(StudioSound sound, String path, {String? group}) =>
+      _file.addToLibrary(sound, path, group: group);
+
+  @override
+  String takePath() => _file.takePath();
+
+  @override
+  void discardTake(String path) => _file.discardTake(path);
+
+  @override
+  Future<void> close() => _file.close();
+}
+
+/// A sound named [name] that lasts [length], with a made up hash.
+StudioSound madeUpSound(String name, Duration length) => StudioSound(
+  hash: sha256.convert(utf8.encode(name)).toString(),
+  name: name,
+  format: "wav",
+  length: length,
+);

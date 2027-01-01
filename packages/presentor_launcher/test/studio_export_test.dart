@@ -43,72 +43,6 @@ const _sampleDeck = Deck(
   designSize: Size(1920, 1080),
 );
 
-class _HeldFile implements StudioFile {
-  _HeldFile(this._inner) {
-    _inner.events.listen((event) {
-      if (holding) {
-        _held.add(event);
-      } else {
-        _events.add(event);
-      }
-    }, onDone: _events.close);
-  }
-
-  final StudioFile _inner;
-  final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
-  final _held = <StudioFileEvent>[];
-  bool holding = false;
-
-  void release() {
-    holding = false;
-    for (final event in [..._held]) {
-      _events.add(event);
-    }
-    _held.clear();
-  }
-
-  @override
-  String get folder => _inner.folder;
-
-  @override
-  AudioFolders get folders => _inner.folders;
-
-  @override
-  SoundLibrary get library => _inner.library;
-
-  @override
-  StudioRows get rows => _inner.rows;
-
-  @override
-  Stream<StudioFileEvent> get events => _events.stream;
-
-  @override
-  void apply(StudioChange change) => _inner.apply(change);
-
-  @override
-  StudioFileBroken? get broken => _inner.broken;
-
-  @override
-  Future<void> repair() => _inner.repair();
-
-  @override
-  Future<StudioSound> measure(String path, {required String name}) =>
-      _inner.measure(path, name: name);
-
-  @override
-  Future<void> addToLibrary(StudioSound sound, String path, {String? group}) =>
-      _inner.addToLibrary(sound, path, group: group);
-
-  @override
-  String takePath() => _inner.takePath();
-
-  @override
-  void discardTake(String path) => _inner.discardTake(path);
-
-  @override
-  Future<void> close() => _inner.close();
-}
-
 class _ControlledJob implements StudioExportJob {
   _ControlledJob({this.cancelGate});
 
@@ -202,7 +136,7 @@ class _StudioFixture {
     final db = "${talkDir.path}/studio.db";
     StudioStore.create(db).close();
     files = StudioFiles({"sample_talk": db}, background: false, every: null);
-    heldFile = _HeldFile(files.writerOf("sample_talk"));
+    heldFile = HeldStudioFile(files.writerOf("sample_talk"));
     controller = StudioController(
       deck: _sampleDeck,
       session: StudioSession(
@@ -218,7 +152,7 @@ class _StudioFixture {
 
   final Directory root;
   late final StudioFiles files;
-  late final _HeldFile heldFile;
+  late final HeldStudioFile heldFile;
   late final StudioController controller;
 
   String get workspacePath => root.path;
@@ -285,6 +219,26 @@ Future<void> _openExportDialog(
   );
   await tester.tap(find.text("Open Export"));
   await tester.pumpAndSettle();
+}
+
+extension on File {
+  /// An export that runs this script in place of the renderer.
+  DesktopStudioExportRunner get asRenderer => DesktopStudioExportRunner(
+    startProcess: (command) => Process.start("dart", [
+      path,
+      ...command.arguments,
+    ], workingDirectory: command.workingDirectory),
+  );
+}
+
+extension on Directory {
+  /// A request to export the talk intro of this folder to [output] in it.
+  StudioExportRequest exportRequest([String output = "intro.mp4"]) =>
+      StudioExportRequest(
+        talkId: "intro",
+        workspacePath: path,
+        outputPath: "$path/$output",
+      );
 }
 
 void main() {
@@ -625,13 +579,7 @@ void main() {
           operatingSystem: "linux",
           environment: {"HOME": temp.path, "PATH": binDir.path},
         );
-        final withSubConfig = runner.resolveCommand(
-          StudioExportRequest(
-            talkId: "intro",
-            workspacePath: temp.path,
-            outputPath: "${temp.path}/intro.mp4",
-          ),
-        );
+        final withSubConfig = runner.resolveCommand(temp.exportRequest());
         expect(
           withSubConfig.arguments,
           contains("--packages=${subConfig.path}"),
@@ -645,13 +593,7 @@ void main() {
         );
 
         subConfig.writeAsStringSync("not valid json");
-        final fallback = runner.resolveCommand(
-          StudioExportRequest(
-            talkId: "intro",
-            workspacePath: temp.path,
-            outputPath: "${temp.path}/intro.mp4",
-          ),
-        );
+        final fallback = runner.resolveCommand(temp.exportRequest());
         expect(
           fallback.executable,
           presentorBin.path,
@@ -681,13 +623,7 @@ void main() {
           operatingSystem: "windows",
           environment: {"USERPROFILE": temp.path, "PATH": ""},
         );
-        final nativeCommand = winNative.resolveCommand(
-          StudioExportRequest(
-            talkId: "intro",
-            workspacePath: temp.path,
-            outputPath: "${temp.path}/intro.mp4",
-          ),
-        );
+        final nativeCommand = winNative.resolveCommand(temp.exportRequest());
         expect(
           nativeCommand.executable,
           bundledDart.path,
@@ -701,13 +637,7 @@ void main() {
         );
 
         bundledDart.deleteSync();
-        final batCommand = winNative.resolveCommand(
-          StudioExportRequest(
-            talkId: "intro",
-            workspacePath: temp.path,
-            outputPath: "${temp.path}/intro.mp4",
-          ),
-        );
+        final batCommand = winNative.resolveCommand(temp.exportRequest());
         expect(
           batCommand.executable,
           "dart",
@@ -728,21 +658,14 @@ void main() {
           ..createSync(recursive: true)
           ..writeAsStringSync('@ECHO OFF\r\n"${program.path}" %*\r\n');
 
-        final installed =
-            DesktopStudioExportRunner(
-              operatingSystem: "windows",
-              environment: {
-                "USERPROFILE": temp.path,
-                "LOCALAPPDATA": localAppData.path,
-                "PATH": "",
-              },
-            ).resolveCommand(
-              StudioExportRequest(
-                talkId: "intro",
-                workspacePath: temp.path,
-                outputPath: "${temp.path}/intro.mp4",
-              ),
-            );
+        final installed = DesktopStudioExportRunner(
+          operatingSystem: "windows",
+          environment: {
+            "USERPROFILE": temp.path,
+            "LOCALAPPDATA": localAppData.path,
+            "PATH": "",
+          },
+        ).resolveCommand(temp.exportRequest());
         expect(
           installed.executable,
           program.path,
@@ -805,13 +728,7 @@ void main() {
       final runner = DesktopStudioExportRunner(
         environment: {"HOME": temp.path, "PATH": binDir.path},
       );
-      final command = runner.resolveCommand(
-        StudioExportRequest(
-          talkId: "intro",
-          workspacePath: temp.path,
-          outputPath: "${temp.path}/intro.mp4",
-        ),
-      );
+      final command = runner.resolveCommand(temp.exportRequest());
 
       expect(
         command.executable,
@@ -1035,22 +952,16 @@ void main(List<String> args) {
   File(args[args.indexOf("--output") + 1]).createSync(recursive: true);
 }
 """);
-      final events =
-          await DesktopStudioExportRunner(
-                startProcess: (command) => Process.start("dart", [
-                  script.path,
-                  ...command.arguments,
-                ], workingDirectory: command.workingDirectory),
-              )
-              .start(
-                StudioExportRequest(
-                  talkId: "intro",
-                  workspacePath: temp.path,
-                  outputPath: "talkative.mp4",
-                ),
-              )
-              .events
-              .toList();
+      final events = await script.asRenderer
+          .start(
+            StudioExportRequest(
+              talkId: "intro",
+              workspacePath: temp.path,
+              outputPath: "talkative.mp4",
+            ),
+          )
+          .events
+          .toList();
       final told = (events.last as StudioExportFailed).details!.split("\n");
       expect(
         (told.length, told.last),
@@ -1071,19 +982,9 @@ void main() {
   exit(69);
 }
 """);
-      final failRunner = DesktopStudioExportRunner(
-        startProcess: (command) => Process.start("dart", [
-          failScript.path,
-        ], workingDirectory: command.workingDirectory),
-      );
+      final failRunner = failScript.asRenderer;
       final failEvents = await failRunner
-          .start(
-            StudioExportRequest(
-              talkId: "intro",
-              workspacePath: temp.path,
-              outputPath: "${temp.path}/out.mp4",
-            ),
-          )
+          .start(temp.exportRequest("out.mp4"))
           .events
           .toList();
       expect(
@@ -1103,18 +1004,8 @@ Future<void> main() async {
   await Future<void>.delayed(const Duration(seconds: 30));
 }
 """);
-      final cancelRunner = DesktopStudioExportRunner(
-        startProcess: (command) => Process.start("dart", [
-          slowScript.path,
-        ], workingDirectory: command.workingDirectory),
-      );
-      final job = cancelRunner.start(
-        StudioExportRequest(
-          talkId: "intro",
-          workspacePath: temp.path,
-          outputPath: "${temp.path}/slow.mp4",
-        ),
-      );
+      final cancelRunner = slowScript.asRenderer;
+      final job = cancelRunner.start(temp.exportRequest("slow.mp4"));
       final received = <StudioExportEvent>[];
       final done = job.events.listen(received.add).asFuture<void>();
       await Future<void>.delayed(80.ms);
@@ -1147,12 +1038,7 @@ void main(List<String> args) {
   exit(1);
 }
 """);
-        final failRunner = DesktopStudioExportRunner(
-          startProcess: (command) => Process.start("dart", [
-            failScript.path,
-            ...command.arguments,
-          ], workingDirectory: command.workingDirectory),
-        );
+        final failRunner = failScript.asRenderer;
         final failEvents = await failRunner
             .start(
               StudioExportRequest(
@@ -1189,12 +1075,7 @@ void main(List<String> args) {
   out.writeAsStringSync("new movie bytes");
 }
 """);
-        final okRunner = DesktopStudioExportRunner(
-          startProcess: (command) => Process.start("dart", [
-            okScript.path,
-            ...command.arguments,
-          ], workingDirectory: command.workingDirectory),
-        );
+        final okRunner = okScript.asRenderer;
         final okEvents = await okRunner
             .start(
               StudioExportRequest(
