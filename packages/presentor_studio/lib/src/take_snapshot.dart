@@ -272,6 +272,10 @@ class _LocalPackage {
     _ => false,
   };
 
+  /// Whether it has something built for it, such as shaders, from files that
+  /// its pubspec does not name.
+  bool get _hasHook => Directory(p.join(root, "hook")).existsSync();
+
   String _nameOf(String path) => p.posix.normalize(
     p.posix.joinAll([place, ...p.split(p.relative(path, from: base))]),
   );
@@ -284,6 +288,8 @@ class _LocalPackage {
         File(p.join(root, "pubspec.yaml")),
         ..._below("lib"),
         ..._below("bin"),
+        ..._below("hook"),
+        if (_hasHook) ..._below("shaders"),
         if (pubspec["flutter"] case final YamlMap flutter) ...[
           for (final asset in _assetsOf(flutter)) ..._declared(asset),
           for (final other in _othersOf(flutter)) ..._below(other),
