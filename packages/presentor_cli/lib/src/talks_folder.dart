@@ -5,6 +5,7 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/workspace.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:yaml/yaml.dart";
 
 /// A folder of talks: a pub workspace whose packages include one launcher app
@@ -252,7 +253,7 @@ class Talk {
   String get id => package.name;
 
   /// The file its rehearsals are recorded in.
-  String get rehearsals => "${package.path}/rehearsals.json";
+  String get rehearsals => "${package.path}/${RehearsalHistory.file}";
 
   /// The sounds its pubspec names under `presentor: sounds:`, for those a
   /// play of the talk does not reach, such as one a live input starts.

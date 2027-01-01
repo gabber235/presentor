@@ -4,9 +4,7 @@
 //
 // Usage: presentor rehearsals [talk]
 //
-// Plain Dart without Flutter, so it runs anywhere. It reads the format that
-// RehearsalFile in package:presentor writes, and takes the usual time the
-// same way: the median of the latest five runs.
+// Plain Dart without Flutter, so it runs anywhere.
 // ignore_for_file: avoid_print
 
 import "dart:convert";
@@ -14,8 +12,7 @@ import "dart:io";
 
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/talks_folder.dart";
-
-const _recentRuns = 5;
+import "package:presentor_timing/presentor_timing.dart";
 
 /// A step needs trimming or has room once it is off its plan by this share
 /// of the plan, and by at least [_minimumOff].
@@ -89,22 +86,20 @@ void reportRehearsals(File file, {required String talk}) {
   if (recorded is! List) {
     throw CommandException("${file.path} holds no runs. $_restore");
   }
-  final runs = <Map<String, Object?>>[];
+  final runs = <RehearsalRun>[];
   for (final (index, run) in recorded.indexed) {
-    if (run case {
-      "seconds": final Map<String, Object?> seconds,
-    } when seconds.values.every((value) => value is num)) {
-      runs.add(seconds);
+    if (run case final Map<String, Object?> read when _readsAsRun(read)) {
+      runs.add(RehearsalRun.fromJson(read));
       continue;
     }
     final started = run is Map ? run["started"] : null;
     stderr.writeln(
       "Left out run ${index + 1}${started == null ? "" : ", of $started,"} "
-      "of ${file.path}: it has no seconds for each step.",
+      "of ${file.path}: it has no start or no seconds for each step.",
     );
   }
-  final plan = (json! as Map)["plan"];
-  final steps = plan is Map ? plan["steps"] : null;
+  final written = (json! as Map)["plan"];
+  final steps = written is Map ? written["steps"] : null;
   if (steps is! List || !steps.every(_readsAsStep)) {
     throw CommandException(
       "${file.path} holds no plan of the talk that reads. The next rehearsal "
@@ -112,41 +107,29 @@ void reportRehearsals(File file, {required String talk}) {
     );
   }
 
-  Duration seconds(Object? value) =>
-      Duration(milliseconds: ((value! as num) * 1000).round());
+  final plan = DeckPlan.fromJson(written as Map<String, Object?>);
+  final history = RehearsalHistory(runs: runs, plan: plan);
 
-  Duration? usually(String key) {
-    final times = [
-      for (final run in runs.reversed)
-        if (run[key] case final Object time) seconds(time),
-    ].take(_recentRuns).toList()..sort();
-    if (times.isEmpty) return null;
-    final middle = times.length ~/ 2;
-    if (times.length.isOdd) return times[middle];
-    return (times[middle - 1] + times[middle]) ~/ 2;
-  }
-
-  print("Rehearsals: ${runs.length}, usual time from the latest $_recentRuns");
+  print(
+    "Rehearsals: ${runs.length}, usual time from the latest "
+    "${RehearsalHistory.recentRuns}",
+  );
   print("");
   print("| Slide | Step | Note | Planned | Usually | Off | Hint |");
   print("|---|---|---|---|---|---|---|");
 
   var plannedTotal = Duration.zero;
   var usualTotal = Duration.zero;
-  for (final step in steps.cast<Map<String, Object?>>()) {
-    final key = step["key"]! as String;
-    final planned = switch (step["plannedSeconds"]) {
-      final Object value => seconds(value),
-      null => null,
-    };
-    final usual = usually(key);
+  for (final PlannedStep(:key, :slide, :stage, :planned, :firstNote)
+      in plan.steps) {
+    final usual = history.usually(key);
     plannedTotal += planned ?? Duration.zero;
     usualTotal += usual ?? Duration.zero;
     final off = planned != null && usual != null ? usual - planned : null;
     print(
-      "| ${(step["slide"]! as int) + 1} "
-      "| ${(step["stage"]! as int) + 1} $key "
-      "| ${_short(step["firstNote"] as String?)} "
+      "| ${slide + 1} "
+      "| ${stage + 1} $key "
+      "| ${_short(firstNote)} "
       "| ${planned?.clock ?? ""} "
       "| ${usual?.clock ?? ""} "
       "| ${off == null ? "" : off.signedClock} "
@@ -154,10 +137,7 @@ void reportRehearsals(File file, {required String talk}) {
     );
   }
 
-  final total = switch ((plan as Map)["totalSeconds"]) {
-    final num value => seconds(value),
-    _ => null,
-  };
+  final total = plan.total;
   print("");
   print("Planned steps: ${plannedTotal.clock}");
   if (total != null) print("Planned for the deck: ${total.clock}");
@@ -170,6 +150,16 @@ void reportRehearsals(File file, {required String talk}) {
 const _restore =
     "Bring back its last good version with git, or move it away to start "
     "over.";
+
+bool _readsAsRun(Map<String, Object?> run) => switch (run) {
+  {
+    "started": final String started,
+    "seconds": final Map<String, Object?> seconds,
+  } =>
+    DateTime.tryParse(started) != null &&
+        seconds.values.every((value) => value is num),
+  _ => false,
+};
 
 bool _readsAsStep(Object? step) => switch (step) {
   {"key": String _, "slide": int _, "stage": int _} =>

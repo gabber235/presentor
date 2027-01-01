@@ -198,7 +198,7 @@ Map<String, Deck> withRehearsals(
   for (final MapEntry(key: id, value: deck) in talks.entries)
     id: switch (folders[id]) {
       final folder? => deck.copyWith(
-        rehearsals: RehearsalFile("$folder/rehearsals.json"),
+        rehearsals: RehearsalFile("$folder/${RehearsalHistory.file}"),
       ),
       null => deck,
     },

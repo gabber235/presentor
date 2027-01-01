@@ -19,6 +19,9 @@ class RehearsalHistory {
         },
       );
 
+  /// The name of the file in a talk's folder that holds its rehearsals.
+  static const file = "rehearsals.json";
+
   /// Every run, oldest first.
   final List<RehearsalRun> runs;
 

@@ -1,5 +1,6 @@
 import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_request.dart";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// Parses the arguments after `deck`; see [DeckRequest.parse].
 DeckRequest parseDeckRequest(List<String> arguments) {
@@ -259,9 +260,9 @@ DeckRequest parseDeckRequest(List<String> arguments) {
     throw const FormatException("--every needs a step longer than 0");
   }
   if (fps <= 0) throw const FormatException("--fps needs at least 1");
-  if (_talkFramesPerSecond % fps != 0) {
+  if (framesPerSecond % fps != 0) {
     throw FormatException(
-      "--fps $fps does not divide the talk's $_talkFramesPerSecond frames "
+      "--fps $fps does not divide the talk's $framesPerSecond frames "
       "a second, so its frames would fall between the frames a "
       "presentation presses next on; use 60, 30, 20, 15, 12 or 10",
     );
@@ -353,8 +354,3 @@ Duration parseMoment(String text) {
   final ms = match![2] == "ms" ? number : number * 1000;
   return Duration(microseconds: (ms * 1000).round());
 }
-
-/// The frames a second a talk plays, `framesPerSecond` of the
-/// framework, which this plain Dart file cannot import: a film's frame rate
-/// divides it, so every film frame is a frame of the talk.
-const _talkFramesPerSecond = 60;
