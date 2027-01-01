@@ -2,6 +2,7 @@ import "package:collection/collection.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/core/report.dart";
 
 /// Something that can be seen in the one world of a deck: its state in
 /// signals, a view that draws that state, and the moves that bring it on
@@ -229,13 +230,9 @@ abstract class Actor {
       if (identical(actor, other)) return true;
       if (chain.add(actor)) continue;
       final names = [...chain, actor].map((it) => '"${it.name}"').join(" in ");
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: StateError("Actors stand in each other: $names"),
-          stack: StackTrace.current,
-          library: "presentor",
-          context: ErrorDescription("while looking for what an actor is in"),
-        ),
+      StateError("Actors stand in each other: $names").reportFromPresentor(
+        "while looking for what an actor is in",
+        StackTrace.current,
       );
       return false;
     }

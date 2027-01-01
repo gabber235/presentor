@@ -2,6 +2,7 @@ import "dart:core";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/core/report.dart";
 import "package:presentor/src/script/script.dart" show MoveInAir, ScopedScript;
 
 /// The script of an animation: a function that yields what to perform, step by step, given access to the presentation through [AnimationRef].
@@ -752,16 +753,9 @@ class Animator {
         ? "the script"
         : "a thread started by ${key.runtimeType}";
     if (!_spinWarnings.add(key is Actor ? who : "$who in $where")) return;
-    final message =
-        "Presentor: $who in $where played 1000 steps in one frame without time passing. "
-        "Check waitUntil. A step that ends a wait can repeat in the same frame. Wait only while the condition is false, or yield nextFrame.";
-    FlutterError.reportError(
-      FlutterErrorDetails(
-        exception: message,
-        library: "presentor",
-        context: ErrorDescription("while playing a frame of an animation"),
-      ),
-    );
+    "Presentor: $who in $where played 1000 steps in one frame without time passing. "
+            "Check waitUntil. A step that ends a wait can repeat in the same frame. Wait only while the condition is false, or yield nextFrame."
+        .reportFromPresentor("while playing a frame of an animation");
   }
 
   /// Moves to the next stage, playing the current one to its end first when it still animates.

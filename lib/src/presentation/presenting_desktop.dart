@@ -12,6 +12,7 @@ import "package:flutter/src/widgets/_window_macos.dart";
 import "package:flutter/widgets.dart"
     show WidgetsBinding, WidgetsBindingObserver;
 import "package:presentor/presentor.dart" show NumDurationExtensions;
+import "package:presentor/src/core/report.dart";
 import "package:presentor/src/presentation/aerospace.dart";
 import "package:presentor/src/presentation/appkit.dart";
 import "package:presentor/src/presentation/presenting.dart";
@@ -266,13 +267,9 @@ class ScreensPresenting extends Presenting with WidgetsBindingObserver {
       })
       .catchError((Object error, StackTrace stack) {
         _placed = null;
-        FlutterError.reportError(
-          FlutterErrorDetails(
-            exception: error,
-            stack: stack,
-            library: "presentor",
-            context: ErrorDescription("while placing the presentation windows"),
-          ),
+        error.reportFromPresentor(
+          "while placing the presentation windows",
+          stack,
         );
       });
 }

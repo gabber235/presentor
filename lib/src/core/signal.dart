@@ -2,6 +2,7 @@ import "package:collection/collection.dart" show DeepCollectionEquality;
 import "package:flutter/foundation.dart" show setEquals;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/core/report.dart";
 
 /// Gives the starting value of a signal.
 typedef ValueFetcher<T> = T Function();
@@ -759,14 +760,7 @@ class Signals {
     try {
       run();
     } on Object catch (error, stack) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: "presentor",
-          context: ErrorDescription(what),
-        ),
-      );
+      error.reportFromPresentor(what, stack);
     }
   }
 

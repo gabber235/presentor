@@ -21,6 +21,7 @@ import "package:flutter/src/foundation/_features.dart" as features;
 import "package:flutter/src/widgets/_window.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/core/report.dart";
 import "package:presentor/src/platform/browser.dart";
 import "package:presentor/src/presentation/browser_window.dart";
 import "package:presentor/src/presentation/presenting.dart"
@@ -103,20 +104,15 @@ extension on WidgetsBinding {
     unawaited(
       Future.sync(opens)
           .timeout(_longestHold, onTimeout: () {})
-          .catchError(_report)
+          .catchError(
+            (Object error, StackTrace stack) => error.reportFromPresentor(
+              "while reading what the app opens with",
+              stack,
+            ),
+          )
           .whenComplete(allowFirstFrame),
     );
   }
-
-  static void _report(Object error, StackTrace stack) =>
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: "presentor",
-          context: ErrorDescription("while reading what the app opens with"),
-        ),
-      );
 }
 
 void _anchorFrameClock(Duration _) {
