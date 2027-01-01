@@ -191,6 +191,9 @@ class StudioController extends ChangeNotifier {
   bool _repairing = false;
   bool _closed = false;
 
+  /// How to keep what is typed in each field that is not left yet.
+  final _typing = <Object, VoidCallback>{};
+
   /// Whether the studio is closed or closing, after which nothing may be
   /// asked of it.
   bool get closed => _closed;
@@ -1131,18 +1134,23 @@ class StudioController extends ChangeNotifier {
 
   /// Whether the studio can be left without losing anything that needs a
   /// decision first: edits of a performance that could not be saved. When it
-  /// is not, [takes] ask for that decision ([StudioTakes.asksToSettle]).
-  Future<bool> settle() async => await takes?.settle() ?? true;
+  /// is not, [takes] ask for that decision ([StudioTakes.asksToSettle]). What
+  /// is still being typed is kept first.
+  Future<bool> settle() async {
+    _keepTyped();
+    return await takes?.settle() ?? true;
+  }
 
   /// Ends the studio: stops playing, waits for a recording that is still
   /// starting and keeps a take being recorded as the voice of its stage,
-  /// so the microphone is off once it completes, and waits until every
-  /// edit sent was written or failed.
+  /// so the microphone is off once it completes, keeps what is still being
+  /// typed, and waits until every edit sent was written or failed.
   Future<void> close() => _closing ??= _close();
 
   Future<void>? _closing;
 
   Future<void> _close() async {
+    _keepTyped();
     _keepKnobs();
     _closed = true;
     _try = null;

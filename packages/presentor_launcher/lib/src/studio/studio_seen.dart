@@ -38,6 +38,25 @@ extension StudioSeen on StudioController {
     return now;
   }
 
+  /// Has [field] keep what is typed in it with [keep] before the studio is
+  /// left, until [endTyping].
+  void startTyping(Object field, VoidCallback keep) => _typing[field] = keep;
+
+  /// Says that what was typed in [field] was kept or given up.
+  void endTyping(Object field) => _typing.remove(field);
+
+  /// Keeps what is typed and not confirmed yet, as leaving each field would.
+  /// What does not read stays in its field.
+  void _keepTyped() {
+    for (final keep in [..._typing.values]) {
+      try {
+        keep();
+      } on FormatException catch (error) {
+        debugPrint("studio: what was typed is not kept: ${error.message}");
+      }
+    }
+  }
+
   /// What an edit made now is made from. A sound that is still being written
   /// with its audio counts, though nothing shows it yet.
   StudioRows get _before => switch (_madeFrom) {

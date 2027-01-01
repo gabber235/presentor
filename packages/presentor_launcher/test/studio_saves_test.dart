@@ -352,6 +352,73 @@ void main() {
     expect(left(), hasLength(1), reason: "7 seconds should be there to choose");
   });
 
+  group("a hold that is typed when the studio closes", () {
+    late StudioController studio;
+    late StudioCell cell;
+    final field = find.byWidgetPredicate(
+      (widget) => widget is KnobEntry<String> && widget.edit.label == "Hold",
+    );
+
+    Future<void> type(WidgetTester tester, String text) async {
+      studio = await open(tester);
+      final stage = studio.timeline.stages.first;
+      cell = StudioSetting.hold.on(stage.key);
+      studio.select(SelectedStage(stage.key));
+      await tester.pumpAndSettle();
+      await tester.enterText(field, text);
+      await tester.pump();
+    }
+
+    Duration? held() => folder.read().settings.cells[cell] as Duration?;
+
+    for (final (how, close) in <(String, Future<void> Function())>[
+      ("closes", () => studio.close()),
+      ("is asked whether it can be left", () => studio.settle()),
+    ]) {
+      testWidgets("is saved when it $how", (tester) async {
+        await type(tester, "4s");
+        await close();
+        await tester.pumpAndSettle();
+        expect(held(), 4.seconds, reason: "Nobody gave it up");
+        expect(left(), isEmpty, reason: "Nobody else changed it");
+      });
+    }
+
+    testWidgets("is a choice beside what someone else saved", (tester) async {
+      await type(tester, "4s");
+      StudioStore.open(folder.db)
+        ..apply(StudioChange([RowEdit.cell(cell, 7.seconds)]))
+        ..close();
+      folder.follow();
+      await tester.pump();
+      await studio.close();
+      await tester.pumpAndSettle();
+      expect(held(), 4.seconds, reason: "It was made from what was there");
+      expect(left(), hasLength(1), reason: "7 seconds should stay to choose");
+    });
+
+    testWidgets("is given up by Escape", (tester) async {
+      await type(tester, "4s");
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await studio.close();
+      await tester.pumpAndSettle();
+      expect(held(), isNull, reason: "Escape says so");
+    });
+
+    testWidgets("is not saved when it is no time", (tester) async {
+      await type(tester, "soon");
+      await studio.close();
+      await tester.pumpAndSettle();
+      expect(held(), isNull, reason: "There is no such hold");
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: "The studio should close all the same",
+      );
+    });
+  });
+
   /// Has someone else make [change] in the file, and Studio see it.
   Future<void> elsewhere(WidgetTester tester, StudioChange change) async {
     StudioStore.open(folder.db)

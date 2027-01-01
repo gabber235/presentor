@@ -23,6 +23,15 @@ Future<void> _writeNote(
     _ => context.findAncestorStateOfType<_StudioScreenState>(),
   };
   final timeline = screen?._timeline;
+  Future<bool> save(({NoteSpot spot, String text}) written) =>
+      switch (note?.note) {
+        null => studio.leaveNote(written.spot, written.text),
+        final note when note.state == NoteState.check => studio.sendBack(
+          note.id,
+          written.text,
+        ),
+        final note => studio.setNoteText(note, written.text),
+      };
   final written = await showDialog<({NoteSpot spot, String text})>(
     context: context,
     barrierColor: const Color(0x33000000),
@@ -33,22 +42,15 @@ Future<void> _writeNote(
       spot: spot,
       note: note,
       words: left?.text,
+      onKeep: (written) => unawaited(save(written)),
       pointAt: (start, end) => timeline == null
           ? null
           : StudioTimelineView.pointAt(timeline, start, end),
     ),
   );
-  if (plays && !studio.playing) studio.togglePlay();
+  if (plays && !studio.playing && !studio.closed) studio.togglePlay();
   if (written == null) return;
-  final saved = switch (note?.note) {
-    null => studio.leaveNote(written.spot, written.text),
-    final note when note.state == NoteState.check => studio.sendBack(
-      note.id,
-      written.text,
-    ),
-    final note => studio.setNoteText(note, written.text),
-  };
-  if (await saved || !context.mounted) return;
+  if (await save(written) || !context.mounted) return;
   await _writeNote(context, studio, on: note, left: written);
 }
 
@@ -58,6 +60,7 @@ class _NoteComposer extends StatefulWidget {
     required this.spot,
     required this.note,
     required this.words,
+    required this.onKeep,
     required this.pointAt,
   });
 
@@ -69,6 +72,9 @@ class _NoteComposer extends StatefulWidget {
 
   /// The words it opens with, or null for what the note says.
   final String? words;
+
+  /// Keeps what is written when the studio closes around it.
+  final ValueChanged<({NoteSpot spot, String text})> onKeep;
 
   /// Where on the screen a part of the timeline is, or null while the
   /// timeline is hidden.
@@ -111,20 +117,35 @@ class _NoteComposerState extends State<_NoteComposer> {
   };
 
   @override
+  void initState() {
+    super.initState();
+    widget.studio.startTyping(this, _keep);
+  }
+
+  @override
   void dispose() {
+    widget.studio.endTyping(this);
     _text.dispose();
     super.dispose();
   }
 
-  void _save() =>
-      Navigator.of(context).pop((spot: _spot, text: _text.text.trim()));
+  ({NoteSpot spot, String text}) get _written =>
+      (spot: _spot, text: _text.text.trim());
+
+  /// Whether it says something that is not kept yet.
+  bool get _hasNews => _written.text.isNotEmpty && _written.text != _known;
+
+  void _save() => Navigator.of(context).pop(_written);
 
   void _cancel() => Navigator.of(context).pop();
 
   /// Keeps what was written when the presenter clicks away from it.
-  void _leave() {
-    final text = _text.text.trim();
-    text.isEmpty || text == _known ? _cancel() : _save();
+  void _leave() => _hasNews ? _save() : _cancel();
+
+  void _keep() {
+    if (_hasNews) widget.onKeep(_written);
+    widget.studio.endTyping(this);
+    _cancel();
   }
 
   void _leaveSound() {
@@ -530,7 +551,8 @@ class _NotePanel extends StatelessWidget {
   }
 }
 
-/// What a note says, written on in place and kept once the field is left.
+/// What a note says, written on in place and kept once the field is left or
+/// the studio closes.
 class _NoteText extends StatefulWidget {
   const _NoteText({
     required this.text,
@@ -549,14 +571,27 @@ class _NoteText extends StatefulWidget {
 
 class _NoteTextState extends State<_NoteText> {
   late final _text = TextEditingController(text: widget.text);
-  late final _focus = FocusNode()..addListener(_left);
+  late final _focus = FocusNode()..addListener(_changedFocus);
 
-  void _left() {
-    if (!_focus.hasFocus) _keep();
+  /// What the note said when the field was taken, and how to set it from
+  /// there.
+  (String, ValueChanged<String>)? _before;
+  StudioController? _studio;
+
+  void _changedFocus() {
+    if (!_focus.hasFocus) return _keep();
+    _before = (widget.text, widget.onSet);
+    _studio = _studioAround(context)?..startTyping(this, _keep);
   }
 
   void _keep() {
-    if (_text.text.trim() != widget.text) widget.onSet(_text.text.trim());
+    final before = _before;
+    _before = null;
+    _studio?.endTyping(this);
+    if (before == null) return;
+    final text = _text.text.trim();
+    if (text != before.$1) return before.$2(text);
+    if (mounted) _text.text = widget.text;
   }
 
   void _leave() =>
@@ -565,13 +600,15 @@ class _NoteTextState extends State<_NoteText> {
   @override
   void didUpdateWidget(_NoteText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) _text.text = widget.text;
+    if (_before == null && oldWidget.text != widget.text) {
+      _text.text = widget.text;
+    }
   }
 
   @override
   void dispose() {
     _focus
-      ..removeListener(_left)
+      ..removeListener(_changedFocus)
       ..dispose();
     _text.dispose();
     super.dispose();
@@ -581,7 +618,7 @@ class _NoteTextState extends State<_NoteText> {
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
       const SingleActivator(LogicalKeyboardKey.escape): () {
-        _text.text = widget.text;
+        _text.text = _before?.$1 ?? widget.text;
         _leave();
       },
     },

@@ -182,13 +182,16 @@ class _ClipField extends StatelessWidget {
   }
 }
 
+/// The studio around [context], or null outside one.
+StudioController? _studioAround(BuildContext context) =>
+    context.findAncestorStateOfType<_StudioScreenState>()?._studio;
+
 /// The talk as it is before the presenter in the studio around [context], or
 /// null outside one.
-SeenTalk? _seenIn(BuildContext context) =>
-    context.findAncestorStateOfType<_StudioScreenState>()?._studio.seen;
+SeenTalk? _seenIn(BuildContext context) => _studioAround(context)?.seen;
 
-/// A field that keeps what is typed on Enter and on leaving it. Escape puts
-/// the value in effect back, and what does not read stays with the reason.
+/// A field that keeps what is typed on Enter, on leaving it and when the studio
+/// closes. Escape puts the value in effect back, and what does not read stays with the reason.
 class _TextEntry extends StatefulWidget {
   const _TextEntry({
     required this.label,
@@ -215,19 +218,30 @@ class _TextEntryState extends State<_TextEntry> {
   /// What was typed and is not in effect yet, and the talk it is typed in.
   String? _typed;
   SeenTalk? _seen;
+  StudioController? _studio;
 
-  void _begin() => _seen ??= _seenIn(context);
+  void _begin() {
+    if (_studio != null) return;
+    _seen = _seenIn(context);
+    _studio = _studioAround(context)?..startTyping(this, _keep);
+  }
 
   void _keep() {
     final typed = _typed;
-    if (!mounted) return;
     if (typed == null) return _drop();
     void submit() => widget.onSubmit(typed.trim());
-    _seen == null ? submit() : _seen!.edit(submit);
+    try {
+      _seen == null ? submit() : _seen!.edit(submit);
+    } on FormatException {
+      if (mounted) rethrow;
+    }
     _drop();
   }
 
-  void _drop() => _typed = _seen = null;
+  void _drop() {
+    _studio?.endTyping(this);
+    _typed = _seen = _studio = null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -261,7 +275,10 @@ class _TextEntryState extends State<_TextEntry> {
         value: () => _typed ?? widget.text,
         original: () => widget.text,
         onStart: _begin,
-        onChange: (text) => _typed = text,
+        onChange: (text) {
+          _begin();
+          _typed = text;
+        },
         onDone: _keep,
         onCancel: _drop,
       ),

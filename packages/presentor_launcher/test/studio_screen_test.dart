@@ -6506,6 +6506,44 @@ void main() {
       talk.follow();
     }
 
+    testWidgets("a note that is written when the studio closes is saved", (
+      tester,
+    ) async {
+      final studio = await _open(tester, talk);
+      await press(tester, LogicalKeyboardKey.keyM);
+      await tester.enterText(
+        find.byKey(const ValueKey("note_text")),
+        "a pop when it lands",
+      );
+      await studio.close();
+      await tester.pumpAndSettle();
+      expect(
+        [for (final note in held().notes) note.text],
+        ["a pop when it lands"],
+        reason: "Nobody gave it up",
+      );
+    });
+
+    testWidgets("the words of a note that are changed when the studio closes "
+        "are saved", (tester) async {
+      final studio = await _open(tester, talk);
+      await write(tester, "softer");
+      studio.goToNote("1");
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey("note_words:1")),
+        "much softer",
+      );
+      await tester.pump();
+      await studio.close();
+      await tester.pumpAndSettle();
+      expect(
+        [for (final note in held().notes) note.text],
+        ["much softer"],
+        reason: "Nobody gave them up",
+      );
+    });
+
     testWidgets("M while playing notes the moment and plays on", (
       tester,
     ) async {
