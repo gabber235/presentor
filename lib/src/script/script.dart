@@ -366,10 +366,9 @@ final class TweenScript<T> extends Script with TweenChain<T> {
   /// Starts a track in [signals], taking the implicit start from [current].
   /// Each sample holds its own progress so snapshots keep following the
   /// endpoints at the moment they captured. With [below], what the move it takes
-  /// over from shows at each sample, it starts from there. The track
-  /// `isFixed` when no signal changes its ends on the way.
+  /// over from shows at each sample, it starts from there.
   @internal
-  ({T begin, bool isFixed, SignalData<T> Function(double) sample}) track(
+  ({T begin, SignalData<T> Function(double) sample}) track(
     Signals signals,
     Object? Function() current, {
     Object? Function()? below,
@@ -384,7 +383,6 @@ final class TweenScript<T> extends Script with TweenChain<T> {
       if (below != null) {
         return (
           begin: from,
-          isFixed: true,
           sample: (progress) => signal.dataOf(
             progress >= 1
                 ? to
@@ -397,7 +395,6 @@ final class TweenScript<T> extends Script with TweenChain<T> {
       }
       return (
         begin: from,
-        isFixed: true,
         sample: (progress) => signal.dataOf(
           progress >= 1 || tween == null
               ? to
@@ -421,7 +418,7 @@ final class TweenScript<T> extends Script with TweenChain<T> {
       );
     }
 
-    return (begin: from, isFixed: false, sample: sample);
+    return (begin: from, sample: sample);
   }
 
   /// The rest of this move after next was pressed, out of [move] to what the

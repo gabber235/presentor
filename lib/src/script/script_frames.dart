@@ -551,7 +551,6 @@ class _TweenFrame extends _Frame {
 
   /// How long ago it took over, for the sample that is taken.
   Duration _since = Duration.zero;
-  bool _isFixed = false;
   late Duration started;
   double? _sampled;
 
@@ -588,7 +587,6 @@ class _TweenFrame extends _Frame {
       below: below == null ? null : () => below.valueAfter(_since),
     );
     _track = track.sample;
-    _isFixed = track.isFixed;
     started = time;
     player
       .._writers[script.signal] = this
@@ -652,9 +650,11 @@ class _TweenFrame extends _Frame {
   /// This move as it would play on from here, or null when it does not move
   /// or follows signals of its own.
   MoveInAir? get inAir {
-    if (!_isFixed || !isMoving || _isEndless || _isReduced) return null;
+    if (!isMoving || _isEndless || _isReduced) return null;
     final script = this.script;
     if (script is TweenScript<Duration>) return null;
+    final end = _track(1);
+    if (end is ReactiveSignalData) return null;
     final pace = player._pace;
     final passed = time - started;
     final since = player._talkTime - _tookOver;
@@ -662,7 +662,7 @@ class _TweenFrame extends _Frame {
     return MoveInAir(
       script: script,
       left: (length - passed) * (1 / pace),
-      end: _track(1).value,
+      end: end.value,
       valueAfter: (more) {
         _since = since + more;
         final played = passed + more * pace;
