@@ -183,8 +183,8 @@ class _Gathering {
       _copy(source, to.sourceOf(clip));
       if (clip.rendered) {
         _copy(from.readyPathOf(clip), to.pathOf(clip));
-      } else if (!_played.contains(clip.sound.format)) {
-        _decode(source, _decodedIn(to, clip.sound));
+      } else if (to.decodedOf(clip.sound) case final decoded?) {
+        _decode(source, decoded);
       }
     } on Exception catch (error) {
       problems.add("$id: cannot make ${clip.sound.name} ready: $error");
@@ -233,13 +233,6 @@ class _Gathering {
       throw FormatException("ffmpeg cannot convert $source: ${result.stderr}");
     }
   }
-
-  /// The formats the player reads as they are.
-  static const _played = {"wav", "mp3", "flac", "ogg"};
-
-  /// Where the player looks for the decoded copy of any other format.
-  static String _decodedIn(AudioFolders folders, StudioSound sound) =>
-      p.join(folders.talk, "build", "studio_preview", "${sound.hash}.wav");
 
   void finish() {
     if (_talks.isEmpty || problems.isNotEmpty) return;

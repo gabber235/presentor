@@ -17,8 +17,8 @@ typedef StudioCue = ({String key, StudioKind kind, Duration at});
 
 /// The folders a placed clip's audio lives in: the talk's own folder, the
 /// folder's sound library, whose audio every pick plays, and the talk's
-/// cache of pitch shifts. The one way the studio, the film and the
-/// launcher find a clip's audio ([pathOf]).
+/// cache of pitch shifts and decoded copies. The one way the studio, the film
+/// and the launcher find a clip's audio ([pathOf], [decodedOf]).
 @immutable
 class AudioFolders {
   /// The audio of the talk in [talk] and of the library in [library].
@@ -51,6 +51,14 @@ class AudioFolders {
             "${placed.stretch == 1 ? "" : "_${(placed.stretch * 1000).round()}"}"
             ".wav"
       : sourceOf(placed);
+
+  static const _played = {"wav", "mp3", "flac", "ogg"};
+
+  /// The path of the copy of [sound] that the player reads, made once like
+  /// those in [pitched], or `null` for a format it reads as it is.
+  String? decodedOf(StudioSound sound) => _played.contains(sound.format)
+      ? null
+      : "$talk/build/studio_preview/${sound.hash}.wav";
 }
 
 /// A straight change of a clip's volume, the one way the studio's playback,

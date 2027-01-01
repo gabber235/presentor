@@ -73,16 +73,8 @@ class SoloudStudioAudio
 
   Future<String> _source(PlacedClip placed) async {
     final source = folders.sourceOf(placed);
-    final sound = placed.sound;
-    if (const {"wav", "mp3", "flac", "ogg"}.contains(sound.format)) {
-      return source;
-    }
-    final destination = p.join(
-      folders.talk,
-      "build",
-      "studio_preview",
-      "${sound.hash}.wav",
-    );
+    final destination = folders.decodedOf(placed.sound);
+    if (destination == null) return source;
     final pending = _decoding[source];
     if (pending != null) return pending;
     try {
