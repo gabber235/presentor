@@ -93,7 +93,7 @@ void runPresentor(
   WidgetsBinding.instance.addPostFrameCallback(_anchorFrameClock);
 }
 
-const _longestHold = Duration(milliseconds: 500);
+const _longestHold = Duration(seconds: 2);
 
 extension on WidgetsBinding {
   void _holdFirstFrame(Future<void>? opens) {

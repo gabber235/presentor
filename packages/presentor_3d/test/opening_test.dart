@@ -373,6 +373,38 @@ void main() {
     );
   });
 
+  testWidgets("the 3D starts once the window shows the app", (tester) async {
+    final never = Completer<void>();
+    var isLoading = false;
+    final room = _Room(
+      "room",
+      loads: () {
+        isLoading = true;
+        return never.future;
+      },
+    );
+    tester.binding.deferFirstFrame();
+    final show = _Show(tester, [_Opens(room)], _Kept());
+    await show.open();
+    tester.view.physicalSize = const Size(1, 1);
+    await show.step(5);
+    expect(
+      isLoading,
+      isFalse,
+      reason: "It would hold up the picture that the app waits for",
+    );
+    tester.binding.allowFirstFrame();
+    await show.step(5);
+    expect(
+      isLoading,
+      isFalse,
+      reason: "The window would stay black, as it has no size before this",
+    );
+    tester.view.physicalSize = _size;
+    await show.step(5);
+    expect(isLoading, isTrue, reason: "The app is on the screen now");
+  });
+
   testWidgets("a picture of something else is not shown", (tester) async {
     final kept = _Kept();
     final first = _Show(tester, [_Opens(_Room("room"))], kept);

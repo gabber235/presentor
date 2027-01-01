@@ -912,11 +912,36 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     );
   }
 
+  /// Ends once the window shows the app.
+  ///
+  /// Getting 3D ready holds up every frame and every picture that comes after
+  /// it. So what the app opens with goes first, when it waits for that. On Linux
+  /// a window is one dot large until its first frame is there, and stays black
+  /// until the next one has its real size.
+  Future<void> _appIsSeen() async {
+    final binding = WidgetsBinding.instance;
+    bool isOpen() =>
+        binding.sendFramesToEngine &&
+        _screen.window.physicalSize.shortestSide > 1;
+    if (isOpen()) return;
+    while (!isOpen()) {
+      await binding.endOfFrame;
+    }
+    for (var frame = 0; frame < _framesToShow; frame++) {
+      await binding.endOfFrame;
+    }
+  }
+
+  /// The frame in the real size of the window, and the one in which the window
+  /// shows it.
+  static const _framesToShow = 2;
+
   Future<void> _wake() async {
     if (_waking || _scene != null || _error != null || !attached) return;
     if (_screen.use == DrawnFor.glance) return;
     _waking = true;
     try {
+      await _appIsSeen();
       final loads = outside(() async => space.loads?.call())..ignore();
       final engine = await Engine.load();
       await loads;
