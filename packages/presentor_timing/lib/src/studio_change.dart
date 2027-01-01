@@ -462,46 +462,32 @@ class StudioChange {
   /// write it.
   StudioChange settlingIn(StudioRows rows) {
     final settled = <StudioConflict>{};
-    return StudioChange(
-      [
-        for (final edit in edits)
-          edit.settling([
-            for (final conflict in rows.endedBy(edit))
-              if (settled.add(conflict)) conflict,
-          ]),
-      ],
-      audio: audio,
-      whole: whole,
-      brings: _brings,
-    );
+    return _with([
+      for (final edit in edits)
+        edit.settling([
+          for (final conflict in rows.endedBy(edit))
+            if (settled.add(conflict)) conflict,
+        ]),
+    ], file: null);
   }
 
   /// This change, made by someone who had [rows] before them
   /// ([RowEdit.seenIn]).
-  StudioChange seenIn(StudioRows rows) => StudioChange(
-    [for (final edit in edits) edit.seenIn(rows)],
-    audio: audio,
-    whole: whole,
-    brings: _brings,
-    file: file,
-  );
+  StudioChange seenIn(StudioRows rows) =>
+      _with([for (final edit in edits) edit.seenIn(rows)], file: file);
 
   /// This change without [left].
   StudioChange without(Set<RowEdit> left) => left.isEmpty
       ? this
-      : StudioChange(
-          [
-            for (final edit in edits)
-              if (!left.contains(edit)) edit,
-          ],
-          audio: audio,
-          whole: whole,
-          brings: _brings,
-          file: file,
-        );
+      : _with([
+          for (final edit in edits)
+            if (!left.contains(edit)) edit,
+        ], file: file);
 
   /// This change, made by the undo of a write of [file].
-  StudioChange of(int file) => StudioChange(
+  StudioChange of(int file) => _with(edits, file: file);
+
+  StudioChange _with(List<RowEdit> edits, {required int? file}) => StudioChange(
     edits,
     audio: audio,
     whole: whole,
