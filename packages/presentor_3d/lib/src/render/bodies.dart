@@ -338,6 +338,9 @@ class SpaceScene {
   /// Whether a room still takes pictures of itself.
   bool get isMirroring => _toMirror > 0;
 
+  /// Whether it still does after the next picture.
+  bool get mirrorsOn => _toMirror > _step;
+
   static const _cells = 600;
 
   /// Moves everything a little under where the engine gathers light, which it
@@ -452,13 +455,23 @@ class SpaceScene {
     }
   }
 
-  /// Draws the solids for [presenter] with [ratio] dots per pixel.
-  void present(ViewPresenter presenter, double ratio) => _scene.presentView(
-    _camera!,
-    presenter,
-    viewport: presenter.bounds,
-    pixelRatio: ratio,
-  );
+  /// Draws the solids for [presenter] with [ratio] dots per pixel. Of one that
+  /// [isUnseen] only the light and the mirrors are worked out, which the
+  /// pictures after it go on from.
+  void present(
+    ViewPresenter presenter,
+    double ratio, {
+    required bool isUnseen,
+  }) {
+    _scene
+      ..isUnseen = isUnseen
+      ..presentView(
+        _camera!,
+        presenter,
+        viewport: presenter.bounds,
+        pixelRatio: ratio,
+      );
+  }
 
   /// Something flat stands among the solids, so the picture has to say how
   /// far away everything is; [asked] is called when it did not yet.

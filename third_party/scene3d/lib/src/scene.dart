@@ -2422,6 +2422,22 @@ base class Scene implements SceneGraph {
   /// pictures before it.
   void resetDrawOrder() => renderScene.places.clear();
 
+  /// Whether nobody looks at the pictures from here on. Each only brings the
+  /// light and what a room mirrors further, for a later one to build on, and
+  /// what its views themselves show stays undefined. A view that goes on from
+  /// what it showed before is drawn all the same.
+  bool isUnseen = false;
+
+  // Whether a later picture needs nothing of what a view draws for itself.
+  bool _standsByItself(AntiAliasingMode antiAliasing) =>
+      (fragmentLight != null || !globalIllumination.enabled) &&
+      antiAliasing != AntiAliasingMode.taa &&
+      !screenSpaceReflections.enabled &&
+      !ambientOcclusion.temporalDenoise &&
+      !ambientOcclusionCarriesIndirectLight(ambientOcclusion) &&
+      !autoExposure.enabled &&
+      renderScene.planarReflectorComponents.isEmpty;
+
   void _loseIrradiance() {
     _heldIrradiance = null;
     _irradianceField.invalidate();
@@ -5438,6 +5454,18 @@ base class Scene implements SceneGraph {
       groupShadows?.receiverPlanes = cascadeReceiverPlanes;
     }
 
+    final isLeftOut =
+        isUnseen &&
+        viewIndex >= 0 &&
+        !_inWarmUp &&
+        !captureLinearColor &&
+        capturer == null &&
+        catcherBakes == null &&
+        shadowCachePlan == null &&
+        spotShadowCachePlan == null &&
+        pointShadowCachePlan == null &&
+        _standsByItself(effectiveAa);
+
     final graph = RenderGraph();
     final postTime =
         DateTime.now().millisecondsSinceEpoch.remainder(100000) / 1000.0;
@@ -5568,7 +5596,8 @@ base class Scene implements SceneGraph {
       );
     }
 
-    if (shadowAtlas != null &&
+    if (!isLeftOut &&
+        shadowAtlas != null &&
         (cascades.isNotEmpty ||
             spotShadowFrame != null ||
             pointShadowFrame != null)) {
@@ -5768,14 +5797,15 @@ base class Scene implements SceneGraph {
         light.contactShadows &&
         (lightDirection ?? light.direction).length2 > 0.0;
     final wantDepthPrepass =
-        bindSceneDepth ||
-        wantCustomNormals ||
-        wantSsr ||
-        wantScreenSpaceIrradiance ||
-        enableTaa ||
-        ambientOcclusion.enabled ||
-        wantContactShadows ||
-        wantCustomDepth;
+        !isLeftOut &&
+        (bindSceneDepth ||
+            wantCustomNormals ||
+            wantSsr ||
+            wantScreenSpaceIrradiance ||
+            enableTaa ||
+            ambientOcclusion.enabled ||
+            wantContactShadows ||
+            wantCustomDepth);
     final aoSvgfState = wantAoSvgf
         ? (_aoSvgfStateFor(view, viewIndex)..prepareForFrame(_svgfRenderFrame))
         : null;
@@ -5816,7 +5846,8 @@ base class Scene implements SceneGraph {
       // The occlusion chain also carries the sun contact-shadow term, so it
       // runs (with occlusion sampling zeroed) when only contact shadows ask
       // for it.
-      final wantAo = ambientOcclusion.enabled || wantContactShadows;
+      final wantAo =
+          !isLeftOut && (ambientOcclusion.enabled || wantContactShadows);
       final cameraForward = camera.forward;
       final cameraRight = cameraForward.cross(camera.up)..normalize();
       final cameraUp = cameraRight.cross(cameraForward)..normalize();
@@ -5883,7 +5914,7 @@ base class Scene implements SceneGraph {
           ),
         );
       }
-      if (wantVelocity) {
+      if (wantVelocity && !isLeftOut) {
         graph.addPass(
           VelocityPass(
             camera: camera,
@@ -5982,6 +6013,23 @@ base class Scene implements SceneGraph {
           traced: tracedIrradiance,
         );
       }
+    }
+    if (isLeftOut) {
+      graph.execute(
+        transientsBuffer: transientsBuffer,
+        texturePool: pool,
+        stats: viewStats,
+      );
+      customHistoryStore?.advanceFrame();
+      if (hasUserPasses || wantCustomVelocity) {
+        _setPreviousViewProjFor(
+          view,
+          viewIndex,
+          camera.getViewTransform(pixelSize),
+        );
+      }
+      _finishViewStats(viewStats, viewWatch);
+      return;
     }
     graph.addPass(
       ScenePass(
