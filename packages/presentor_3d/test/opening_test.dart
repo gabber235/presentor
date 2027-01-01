@@ -732,7 +732,12 @@ void main() {
     expect(
       never.at(100, 100),
       isNot(looksLike(_label, within: 20)),
-      reason: "The slide says that it takes too long",
+      reason: "The slide says that it is still loading",
+    );
+    expect(
+      never.space.waitsFor,
+      allOf(startsWith("the scene to load"), endsWith('in 3D scene "room"')),
+      reason: "Who waits for it should read what is missing, and where",
     );
   }, timeout: roomTime);
 

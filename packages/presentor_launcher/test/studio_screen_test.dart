@@ -3007,7 +3007,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(
-        find.text("0.25 to 4×"),
+        find.text("Enter 0.25 to 4×."),
         findsOneWidget,
         reason: "a speed out of reach should say what is possible",
       );
@@ -4438,7 +4438,7 @@ void main() {
           .renderObject<RenderParagraph>(
             find.descendant(
               of: field,
-              matching: find.textContaining("write it as"),
+              matching: find.textContaining("Try 1.5s"),
             ),
           )
           .didExceedMaxLines,

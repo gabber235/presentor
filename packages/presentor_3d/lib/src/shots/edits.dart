@@ -1,5 +1,16 @@
 part of "../shot.dart";
 
+/// Says that what is saved has no number for [fields], each by its name on
+/// screen.
+@internal
+FormatException unreadNumbers(List<String> fields) {
+  final names = [
+    if (fields.length > 1) fields.take(fields.length - 1).join(", "),
+    ...fields.skip(fields.length - 1),
+  ].join(" and ");
+  return FormatException("Studio can't read the number for $names.");
+}
+
 /// What is different about one shot of a [ShotPath], and about the way to it,
 /// from what the code says. It is told from the camera of that shot, so it
 /// still means the same when the code moves the shot or what it is of.
@@ -43,11 +54,13 @@ class LegEdit {
 
   /// Reads what [toJson] gave.
   factory LegEdit.fromJson(Map<Object?, Object?> saved) {
-    double read(String name, double otherwise) => switch (saved[name]) {
-      null => otherwise,
-      final num number => number.toDouble(),
-      _ => throw FormatException("$name is no number"),
-    };
+    final unreadable = [
+      for (final MapEntry(key: name, value: field) in _fields.entries)
+        if (saved[name] is! num?) field,
+    ];
+    if (unreadable.isNotEmpty) throw unreadNumbers(unreadable);
+    double read(String name, double otherwise) =>
+        (saved[name] as num?)?.toDouble() ?? otherwise;
     return LegEdit(
       start: read("start", 0),
       length: read("length", 0),
@@ -61,14 +74,23 @@ class LegEdit {
       lean: read("lean", 0),
       unread: {
         for (final MapEntry(:key, :value) in saved.entries)
-          if (!_known.contains(key)) "$key": value,
+          if (!_fields.containsKey(key)) "$key": value,
       },
     );
   }
 
-  static const _known = {
-    ...{"start", "length", "aside", "up", "back"},
-    ...{"turn", "tilt", "far", "lens", "lean"},
+  /// What is saved of a change, with its name on screen.
+  static const _fields = {
+    "start": "Starts at",
+    "length": "Lasts",
+    "aside": "Right",
+    "up": "Up",
+    "back": "Back",
+    "turn": "Turn",
+    "tilt": "Tilt",
+    "far": "Distance",
+    "lens": "Lens",
+    "lean": "Lean",
   };
 
   /// Seconds by which it leaves later.
@@ -164,14 +186,21 @@ class PathEdits {
   /// Creates the changes [byId]; without any the path stays as it is.
   const PathEdits([@internal this.byId = const {}]);
 
-  /// Reads what [toJson] gave. Throws a [FormatException] for anything else.
+  /// Reads what [toJson] gave. Throws a [FormatException] for anything else,
+  /// which calls a shot by what [nameOf] gives for its id.
   @internal
-  factory PathEdits.fromJson(Object saved) => switch (saved) {
+  factory PathEdits.fromJson(
+    Object saved, {
+    String Function(String id)? nameOf,
+  }) => switch (saved) {
     final Map<Object?, Object?> all => PathEdits({
       for (final MapEntry(:key, :value) in all.entries)
         "$key": switch (value) {
           final Map<Object?, Object?> one => LegEdit.fromJson(one),
-          _ => throw FormatException("Can't read the change of $key"),
+          _ => throw FormatException(
+            "Studio can't read the edits for shot "
+            '"${nameOf?.call("$key") ?? key}".',
+          ),
         },
     }),
     _ => throw const FormatException("Can't read the camera changes"),

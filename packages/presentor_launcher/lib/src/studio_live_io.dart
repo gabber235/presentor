@@ -209,17 +209,17 @@ class StudioFiles {
   }
 
   static const _unsendable =
-      "Studio cannot save this change, because the talk put something in it "
-      "that does not fit in a file. Change something else, or fix the setting "
-      "in the code.";
+      "This edit wasn't saved.\nYou can still edit other settings. Ask the "
+      "person who made the talk to fix this setting.";
 
   /// The owner is gone, for [reason], so nothing it was asked for comes back
   /// and nothing sent to it after is done.
   void _stopped(String reason) {
     if (_gone != null) return;
+    if (!_disposed) debugPrint("studio: stopped saving: $reason");
     final gone = _gone =
-        "Studio stopped saving ($reason). Nothing you change from now on is "
-        "kept; close Presentor and open it again.";
+        "Studio stopped saving. Close Presentor and open it again before "
+        "making more edits.";
     _waiting.clear();
     for (final writer in [..._writers.values]) {
       writer.ownerStopped(gone);

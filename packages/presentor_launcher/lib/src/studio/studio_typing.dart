@@ -13,8 +13,8 @@ class TypedText {
     this._studio,
     this._field,
     this.label,
+    this.place,
     this._onKeep,
-    this._onShow,
     this._onEnd,
   ) : _seen = _studio.seen;
 
@@ -24,8 +24,11 @@ class TypedText {
   /// What the field is called.
   final String label;
 
+  /// Where the field is, or null for one that is on screen until it ends, such
+  /// as in a dialog.
+  final TypedPlace? place;
+
   final FutureOr<void> Function(String text) _onKeep;
-  final VoidCallback _onShow;
   final VoidCallback? _onEnd;
   final SeenTalk _seen;
 
@@ -69,6 +72,19 @@ class TypedText {
   }
 }
 
+/// Where a field of Studio is.
+typedef TypedPlace = ({
+  /// What the field is about, such as `Stage "start"`, or null where the name of
+  /// the field says it already.
+  String? name,
+
+  /// Whether the field can still be shown.
+  bool Function() isThere,
+
+  /// Brings back what the field is about.
+  VoidCallback show,
+});
+
 /// A text of some field that does not read ([TypedText], [KnobEdit.unread]).
 typedef UnreadField = ({
   /// What the text was typed for: a [StudioControl], or the field itself.
@@ -85,18 +101,18 @@ extension StudioTyping on StudioController {
   ///
   /// A field is told apart by what it is about, so the same field of another
   /// stage is another one. [onKeep] gets the text where it is kept, and gives
-  /// when it is saved where Studio has to wait for that. [onShow] brings back
-  /// what the field is about, and [onEnd] is called once the text was kept or
-  /// dropped.
+  /// when it is saved where Studio has to wait for that, and [onEnd] is called
+  /// once the text was kept or dropped. [place] is where the field is, if it can
+  /// go out of sight.
   TypedText typing(
     Object field, {
     required String label,
     required FutureOr<void> Function(String text) onKeep,
-    required VoidCallback onShow,
+    TypedPlace? place,
     VoidCallback? onEnd,
   }) => _typed.putIfAbsent(
     field,
-    () => TypedText._(this, field, label, onKeep, onShow, onEnd),
+    () => TypedText._(this, field, label, place, onKeep, onEnd),
   );
 
   /// What is typed in [field] and not ended yet, or null.
@@ -117,20 +133,29 @@ extension StudioTyping on StudioController {
   /// left ([StudioController.settle]), or 0 when there is nothing to ask.
   int get asksAboutText => unreadTexts.isEmpty ? 0 : _asks;
 
-  /// Shows what [text] was typed for.
+  /// Whether the field of [text] can still be shown.
+  bool canShow(UnreadField text) => switch (text.field) {
+    final StudioControl control =>
+      _talkControls.contains(control) || _slideOf(control) != null,
+    final field => _typed[field]?.place?.isThere() ?? true,
+  };
+
+  /// The slide that lists [control], the one shown before any other.
+  int? _slideOf(StudioControl control) => [
+    ?shownSlide,
+    for (var slide = 0; slide < deck.slides.length; slide++) slide,
+  ].firstWhereOrNull((slide) => controlsOf(slide).contains(control));
+
+  /// Shows what [text] was typed for, where that is still there.
   void showUnread(UnreadField text) {
+    if (!canShow(text)) return;
     switch (text.field) {
       case final StudioControl control:
-        final slides = List.generate(deck.slides.length, (slide) => slide);
-        final here = shownSlide;
-        final at = [
-          ?here,
-          ...slides,
-        ].firstWhereOrNull((slide) => controlsOf(slide).contains(control));
-        if (at != null && at != here) goToSlide(at);
+        final at = _slideOf(control);
+        if (at != null && at != shownSlide) goToSlide(at);
         select(null);
       case final field:
-        _typed[field]?._onShow();
+        _typed[field]?.place?.show();
     }
   }
 

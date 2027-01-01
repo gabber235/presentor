@@ -5,6 +5,7 @@ import "dart:typed_data";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/space_runner_files.dart";
 import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
@@ -106,17 +107,18 @@ class StandaloneApp {
       launcher.path,
     ).entries) {
       if (!platform._builds(runner) || text.switchesOnGpu(runner)) continue;
+      final file = "${FolderTemplate.launcherFolder}/$runner";
       if (text.replaceAll("\r\n", "\n") == plainRunners[runner]) {
         throw CommandException(
-          "$name draws in 3D, but $runner of the launcher cannot yet. Run "
-          "presentor upgrade.",
+          "Can't build $name with 3D. Flutter GPU is off in `$file`. Run "
+          "`presentor upgrade`, then build again.",
         );
       }
       stderr.writeln(
-        "Warning: $name draws in 3D, which needs these lines in $runner of "
-        "the launcher, and they are not there:\n${gpuSwitch(runner)}\n"
-        "The app shows no 3D unless that file switches on Flutter GPU in a way "
-        "of its own.",
+        "Warning: $name may not show 3D. Check `$file`.\n"
+        "If the file doesn't already enable Flutter GPU another way, add the "
+        "following and build again.\n"
+        "${gpuSwitch(runner)}",
       );
     }
   }

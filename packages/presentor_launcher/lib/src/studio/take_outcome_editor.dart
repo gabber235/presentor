@@ -58,13 +58,41 @@ class _OutcomeDialogState extends State<_OutcomeDialog> with TypedDialog {
   void keepTyped(String text) {
     if (!_isChanged && _unread.isEmpty) return;
     setState(() => _isAsked = true);
-    throw const FormatException(_open);
+    throw FormatException(_open);
   }
 
   bool _isAsked = false;
 
-  static const _open =
-      "This outcome is still open. Apply the change or cancel it.";
+  /// What Studio waits for before it can be left.
+  String get _open => [
+    "This outcome has unsaved changes.",
+    if (!_isValid || _unread.isNotEmpty)
+      "Fix the marked fields or choose Cancel to discard them."
+    else if (_review?.problem != null)
+      "Fix the problem below or choose Cancel to discard them."
+    else
+      "Choose Apply to keep them or Cancel to discard them.",
+  ].join(" ");
+
+  bool get _isValid =>
+      _knobs.every((knob) => knob.problemOf(_result[knob.name]) == null);
+
+  TakeEdit get _edit => ReplaceOutcome(_record.id, Map.unmodifiable(_result));
+
+  ResolvedTake get _preview {
+    final takes = widget.takes;
+    if (!_isValid || !_isChanged) return takes.resolved;
+    return ResolvedTake(takes.opened!.take, [..._branch.edits, _edit]);
+  }
+
+  /// What the changed result does to the rest of the performance.
+  OutcomeReview? get _review {
+    if (!_isValid || !_isChanged) return null;
+    final takes = widget.takes;
+    return _record
+        .editor(takes.deck)
+        ?.reviewOutcome(takes.deck, widget.outcome, takes.resolved, _preview);
+  }
 
   bool get _isChanged =>
       !const DeepCollectionEquality().equals(_record.result, _result);
@@ -110,23 +138,8 @@ class _OutcomeDialogState extends State<_OutcomeDialog> with TypedDialog {
   Widget build(BuildContext context) {
     final takes = widget.takes;
     final changed = _isChanged;
-    final valid = _knobs.every(
-      (knob) => knob.problemOf(_result[knob.name]) == null,
-    );
-    final edit = ReplaceOutcome(_record.id, Map.unmodifiable(_result));
-    final preview = valid && changed
-        ? ResolvedTake(takes.opened!.take, [..._branch.edits, edit])
-        : takes.resolved;
-    final review = valid && changed
-        ? _record
-              .editor(takes.deck)
-              ?.reviewOutcome(
-                takes.deck,
-                widget.outcome,
-                takes.resolved,
-                preview,
-              )
-        : null;
+    final valid = _isValid;
+    final review = _review;
     return _TakeDialog(
       title: _record.label(takes.deck),
       text:
@@ -149,7 +162,7 @@ class _OutcomeDialogState extends State<_OutcomeDialog> with TypedDialog {
               ? null
               : () {
                   if (takes.branch == _branch) {
-                    takes.edit([edit]);
+                    takes.edit([_edit]);
                   } else {
                     takes.tell(
                       "The performance changed. Reopen this outcome to edit it.",
@@ -184,7 +197,7 @@ class _OutcomeDialogState extends State<_OutcomeDialog> with TypedDialog {
             SizedBox(
               key: const ValueKey("outcome_preview"),
               height: 190,
-              child: _TakeSlideView(takes: takes, preview: preview),
+              child: _TakeSlideView(takes: takes, preview: _preview),
             ),
             for (final change in review?.changes ?? const <String>[])
               Text(change, style: 14.0.chrome(weight: 600, color: _outcomeInk)),

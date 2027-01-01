@@ -105,7 +105,7 @@ class ReadyWait {
     if (_isNearer(waiting)) _since.reset();
     if (_since.elapsed <= limit) return true;
     throw NotReady(
-      "For ${limit.inSeconds} seconds it came no nearer, waiting for "
+      "No progress for ${limit.inSeconds} seconds. Waiting for "
       "${waiting.first.waitsFor}.",
     );
   }

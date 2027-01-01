@@ -57,6 +57,13 @@ final _hold = _field("Hold");
 
 final _asked = find.byKey(const ValueKey("studio_unread"));
 
+/// What is said of the texts that do not read, without the buttons.
+Iterable<Text> get _said => find
+    .descendant(of: _asked, matching: find.byType(Text))
+    .evaluate()
+    .map((element) => element.widget as Text)
+    .where((text) => !const {"Show field", "Discard edit"}.contains(text.data));
+
 extension on WidgetTester {
   String textIn(Finder field) => widget<TextField>(
     find.descendant(
@@ -100,11 +107,14 @@ void main() {
   setUp(() => folder = TalkFolder());
   tearDown(() => folder.delete());
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(
+    WidgetTester tester, {
+    Size size = const Size(1800, 1200),
+  }) async {
     studio = await tester.openControls(folder, [
       _Page("One", [_size, _lamps]),
       const _Page("Two"),
-    ], size: const Size(1800, 1200));
+    ], size: size);
     writes = [];
     final following = studio.session.file.events.listen((event) {
       if (event is StudioFileWrote) writes.add(event);
@@ -212,14 +222,13 @@ void main() {
         expect(studio.selected, _first, reason: "It should show its stage");
         expect(
           [tester.textIn(_hold), tester.problemIn(_hold)],
-          ["4ss", contains("write it as")],
-          reason: "The field should have the text and the reason",
+          ["4ss", "Try 1.5s or 250ms."],
+          reason: "The field should have the text and how to write one",
         );
-        expect(
-          _asked,
-          findsOneWidget,
-          reason: "It should say what it waits for",
-        );
+        expect(_said.map((text) => text.data), [
+          'Slide "One", stage "start"',
+          'Hold wasn\'t saved. You entered "4ss". Try 1.5s or 250ms.',
+        ], reason: "Both slides have such a stage, so it should say which");
         expect(writes, isEmpty, reason: "There is nothing to save yet");
         await tester.type(_hold, "5s");
         expect(await studio.settle(), isTrue, reason: "It reads now");
@@ -507,9 +516,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         [tester.textIn(dial), tester.problemIn(dial)],
-        ["loud", "−96 to +12 dB"],
+        ["loud", "Enter −96 to +12 dB."],
         reason: "The field should have the text and the reason",
       );
+      expect(_said.map((text) => text.data), [
+        'Clip "Tick"',
+        'Volume wasn\'t saved. You entered "loud". Enter −96 to +12 dB.',
+      ], reason: "It should say of which clip");
       await tester.tap(dial);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
@@ -517,5 +530,69 @@ void main() {
       expect(await studio.settle(), isTrue, reason: "It was given up");
       expect(writes, isEmpty, reason: "Nothing was changed");
     });
+
+    testWidgets("of a clip that someone removes can only be discarded", (
+      tester,
+    ) async {
+      await openDial(tester);
+      await tester.type(dial, "loud");
+      await tester.clickAway();
+      StudioStore.open(folder.db)
+        ..apply(StudioChange([RowEdit.clip("tick", null)]))
+        ..close();
+      folder.follow();
+      await tester.pumpAndSettle();
+      expect(await studio.settle(), isFalse, reason: "It is not answered yet");
+      await tester.pumpAndSettle();
+      expect(_said.map((text) => text.data), [
+        'Clip "Tick"',
+        'Volume wasn\'t saved. You entered "loud". Enter −96 to +12 dB. '
+            "This field is no longer available.",
+      ], reason: "There is no field to go back to");
+      expect(
+        find.text("Show field"),
+        findsNothing,
+        reason: "It would show nothing",
+      );
+      await tester.tap(find.text("Discard edit"));
+      await tester.pumpAndSettle();
+      expect(await studio.settle(), isTrue, reason: "It was given up");
+    });
+  });
+
+  testWidgets("what is asked is in sight in a small window", (tester) async {
+    await open(tester, size: const Size(900, 700));
+    studio.select(_first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(_hold);
+    await tester.type(_hold, "4ss");
+    expect(await studio.settle(), isFalse, reason: "It is no time");
+    await tester.pumpAndSettle();
+    final panel = tester.getRect(
+      find.ancestor(of: _asked, matching: find.byType(Scrollable)).first,
+    );
+    final title = find.descendant(
+      of: _asked,
+      matching: find.text('Slide "One", stage "start"'),
+    );
+    expect(
+      tester.getRect(title).top,
+      greaterThanOrEqualTo(panel.top),
+      reason: "It should show which stage it is about",
+    );
+  });
+
+  testWidgets("an empty text that does not read is not quoted", (tester) async {
+    await open(tester);
+    studio.select(_first);
+    await tester.pumpAndSettle();
+    await tester.type(_hold, "");
+    expect(await studio.settle(), isFalse, reason: "It is no time");
+    await tester.pumpAndSettle();
+    expect(
+      _said.last.data,
+      "Hold wasn't saved. Try 1.5s or 250ms.",
+      reason: "There is nothing to quote",
+    );
   });
 }

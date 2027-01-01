@@ -159,6 +159,32 @@ class _StudioScreenState extends State<StudioScreen>
     );
   }
 
+  /// Where a field of the inspector is, for what is typed in it.
+  TypedPlace get _typedPlace {
+    final place = _place;
+    return (
+      name: _nameOf(place),
+      isThere: () => _isThere(place),
+      show: () => _goTo(place),
+    );
+  }
+
+  TakeSegment? _partOf(_Place place) => _studio.takes?.resolved.segments
+      .firstWhereOrNull((part) => part.visit.id == place.visit);
+
+  String? _nameOf(_Place place) => _studio.nameOfItem(
+    place.take == null
+        ? place.item
+        : switch (_partOf(place)) {
+            final part? => SelectedStage(part.visit.key),
+            null => null,
+          },
+  );
+
+  bool _isThere(_Place place) => place.take == null
+      ? _studio.holds(place.item)
+      : _studio.takes?.opened?.take.id != place.take || _partOf(place) != null;
+
   void _goTo(_Place place) {
     final takes = place.take == null ? null : _studio.takes;
     setState(() => _inTakes = takes != null);
@@ -177,15 +203,32 @@ class _StudioScreenState extends State<StudioScreen>
 
   /// Shows the field [text] was typed in, if it is still there.
   void _showUnread(UnreadField text) {
+    _openUnread(text);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bringIntoView(text);
+    });
+  }
+
+  final _unreadCards = GlobalKey();
+
+  /// Shows what is asked about the texts that do not read, with the first of
+  /// them open below it.
+  void _askAboutUnread() {
+    _openUnread(_studio.unreadTexts.first);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final cards = _unreadCards.currentContext;
+      if (cards == null) return;
+      unawaited(Scrollable.ensureVisible(cards, duration: 180.ms));
+    });
+  }
+
+  void _openUnread(UnreadField text) {
     setState(() {
       _showInspector = true;
       if (text.field is StudioControl) _inTakes = false;
       if (MediaQuery.sizeOf(context).width < 900) _browser = false;
     });
     _studio.showUnread(text);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _bringIntoView(text);
-    });
   }
 
   void _bringIntoView(UnreadField text) {
@@ -259,7 +302,7 @@ class _StudioScreenState extends State<StudioScreen>
     final asks = _studio.asksAboutText;
     final isAsked = asks > _asksAboutText;
     _asksAboutText = asks;
-    if (isAsked) _showUnread(_studio.unreadTexts.first);
+    if (isAsked) _askAboutUnread();
   }
 
   final _conflicts = GlobalKey();

@@ -158,7 +158,8 @@ class _PathMapState extends State<PathMap> {
         ),
         KnobGrip(
           key: const ValueKey("place"),
-          widget.edit.called("Camera"),
+          widget.edit,
+          action: "Move camera",
           icon: Icons.videocam_rounded,
           at: (_) => eye,
           move: (edits, to) {
@@ -173,7 +174,8 @@ class _PathMapState extends State<PathMap> {
         ),
         KnobGrip(
           key: const ValueKey("ahead"),
-          widget.edit.called("Look at"),
+          widget.edit,
+          action: "Turn camera",
           anchor: Alignment.center,
           at: (_) => eye + way * max(reach, 26),
           move: (edits, to) {

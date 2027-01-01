@@ -131,10 +131,7 @@ class _TimeField extends StatelessWidget {
       label: label,
       text: studioTime(value),
       note: from?.name,
-      onSubmit: (text) {
-        final time = StudioValue.duration.parse(studioTimeInput(text));
-        if (time is Duration) onSet(time);
-      },
+      onSubmit: (text) => onSet(studioTimeInput(text)),
       onReset: onReset,
     );
   }
@@ -169,11 +166,11 @@ class _ClipField extends StatelessWidget {
         null => null,
       },
       onSubmit: (text) => onSet(
-        clip.withText(
-          field,
-          studioTimeInput(text),
-          sounds: {?clip.talkSound?.hash: ?clip.talkSound},
-        ),
+        clip.withValues({
+          field: field.optional && text == StudioTable.auto
+              ? null
+              : studioTimeInput(text, field.kind),
+        }),
       ),
       onReset: set && field.fallback == null
           ? () => onSet(clip.withValues({field: null}))
@@ -218,13 +215,12 @@ class _TypedField extends StatelessWidget {
   Widget build(BuildContext context) {
     final screen = _screenAround(context);
     final studio = screen._studio;
-    final place = screen._place;
-    final field = (place, label);
+    final field = (screen._place, label);
     TypedText begun() => studio.typing(
       field,
       label: label,
       onKeep: (text) => onSubmit(text.trim()),
-      onShow: () => screen._goTo(place),
+      place: screen._typedPlace,
     );
     return KnobEntry<String>(
       KnobEdit(
@@ -330,34 +326,42 @@ class _UnreadCards extends StatelessWidget {
   Widget build(BuildContext context) {
     final screen = _screenAround(context);
     final studio = screen._studio;
-    return Column(
-      key: const ValueKey("studio_unread"),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final text in studio.unreadTexts)
-          _ProblemCard(
-            text: [
-              if (text.unread.text.isEmpty ||
-                  text.unread.reason.contains(text.unread.text))
-                "${text.label} is not saved."
-              else
-                '"${text.unread.text}" in ${text.label} is not saved.',
-              text.unread.reason,
-            ].join(" "),
-            actions: [
-              _ChromeButton(
-                key: ValueKey("unread_show:${text.label}"),
-                label: "Correct it",
-                onPressed: () => screen._showUnread(text),
-              ),
-              _ChromeButton(
-                key: ValueKey("unread_drop:${text.label}"),
-                label: "Discard it",
-                onPressed: () => studio.dropUnread(text),
-              ),
-            ],
-          ),
-      ],
+    return KeyedSubtree(
+      key: screen._unreadCards,
+      child: Column(
+        key: const ValueKey("studio_unread"),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final text in studio.unreadTexts)
+            _ProblemCard(
+              title: studio.typedIn(text.field)?.place?.name,
+              text: [
+                "${text.label} wasn't saved.",
+                if (_isToldOf(text.unread))
+                  'You entered "${text.unread.text}".',
+                text.unread.reason,
+                if (!studio.canShow(text)) "This field is no longer available.",
+              ].join(" "),
+              actions: [
+                if (studio.canShow(text))
+                  _ChromeButton(
+                    key: ValueKey("unread_show:${text.label}"),
+                    label: "Show field",
+                    onPressed: () => screen._showUnread(text),
+                  ),
+                _ChromeButton(
+                  key: ValueKey("unread_drop:${text.label}"),
+                  label: "Discard edit",
+                  onPressed: () => studio.dropUnread(text),
+                ),
+              ],
+            ),
+        ],
+      ),
     );
   }
+
+  /// Whether the card says the text itself, which the reason does not quote.
+  static bool _isToldOf(UnreadText unread) =>
+      unread.text.isNotEmpty && !unread.reason.contains('"${unread.text}"');
 }

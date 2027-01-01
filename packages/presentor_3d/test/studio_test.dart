@@ -185,14 +185,14 @@ void main() {
         key as String: value as double,
     };
     final before = now();
-    await tester.pull("Shot", const Offset(-50, 30));
+    await tester.pull("Move around subject", const Offset(-50, 30));
     final turned = now();
     expect(
       (turned["turn"]!, turned["tilt"]!),
       (before["turn"]! + 15, before["tilt"]! - 9),
       reason: "the room should turn along with the pointer",
     );
-    await tester.pull("Shot, Closer", const Offset(0, -80));
+    await tester.pull("Closer or farther", const Offset(0, -80));
     expect(
       now()["height"],
       lessThan(turned["height"]!),
@@ -276,6 +276,27 @@ void main() {
       knob.problemOf(_shot.kind.save(_shot.fallback)),
       isNotNull,
       reason: "the numbers of another kind of shot do not fit",
+    );
+  });
+
+  test("a shot is said in the words of its settings", () {
+    final knob = _room.shotKnob("any", Shot.of(_box));
+    String say(double turn) =>
+        knob.kind.show(Shot.of(_box, turn: turn, tilt: 30, fill: .7, lens: 32));
+    expect(
+      say(12),
+      "Turn 12°, Tilt 30°, Fill 0.7, Lens 32°",
+      reason: "a person should find each of them back",
+    );
+    expect(
+      {say(12), say(12.04), say(12.0000001)},
+      hasLength(3),
+      reason: "two shots that differ should never read the same",
+    );
+    expect(
+      knob.problemOf(const {"turn": 1, "tilt": "steep", "fill": 1}),
+      "Studio can't read the number for Tilt and Lens.",
+      reason: "only what is wrong should be named, as the settings call it",
     );
   });
 

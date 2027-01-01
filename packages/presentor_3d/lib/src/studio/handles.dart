@@ -288,6 +288,7 @@ class ShotHandle extends StatelessWidget {
           KnobGrip(
             key: const ValueKey("orbit"),
             edit,
+            action: "Move around subject",
             icon: Icons.threesixty_rounded,
             cursor: SystemMouseCursors.grab,
             step: pixel / _perPixel,
@@ -300,7 +301,8 @@ class ShotHandle extends StatelessWidget {
         if (canCome)
           KnobGrip(
             key: const ValueKey("closer"),
-            edit.called("Closer"),
+            edit,
+            action: "Closer or farther",
             icon: Icons.zoom_in_rounded,
             cursor: SystemMouseCursors.resizeUpDown,
             step: 4 * pixel,

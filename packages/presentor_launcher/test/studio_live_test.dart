@@ -394,6 +394,14 @@ void main() {
     await _until(() => events.whereType<StudioFileFailed>().isNotEmpty);
     writer.apply(_hold(8.seconds));
     await _until(() => events.whereType<StudioFileFailed>().length == 2);
+    expect(
+      events.whereType<StudioFileFailed>().map((event) => event.reason),
+      everyElement(
+        "Studio stopped saving. Close Presentor and open it again before "
+        "making more edits.",
+      ),
+      reason: "the technical reason is only for the log",
+    );
     await writer.close().timeout(
       5.seconds,
       onTimeout: () => fail("the studio should still close"),

@@ -74,7 +74,8 @@ class _TopBar extends StatelessWidget {
                       ),
                       (_, final error?, _) => _Toast(
                         key: const ValueKey("studio_error"),
-                        text: error,
+                        text: error.split("\n").first,
+                        detail: error,
                         color: ChromeColors.ink,
                       ),
                       (_, _, final toast?) => _Toast(

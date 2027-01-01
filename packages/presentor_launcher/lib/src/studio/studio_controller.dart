@@ -367,13 +367,28 @@ class StudioController extends ChangeNotifier {
 
   /// The instance being edited, including a particular round of a loop.
   PlacedClip? get placement {
-    if (_selected case SelectedClip(:final id)) {
-      final matches = timeline.clips.where((p) => p.clip.id == id);
-      return matches.where((p) => p.key == _occurrence).firstOrNull ??
-          matches.firstOrNull;
-    }
+    if (_selected case SelectedClip(:final id)) return _placedOf(id);
     return null;
   }
+
+  PlacedClip? _placedOf(String id) {
+    final matches = timeline.clips.where((p) => p.clip.id == id);
+    return matches.where((p) => p.key == _occurrence).firstOrNull ??
+        matches.firstOrNull;
+  }
+
+  /// Whether the talk still has [item]. It always has what null stands for, the
+  /// talk itself.
+  bool holds(StudioItem? item) => switch (item) {
+    SelectedStage(:final key) => timeline.stages.any((one) => one.key == key),
+    SelectedBeat(:final key) => timeline.stages.any(
+      (stage) => stage.beats.any((beat) => beat.key == key),
+    ),
+    SelectedClip(:final id) =>
+      _layer.clips.any((clip) => clip.id == id) || _placedOf(id) != null,
+    SelectedNote(:final id) => notes.any((placed) => placed.note.id == id),
+    SelectedClips() || SelectedCodeSound() || null => true,
+  };
 
   /// Selects the visible occurrence before a move or a source edit.
   void selectPlacement(PlacedClip placed) {
@@ -557,6 +572,8 @@ class StudioController extends ChangeNotifier {
   String? get toast => _toast;
 
   /// Why the last edit could not be written, or null.
+  ///
+  /// The first line says it, and any line after that explains it.
   String? get error => _error;
 
   /// What is wrong with the studio file when nothing of it reads, or null;
@@ -1148,13 +1165,26 @@ class StudioController extends ChangeNotifier {
     _keepTyped();
     await Future.wait(_savingTyped);
     await _sent();
-    if (_writeFailures != failures) return false;
+    if (_writeFailures != failures) {
+      _sayLeftUnsaved();
+      return false;
+    }
     if (unreadTexts.isNotEmpty) {
       _asks++;
       _notify();
       return false;
     }
     return await takes?.settle() ?? true;
+  }
+
+  /// Says that the last write failed while Studio was being left, and why.
+  void _sayLeftUnsaved() {
+    final why = _saveError?.split("\n") ?? const [];
+    _error = [
+      "This edit wasn't saved. Close Studio again to leave without it.",
+      ...why.skip(why.length > 1 ? 1 : 0),
+    ].join("\n");
+    _notify();
   }
 
   /// Ends the studio: stops playing, waits for a recording that is still

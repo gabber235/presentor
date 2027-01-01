@@ -464,7 +464,13 @@ void main() {
       ..save("oldName", 4);
     final studio = await tester.openStage(folder, talk: [_side]);
     expect(
-      inLine("Side", find.textContaining("The slide uses the default.")),
+      inLine(
+        "Side",
+        find.textContaining(
+          "The slide uses the default. Use the reset arrow to remove the saved "
+          "edits.",
+        ),
+      ),
       findsOneWidget,
       reason: "a refused value should not be lost silently",
     );

@@ -866,17 +866,21 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   String get waitsFor {
     final scene = _scene;
     final what = scene == null
-        ? "what it loads"
+        ? "the scene to load"
         : !_isWarm && scene.isReady
         ? "the graphics card to get ready"
         : !scene.isReady
         ? scene.waitsFor
         : _isDone
         ? "the graphics card to finish"
-        : "its light to settle, ${max(0, _unsettled)} and ${scene.toMirror} "
-              "pictures to go";
-    return '$what in the space "${space.name}"';
+        : "lighting and reflections to finish "
+              "(${_frames(max(0, _unsettled), "lighting")} and "
+              "${_frames(scene.toMirror, "reflection")} left)";
+    return '$what in 3D scene "${space.name}"';
   }
+
+  static String _frames(int count, String kind) =>
+      "$count $kind ${count == 1 ? "frame" : "frames"}";
 
   /// Why the solids cannot be shown, or null.
   @override
@@ -884,7 +888,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       _error ??
       _scene?.error ??
       (_card.isStuck ? const StuckCard() : null) ??
-      (_isLeftOut ? "Solids only show once the talk is open." : null);
+      (_isLeftOut ? "Open the talk to see the 3D scene." : null);
 
   /// Whether nobody opened the talk, so that what needs the card stays away.
   bool get _isLeftOut =>
@@ -998,11 +1002,11 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _notice
       ..text = TextSpan(
         text: switch (error) {
-          NoDepth() => "This app cannot draw 3D: Flutter GPU is not on.",
+          NoDepth() => "This app can't show 3D. You can continue without it.",
           StuckCard() =>
-            "The graphics card is stuck. This comes back once it goes on.",
-          null => "This part takes too long. It comes once it is ready.",
-          _ => "This part did not load. Click to try again.",
+            "The graphics card isn't responding. You can continue without 3D.",
+          null => "The 3D scene is still loading. You can continue.",
+          _ => "The 3D scene didn't load. Click here to try again.",
         },
         style: const TextStyle(color: Color(0xffffffff), fontSize: 26),
       )
