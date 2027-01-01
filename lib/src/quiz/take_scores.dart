@@ -28,6 +28,32 @@ class TakeScores implements TakeSource {
   /// The operation of a correction of one.
   static const correction = "award.correct@1";
 
+  /// What the recording keeps of an accepted [award].
+  @internal
+  static Map<String, Object?> resultOf(Award award) => {
+    "award": award.id.serial,
+    "question": award.answer.question,
+    "player": award.answer.player,
+    "points": award.points,
+  };
+
+  /// The award [resultOf] wrote as [result], or `null` when it holds none.
+  @internal
+  static Award? awardIn(Map<String, Object?> result) => switch (result) {
+    {
+      "award": final int serial,
+      "question": final String question,
+      "player": final String player,
+      "points": final int points,
+    } =>
+      Award(
+        id: AwardId(serial),
+        answer: Answer(question: question, player: player),
+        points: points,
+      ),
+    _ => null,
+  };
+
   @override
   String get name => _name;
 
@@ -56,12 +82,7 @@ class TakeScores implements TakeSource {
             "length": celebrationLength.inMicroseconds,
             "face": ?keeper.value.faceIndexOf(award),
           },
-          result: {
-            "award": award.id.serial,
-            "question": award.answer.question,
-            "player": award.answer.player,
-            "points": award.points,
-          },
+          result: resultOf(award),
         );
       }
       held = now;
@@ -240,18 +261,7 @@ class TakeScores implements TakeSource {
       final result = outcome.record.result;
       switch (outcome.record.operation) {
         case award:
-          if (result case {
-            "award": final int serial,
-            "question": final String question,
-            "player": final String player,
-            "points": final int points,
-          }) {
-            awards[serial] = Award(
-              id: AwardId(serial),
-              answer: Answer(question: question, player: player),
-              points: points,
-            );
-          }
+          if (awardIn(result) case final read?) awards[read.id.serial] = read;
         case correction:
           final target = outcomes[outcome.corrects]?.result ?? result;
           awards.remove(target["award"]);
