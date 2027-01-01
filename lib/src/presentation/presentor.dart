@@ -127,6 +127,14 @@ class Presentor with ChangeNotifier {
   /// The index of the slide being presented, from 0.
   int get currentSlideIndex => _currentSlideIndex;
 
+  /// The index of the slide the audience sees: the current one, and after the
+  /// end still the last.
+  int get shownSlideIndex => min(_currentSlideIndex, slides.length - 1);
+
+  /// Whether the presentation is past its last slide, which stays on screen
+  /// with everything of it played.
+  bool get hasEnded => _currentSlideIndex >= slides.length;
+
   /// The real time the presentation has been running, from its ticker.
   ///
   /// Unlike animation time this does not jump when stages are skipped or
@@ -1188,7 +1196,7 @@ class Presentor with ChangeNotifier {
   /// review it stays a review until it reaches the [parked] visit, which it
   /// returns to.
   void skipToNextSlide() {
-    final slide = min(_currentSlideIndex, slides.length - 1);
+    final slide = shownSlideIndex;
     if (_parked != null) return _skipOnInReview(slide + 1);
     if (slide == slides.length - 1) {
       jumpTo(PresentationPosition(slide, playthrough.stageCount(slide) - 1));

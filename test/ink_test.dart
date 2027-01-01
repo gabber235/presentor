@@ -213,29 +213,31 @@ void main() {
     );
   });
 
-  testWidgets("past the last slide C clears what is still shown", (
+  testWidgets("after the end the last slide is still the one drawn on", (
     tester,
   ) async {
     await tester.pumpDeck();
     for (var step = 0; step < 4; step++) {
       await tester.pressKey(LogicalKeyboardKey.pageDown);
     }
-    tester.ink
-      ..startStroke(1, const Offset(12, 14))
-      ..startStroke(2, const Offset(12, 14));
-    await tester.pressKey(LogicalKeyboardKey.keyC);
+    await tester.pressKey(LogicalKeyboardKey.keyD);
+    await tester.dragFrom(const Offset(100, 100), const Offset(50, 0));
+    await tester.pump();
     expect(
-      [
-        for (final slide in [1, 2]) tester.ink.strokesOf(slide).length,
-      ],
-      [1, 0],
-      reason: "A drawing on the end itself should go first",
+      tester.ink.strokesOf(1),
+      hasLength(1),
+      reason: "The presenter view and the audience both go on showing it",
+    );
+    expect(
+      tester.widget<InkLayer>(find.byType(InkLayer)).slide,
+      1,
+      reason: "The audience should see what is drawn in the presenter view",
     );
     await tester.pressKey(LogicalKeyboardKey.keyC);
     expect(
       tester.ink.strokesOf(1),
       isEmpty,
-      reason: "The presenter view goes on showing the last slide",
+      reason: "C should clear what is shown",
     );
   });
 

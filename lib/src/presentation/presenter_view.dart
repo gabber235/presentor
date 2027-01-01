@@ -123,9 +123,11 @@ class PresenterView extends HookWidget {
     useEffect(presentor.keepAwake, [presentor]);
     final layout = PresenterInterface.of(context).layout;
     final slides = presentor.slides;
-    final slide = min(position.slide, slides.length - 1);
+    final slide = presentor.shownSlideIndex;
     final steps = presentor.playthrough.steps(slide);
-    final stage = min(position.stage, steps.length - 1);
+    final stage = presentor.hasEnded
+        ? steps.length - 1
+        : min(position.stage, steps.length - 1);
 
     return PresenterScene(
       presentor: presentor,

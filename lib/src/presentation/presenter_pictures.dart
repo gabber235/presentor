@@ -167,7 +167,7 @@ class _ReadyBar extends HookWidget {
   @override
   Widget build(BuildContext context) {
     final duration = step.duration;
-    double played() => duration <= Duration.zero
+    double played() => presentor.hasEnded || duration <= Duration.zero
         ? 1
         : (presentor.stageTime.inMicroseconds / duration.inMicroseconds).clamp(
             0,

@@ -628,6 +628,39 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets("after the end the last step stays, fully played", (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final (presentor, _) = await tester.pumpPresenterView(
+      slides: const [_TwoStepSlide(), _TimedSlide()],
+    );
+    presentor.jumpTo(const PresentationPosition(1, 1));
+    await tester.next(presentor);
+    expect(presentor.hasEnded, isTrue, reason: "Setup: it should be over");
+    expect(
+      find.byIcon(Icons.flag_rounded),
+      findsOneWidget,
+      reason: "Nothing comes after the end",
+    );
+    expect(
+      tester.fontSizeOf("It reaches the switch."),
+      greaterThan(tester.fontSizeOf("No notes")),
+      reason: "The notes should stay at the last step",
+    );
+    expect(
+      find.bySemanticsLabel(RegExp("Next note in")),
+      findsNothing,
+      reason: "Every note was due",
+    );
+    expect(
+      find.bySemanticsLabel(RegExp("Step has played")),
+      findsOneWidget,
+      reason: "The last step does not play again",
+    );
+    semantics.dispose();
+  });
+
   testWidgets("a finished note fades slowly", (tester) async {
     final (presentor, _) = await tester.pumpPresenterView(
       slides: const [_TimedSlide()],

@@ -615,10 +615,7 @@ class Interaction extends HookWidget {
               },
             ),
             ClearInk: CallbackAction<ClearInk>(
-              onInvoke: (intent) => ink.clearShown(
-                presentor.currentSlideIndex,
-                slides: presentor.slides.length,
-              ),
+              onInvoke: (intent) => ink.clear(presentor.shownSlideIndex),
             ),
           },
           child: Focus(
@@ -720,7 +717,7 @@ class Interaction extends HookWidget {
                                   letterboxColor: Colors.transparent,
                                   child: InkLayer(
                                     ink: ink,
-                                    slide: presentor.currentSlideIndex,
+                                    slide: presentor.shownSlideIndex,
                                     tool: tool.value,
                                   ),
                                 ),

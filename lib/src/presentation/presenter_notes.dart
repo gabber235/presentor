@@ -249,11 +249,12 @@ class _TimedNotes extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
-    final now = useState(presentor.stageTime);
-    useTicker((_) {
-      final time = presentor.stageTime;
-      if (time != now.value) now.value = time;
-    });
+    Duration played() => presentor.hasEnded
+        ? notes.last.at + _noteArrival + _noteFade
+        : presentor.stageTime;
+
+    final now = useState(played());
+    useTicker((_) => now.value = played());
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final time = now.value;
     final reached = notes.lastIndexWhere((note) => note.at <= time);
