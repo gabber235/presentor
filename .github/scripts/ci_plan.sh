@@ -23,12 +23,14 @@ set -euo pipefail
 base=${1:?base ref, or all}
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
-# Every example package of the workspace with tests of its own, from the root
-# pubspec.
+# Every package of the workspace by its name, and every example among them, from
+# the root pubspec.
+declare -A folder_of=()
 talks=()
 while read -r dir; do
-  [[ -d $dir/test ]] && talks+=("$dir")
-done < <(sed -nE 's/^  - (examples\/[^ ]+)$/\1/p' pubspec.yaml)
+  folder_of[$(sed -nE 's/^name: *([a-z0-9_]+).*/\1/p' "$dir/pubspec.yaml")]=$dir
+  if [[ $dir == examples/* ]]; then talks+=("$dir"); fi
+done < <(sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - ([^ ]+)$/\1/p')
 
 # Examples whose tests take long enough to split over several machines.
 shards_of() {
@@ -55,7 +57,26 @@ matches '^apps/launcher/' && launcher=true
 space=$core
 matches '^third_party/' && space=true
 
-draws_3d() { grep -qE '^  presentor_3d:' "$1/pubspec.yaml"; }
+dependencies_of() {
+  sed -n '/^dependencies:/,/^[^ #]/p' "$1/pubspec.yaml" | sed -nE 's/^  ([a-z0-9_]+):.*/\1/p'
+}
+
+# Whether an example draws 3D, itself or through packages of the workspace, as
+# TalksFolder.hasSpace finds it.
+draws_3d() {
+  local open=("$1") seen=' ' dir name
+  while ((${#open[@]})); do
+    dir=${open[-1]}
+    unset 'open[-1]'
+    while read -r name; do
+      [[ $name == presentor_3d ]] && return
+      [[ $seen == *" $name "* ]] && continue
+      seen+="$name "
+      if [[ -n ${folder_of[$name]:-} ]]; then open+=("${folder_of[$name]}"); fi
+    done < <(dependencies_of "$dir")
+  done
+  return 1
+}
 
 selected=()
 scenes=$space
@@ -71,12 +92,13 @@ done
 
 matrix=$(
   for dir in "${selected[@]}"; do
+    [[ -d $dir/test ]] || continue
     shards=$(shards_of "$dir")
     flags=
     if draws_3d "$dir"; then flags="--enable-impeller --enable-flutter-gpu"; fi
     for ((shard = 0; shard < shards; shard++)); do
       jq -cn --arg dir "$dir" --argjson shard "$shard" --argjson shards "$shards" --arg flags "$flags" \
-        '{dir: $dir, shard: $shard, shards: $shards, flags: $flags, name: ($dir | sub("^examples/"; "")) + (if $shards > 1 then " \($shard + 1)/\($shards)" else "" end)}'
+        '{dir: $dir, shard: $shard, shards: $shards, flags: $flags, name: (($dir | sub("^examples/"; "")) + (if $shards > 1 then " \($shard + 1)/\($shards)" else "" end))}'
     done
   done | jq -cs .
 )
@@ -89,7 +111,7 @@ web=$launcher
 matches '^(examples/|tool/web_check/)' && web=true
 
 desktop=false
-if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio|video)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
+if [[ $base == all ]] || matches '^(packages/presentor_(cli|launcher|studio|test|video)/|apps/launcher/(lib|linux|macos|windows)/|lib/src/(platform|presentation)/|pubspec\.lock$|\.flutter-version$|\.github/|tool/start_app\.dart$)'; then
   desktop=true
 fi
 

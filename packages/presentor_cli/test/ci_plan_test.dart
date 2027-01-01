@@ -1,0 +1,118 @@
+@TestOn("!windows")
+library;
+
+import "dart:convert";
+import "dart:io";
+
+import "package:path/path.dart" as p;
+import "package:test/test.dart";
+
+final _scripts = p.normalize(p.absolute("../../.github/scripts"));
+
+void main() {
+  late Directory root;
+
+  void write(String path, String text) => File(p.join(root.path, path))
+    ..createSync(recursive: true)
+    ..writeAsStringSync(text);
+
+  String run(String program, List<String> arguments) {
+    final result = Process.runSync(
+      program,
+      arguments,
+      workingDirectory: root.path,
+      environment: {"GITHUB_OUTPUT": "/dev/stdout"},
+    );
+    expect(result.exitCode, 0, reason: "$program $arguments: ${result.stderr}");
+    return result.stdout as String;
+  }
+
+  void commit() {
+    run("git", ["add", "--all"]);
+    run("git", [
+      ...["-c", "user.name=Test", "-c", "user.email=test@example.com"],
+      ...["commit", "--quiet", "--message", "test: change"],
+    ]);
+  }
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync("ci_plan");
+    addTearDown(() => root.deleteSync(recursive: true));
+    for (final script in ["ci_plan.sh", "space_tests.sh"]) {
+      final copy = p.join(root.path, ".github", "scripts", script);
+      Directory(p.dirname(copy)).createSync(recursive: true);
+      File(p.join(_scripts, script)).copySync(copy);
+    }
+    void package(String folder, {List<String> needs = const []}) => write(
+      "$folder/pubspec.yaml",
+      "name: ${p.basename(folder)}\n"
+          "dependencies:\n"
+          "${[for (final name in needs) "  $name: any\n"].join()}"
+          "dev_dependencies:\n  test: any\n",
+    );
+    const folders = {
+      "packages/presentor_3d": <String>[],
+      "kits/lamp_kit": ["presentor_3d"],
+      "kits/set_kit": ["lamp_kit", "stage_kit"],
+      "kits/stage_kit": ["set_kit"],
+      "examples/deep": ["set_kit"],
+      "examples/flat": ["path"],
+      "examples/untested": ["presentor_3d"],
+    };
+    folders.forEach((folder, needs) => package(folder, needs: needs));
+    for (final talk in ["deep", "flat"]) {
+      write("examples/$talk/test/talk_test.dart", "");
+    }
+    write(
+      "pubspec.yaml",
+      "name: root\nworkspace:\n"
+          "${[for (final folder in folders.keys) "  - $folder\n"].join()}"
+          "dependencies:\n  path: any\n",
+    );
+    run("git", ["init", "--quiet"]);
+    commit();
+  });
+
+  Map<String, String> planAfter(String path) {
+    write(path, "changed");
+    commit();
+    final lines = run(".github/scripts/ci_plan.sh", ["HEAD~1"]);
+    return {
+      for (final line in const LineSplitter().convert(lines))
+        line.split("=").first: line.substring(line.indexOf("=") + 1),
+    };
+  }
+
+  List<(Object?, Object?)> talksIn(Map<String, String> plan) => [
+    for (final talk in (jsonDecode(plan["talks"]!) as List).cast<Map>())
+      (talk["dir"], talk["flags"]),
+  ];
+
+  const flags = "--enable-impeller --enable-flutter-gpu";
+
+  test("a talk that draws 3D through a kit of a kit is tested with it", () {
+    final plan = planAfter("examples/deep/lib/deep.dart");
+    expect(talksIn(plan), [
+      ("examples/deep", flags),
+    ], reason: "Without the two switches it has no 3D");
+    expect(plan["scenes"], "true", reason: "Its pictures can have changed");
+  });
+
+  test("a plain talk is tested as before", () {
+    final plan = planAfter("examples/flat/lib/flat.dart");
+    expect(talksIn(plan), [
+      ("examples/flat", ""),
+    ], reason: "The switches draw what is flat a little differently");
+    expect(plan["scenes"], "false", reason: "No talk with 3D has changed");
+  });
+
+  test("a talk without tests of its own still has its pictures compared", () {
+    final plan = planAfter("examples/untested/lib/untested.dart");
+    expect(talksIn(plan), isEmpty, reason: "It has nothing to run");
+    expect(
+      (plan["goldens"], plan["scenes"]),
+      ("true", "true"),
+      reason: "The launcher has pictures of every talk",
+    );
+  });
+}
