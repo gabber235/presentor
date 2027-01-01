@@ -415,6 +415,65 @@ const program = 'import "package:engine/engine.dart";';
     });
   });
 
+  group("a build hook after a restored cache", () {
+    const notes = ".dart_tool/hooks_runner/presentor_3d/one";
+    const made = "packages/presentor_3d/flutter_scene_generated";
+
+    setUp(() {
+      write(
+        "$notes/dependencies.dependencies_hash_file.json",
+        jsonEncode({
+          "file_system": [
+            {"path": "/a.frag", "hash": 7, "size": 3, "last_modified": 12},
+          ],
+        }),
+      );
+      write(
+        "$made/manifest.json",
+        const JsonEncoder.withIndent("  ").convert({
+          "entries": [
+            {"id": "space", "file": "vulkan/space.shaderbundle", "stamp": "a"},
+          ],
+        }),
+      );
+      write("$made/vulkan/space.shaderbundle", "");
+    });
+
+    bool exists(String path) =>
+        FileSystemEntity.typeSync(p.join(root.path, path)) !=
+        FileSystemEntityType.notFound;
+
+    test("compares the content of its sources", () {
+      run(".github/scripts/recheck_hooks.sh", []);
+      final file = "$notes/dependencies.dependencies_hash_file.json";
+      expect(jsonDecode(File(p.join(root.path, file)).readAsStringSync()), {
+        "file_system": [
+          {"path": "/a.frag", "hash": 7, "size": 3},
+        ],
+      }, reason: "With the time it would not look at the content");
+    });
+
+    for (final gone in ["manifest.json", "vulkan/space.shaderbundle"]) {
+      test("runs again when $gone is gone", () {
+        File(p.join(root.path, made, gone)).deleteSync();
+        write(".dart_tool/hooks_runner/sound/one/output.json", "");
+        run(".github/scripts/recheck_hooks.sh", []);
+        expect(exists(notes), isFalse, reason: "It has to make the file again");
+        expect(
+          exists(".dart_tool/hooks_runner/sound/one/output.json"),
+          isTrue,
+          reason: "What another hook made is still there",
+        );
+      });
+    }
+
+    test("has nothing to do before the first build", () {
+      Directory(p.join(root.path, ".dart_tool")).deleteSync(recursive: true);
+      run(".github/scripts/recheck_hooks.sh", []);
+      expect(exists(".dart_tool"), isFalse, reason: "No hook has run yet");
+    });
+  });
+
   test("the checks and the command line agree on which talk draws 3D", () {
     final result = Process.runSync(
       p.join(_scripts, "space_packages.sh"),

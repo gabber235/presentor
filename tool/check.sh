@@ -139,6 +139,7 @@ flutter pub get --enforce-lockfile >"$logs/packages.log" 2>&1 || {
   cat "$logs/packages.log"
   exit 1
 }
+.github/scripts/recheck_hooks.sh
 
 run_part() {
   local name=$1 folder busy=''
