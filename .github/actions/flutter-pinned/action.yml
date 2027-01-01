@@ -1,5 +1,5 @@
-name: Pinned Flutter without devenv
-description: The Flutter release .flutter-version pins, for builds that devenv cannot make
+name: Pinned Flutter
+description: The Flutter release .flutter-version pins, the same one devenv unpacks, without the rest of devenv
 runs:
   using: composite
   steps:

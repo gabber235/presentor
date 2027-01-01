@@ -33,7 +33,7 @@ in
     flutter
     pkgs.git
     pkgs.gh # `goldens`
-    pkgs.jq # `tests` lists the workspace with it
+    pkgs.jq # the scripts of CI, which their test runs
     pkgs.libwebp # the README banner's looping webp files
     pkgs.ffmpeg # the studio's voice and sound clips, and a film's audio
     pkgs.git-lfs # the setup of a talks folder's audio, which the command line tests
@@ -90,42 +90,9 @@ in
       '';
     };
     check = {
-      description = "Locked dependencies, formatting, analysis, every test";
+      description = "Formatting, analysis and every test, side by side: check changed for what you changed";
       exec = ''
-        set -e
-        cd "$DEVENV_ROOT"
-        flutter pub get --enforce-lockfile
-        dart format --output=none --set-exit-if-changed ${dartFiles}
-        flutter analyze
-        tests
-      '';
-    };
-    # Not named `test`: that would shadow the command of the same name for
-    # everything started from this shell.
-    tests = {
-      description = "Run the tests of every workspace package";
-      exec = ''
-        set -euo pipefail
-        cd "$DEVENV_ROOT"
-        for dir in $(dart pub workspace list --json | jq -r '.packages[].path'); do
-          [[ -d $dir/test ]] || continue
-          # Plain Dart packages, such as the presentor command line, test with dart.
-          if grep -q "sdk: flutter" "$dir/pubspec.yaml"; then runner=flutter; else runner=dart; fi
-          # Packages that draw 3D need Flutter's own way to the graphics card.
-          flags=()
-          if grep -q "presentor_3d" "$dir/pubspec.yaml"; then flags=(--enable-impeller --enable-flutter-gpu); fi
-          # The launcher's tests of talks with 3D need it too, and no other of
-          # its tests may have it.
-          parts=("")
-          if grep -qs "^  space:" "$dir/dart_test.yaml"; then parts=("!space" "space"); fi
-          for part in "''${parts[@]}"; do
-            tags=()
-            if [[ -n $part ]]; then tags=(--tags "$part"); fi
-            if [[ $part == space ]]; then flags=(--enable-impeller --enable-flutter-gpu); fi
-            echo "$runner test ''${dir#"$DEVENV_ROOT"/} ''${tags[*]}"
-            (cd "$dir" && $runner test "''${flags[@]}" "''${tags[@]}" "$@")
-          done
-        done
+        exec "$DEVENV_ROOT/tool/check.sh" "$@"
       '';
     };
     # The presentor command line of packages/presentor_cli, run from source.

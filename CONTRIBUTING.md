@@ -25,8 +25,8 @@ The repository is a [pub workspace](https://dart.dev/tools/pub/workspaces): one 
 [devenv](https://devenv.sh) gives the pinned Flutter, every tool (such as `ffmpeg`, which the studio clip tests make and measure audio with, and `git-lfs`, which the setup tests install hooks with), and git hooks that keep commits formatted, conventional and free of secrets. Run `devenv shell`; it lists its commands:
 
 ```sh
-check         # locked dependencies, formatting, analysis, every test (what CI runs)
-tests         # the tests of every workspace package
+check         # locked dependencies, formatting, analysis, every test, side by side
+check changed # the same for what changed since origin/main, with the tests it can affect
 fmt           # format every Dart file
 presentor     # the presentor command line, run from source
 run           # the launcher with the example decks; run starlink for one
@@ -101,7 +101,7 @@ The framework is organised by feature under `lib/src/`, and `lib/presentor.dart`
 3. Update [doc/guide.md](doc/guide.md) when the public API or a command changes.
 4. Changed a skill in `.claude/skills/`? Run `dart run tool/bundle.dart` in `packages/presentor_cli`.
 5. Changed how a slide looks? Push, then redraw the goldens on CI (the `update goldens` label on the pull request, or `goldens` in the devenv shell). Golden images only match on Linux, so never commit images drawn elsewhere.
-6. Run `check` (or the commands above) before you open the pull request.
+6. Run `check changed` while you work, and `check` (or the commands above) before you open the pull request. A draft pull request runs the CI jobs your change can affect; mark it ready for the whole run.
 
 ### Commit messages
 

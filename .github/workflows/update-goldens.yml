@@ -25,17 +25,22 @@ jobs:
         with:
           ref: ${{ github.head_ref || github.ref_name }}
 
-      # The Flutter and libraries CI compares the goldens with.
-      - uses: ./.github/actions/devenv
+      # The Flutter CI compares the goldens with.
+      - uses: ./.github/actions/flutter-pinned
 
       - name: Install dependencies
-        run: devenv shell -- flutter pub get --enforce-lockfile
+        run: flutter pub get --enforce-lockfile
+
+      - uses: ./.github/actions/build-hooks
+        with:
+          keep: true
 
       - name: Draw goldens
         run: |
-          rm -rf apps/launcher/test/goldens
-          devenv shell -- bash -c "cd apps/launcher && flutter test --tags 'golden && !space' --update-goldens"
-          devenv shell -- bash -c "cd apps/launcher && flutter test --enable-impeller --enable-flutter-gpu --tags 'golden && space' --update-goldens"
+          rm -rf test/goldens
+          flutter test --tags 'golden && !space' --update-goldens
+          flutter test --enable-impeller --enable-flutter-gpu --tags 'golden && space' --update-goldens
+        working-directory: apps/launcher
 
       - name: Commit goldens
         id: commit
