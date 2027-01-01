@@ -130,36 +130,18 @@ class Presentation extends StatefulWidget {
           ?.signals;
     }
 
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-
-    return data?.signals;
+    return context.getInheritedWidgetOfExactType<PresentationData>()?.signals;
   }
 
   /// The presentor of the closest presentation around [context], without
   /// depending on it.
-  static Presentor? maybePresentorOf(BuildContext context) {
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-    return data?.presentor;
-  }
+  static Presentor? maybePresentorOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PresentationData>()?.presentor;
 
   /// The plan and the rehearsals of the closest presentation around
   /// [context], without depending on it.
-  static TalkTiming? maybeTalkTimingOf(BuildContext context) {
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-    return data?.talkTiming;
-  }
+  static TalkTiming? maybeTalkTimingOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PresentationData>()?.talkTiming;
 
   /// The signals of the presentation around [context]; throws outside one.
   static Signals signalsOf(BuildContext context, {bool listen = true}) {
