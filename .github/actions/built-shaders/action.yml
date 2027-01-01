@@ -1,0 +1,18 @@
+name: Built shaders
+description: The shaders of the 3D engine as an earlier job built them, which takes minutes on one core. Comes after pub get.
+inputs:
+  flutter:
+    description: Which Flutter builds them, pinned or devenv
+    default: pinned
+runs:
+  using: composite
+  steps:
+    # The build of the engine compares the content of every source with what a
+    # built file was made from, so an old file is built anew and never used.
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.pub-cache/hosted/pub.dev/flutter_scene-*/flutter_scene_generated
+          packages/presentor_3d/flutter_scene_generated
+        key: shaders-${{ inputs.flutter }}-${{ hashFiles('.flutter-version', 'devenv.lock') }}-${{ hashFiles('pubspec.lock', 'third_party/scene3d/**', 'packages/presentor_3d/shaders/**', 'packages/presentor_3d/hook/**') }}
+        restore-keys: shaders-${{ inputs.flutter }}-${{ hashFiles('.flutter-version', 'devenv.lock') }}-
