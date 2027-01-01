@@ -99,6 +99,8 @@ Uint8List squareModel() {
 /// Gives a test files of its own.
 extension ServedAssets on WidgetTester {
   /// Has [asset] be what [bytes] gives once it is there, or missing for null.
+  /// Every other asset is the one of the test tool, or of the app when the test
+  /// runs as one.
   void serve(String asset, FutureOr<Uint8List?> Function() bytes) {
     binding.defaultBinaryMessenger.setMockMessageHandler("flutter/assets", (
       message,
@@ -107,7 +109,13 @@ extension ServedAssets on WidgetTester {
         utf8.decode(message!.buffer.asUint8List(message.offsetInBytes)),
       );
       if (key == asset) return (await bytes())?.buffer.asByteData();
-      final folder = Platform.environment["UNIT_TEST_ASSETS"]!;
+      final folder = Platform.environment["UNIT_TEST_ASSETS"];
+      if (folder == null) {
+        return binding.defaultBinaryMessenger.delegate.send(
+          "flutter/assets",
+          message,
+        );
+      }
       final file = File("$folder/$key");
       if (!file.existsSync()) return null;
       return file.readAsBytesSync().buffer.asByteData();
