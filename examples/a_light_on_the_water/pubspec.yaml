@@ -18,6 +18,7 @@ dependencies:
     path: ../../packages/presentor_3d
 
 dev_dependencies:
+  material_ui: ^1.11.0
   presentor_test:
     path: ../../packages/presentor_test
   flutter_test:

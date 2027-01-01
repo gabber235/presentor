@@ -1,10 +1,24 @@
+import "dart:ui" as ui;
+
+import "package:a_light_on_the_water/a_light_on_the_water.dart";
 import "package:a_light_on_the_water/src/knee.dart";
 import "package:a_light_on_the_water/src/paper.dart";
 import "package:a_light_on_the_water/src/score.dart";
 import "package:a_light_on_the_water/src/space.dart";
 import "package:a_light_on_the_water/src/stage.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+
+class _Asked extends Fake implements FirstPicture {
+  final looks = <String>[];
+
+  @override
+  ui.Image? find(String look) {
+    looks.add(look);
+    return null;
+  }
+}
 
 void main() {
   final [still, spotted, ...] = chapters["A point of light"]!;
@@ -22,6 +36,34 @@ void main() {
       0,
       reason: "The sea should stand still until the first click",
     );
+  });
+
+  testWidgets("the talk can open with a picture of its first moment", (
+    tester,
+  ) async {
+    final asked = _Asked();
+    tester.binding.deferFirstFrame();
+    addTearDown(tester.binding.allowFirstFrame);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FirstPictureScope(
+          asked,
+          child: Builder(
+            builder: (context) => aLightOnTheWaterDeck.build(
+              context,
+              start: PresentationPosition.start,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      asked.looks,
+      isNotEmpty,
+      reason: "All that is painted in the cockpit looks the same everywhere",
+    );
+    await tester.pumpWidget(const SizedBox());
   });
 
   test("the story goes evenly through its first stretch", () {

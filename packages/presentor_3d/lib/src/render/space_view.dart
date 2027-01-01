@@ -7,7 +7,6 @@ import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_scene/scene.dart";
-import "package:material_ui/material_ui.dart" show Theme;
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/axes.dart";
 import "package:presentor_3d/src/light.dart";
@@ -81,31 +80,7 @@ class _SpacePicture extends LeafRenderObjectWidget {
     _screenOf(context),
     Presentation.maybePresentorOf(context),
     coming,
-  )..opensWith(FirstPicture.maybeOf(context), _pagesIn(context));
-
-  /// What the pages of the solids look like besides what their code says, as
-  /// far as the picture the talk opens with depends on it.
-  static Map<String, Object?> _pagesIn(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return {
-      "colors": [
-        for (final color in [
-          colors.surface,
-          colors.onSurface,
-          colors.primary,
-          colors.onPrimary,
-          colors.secondary,
-          colors.tertiary,
-          colors.surfaceContainerHighest,
-          colors.onSurfaceVariant,
-          colors.outline,
-        ])
-          color.toARGB32(),
-      ],
-      "font": Theme.of(context).textTheme.bodyMedium?.fontFamily,
-      "text": MediaQuery.textScalerOf(context).scale(1),
-    };
-  }
+  )..firstPicture = FirstPicture.maybeOf(context);
 
   static SpaceScreen _screenOf(BuildContext context) => (
     window: View.of(context),
@@ -122,7 +97,7 @@ class _SpacePicture extends LeafRenderObjectWidget {
       ..signals = Presentation.signalsOf(context)
       ..screen = _screenOf(context)
       ..presentor = Presentation.maybePresentorOf(context)
-      ..opensWith(FirstPicture.maybeOf(context), _pagesIn(context));
+      ..firstPicture = FirstPicture.maybeOf(context);
   }
 }
 
@@ -422,35 +397,31 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// The pieces of work the card has done to get ready.
   int _slices = 0;
 
-  FirstPicture? _firstPicture;
-  Map<String, Object?> _pages = const {};
+  /// Where the picture the talk opens with is, if it can have one.
+  FirstPicture? firstPicture;
   Opening? _opening;
   bool _hasOpened = false;
   bool _hasChanged = false;
-
-  /// The picture the talk opens with is in [picture], if there is one, and the
-  /// pages of the solids are made with [pages].
-  void opensWith(FirstPicture? picture, Map<String, Object?> pages) {
-    _firstPicture = picture;
-    _pages = pages;
-  }
 
   /// Whether it comes with depth and has not shown itself yet.
   bool get _isOpening => !_hasOpened && !_hasLain && !_now.isFlat;
 
   /// What decides besides the code how this looks, when the talk opens with it
   /// and nothing in the talk has changed since. Null otherwise, and from then
-  /// on.
+  /// on. What a page that shows takes from the screen is not known, so with one
+  /// that is no plain drawing it is null as well.
   String? get _openingLook {
     final presentor = _presentor;
-    if (_hasChanged || _firstPicture == null || presentor == null) return null;
-    if (!identical(presentor.opensWith, space)) {
+    if (_hasChanged || firstPicture == null || presentor == null) return null;
+    final isPlain = _now.stances.values.every(
+      (it) => it.presence == 0 || it.solid.hasPlainPage,
+    );
+    if (!isPlain || !identical(presentor.opensWith, space)) {
       _hasChanged = true;
       return null;
     }
     return FirstPicture.lookOf(presentor, {
       "size": [size.width, size.height],
-      if (_now.stances.keys.any((solid) => solid.page != null)) "pages": _pages,
     });
   }
 
@@ -462,7 +433,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       _opening?.dispose();
       _opening = look == null
           ? null
-          : Opening(_firstPicture!, look, markNeedsPaint);
+          : Opening(firstPicture!, look, markNeedsPaint);
     }
     final opening = _opening;
     final isAtRest = !_isSettling && identical(_drawn, _now);

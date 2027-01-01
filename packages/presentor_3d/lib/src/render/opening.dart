@@ -5,6 +5,34 @@ import "dart:ui" as ui;
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/light.dart";
+import "package:presentor_3d/src/solid.dart";
+
+/// What is known of the page of a solid before it is drawn.
+extension PlainPage on Solid {
+  /// Whether its page looks the same on every screen: it has none, or one that is
+  /// a single [CustomPaint] and takes nothing from its context. Any other widget
+  /// may look up the theme, the text size or high contrast.
+  bool get hasPlainPage {
+    final page = this.page;
+    if (page == null) return true;
+    try {
+      final drawing = page(const _NoContext());
+      return drawing.runtimeType == CustomPaint &&
+          (drawing as CustomPaint).child == null;
+    } on Object {
+      return false;
+    }
+  }
+}
+
+/// Fails for who takes anything from it.
+class _NoContext implements BuildContext {
+  const _NoContext();
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError("This page takes something from its context");
+}
 
 /// What a space shows until it can show itself, when a talk opens with it: the
 /// picture of that moment from an earlier time, when there is one of exactly

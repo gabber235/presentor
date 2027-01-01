@@ -34,28 +34,61 @@ const _evening = Light(
 /// How much the camera shows at first, for an author to change in Studio.
 final _far = Knob.number("far", 200);
 
+/// A page that looks the same on every screen.
+class _Plain extends CustomPainter {
+  const _Plain();
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      canvas.drawPaint(Paint()..color = _label);
+
+  @override
+  bool shouldRepaint(_Plain oldDelegate) => false;
+}
+
 /// A space that loads for as long as [ready] says, on the left of the slide.
 class _Room {
-  _Room(String name, {Future<void> Function()? loads, bool hasBehind = false})
-    : space = Space(
-        name,
-        place: const Place.rect(Rect.fromLTWH(0, 0, 200, 180)),
-        light: _evening,
-        loads: loads,
-        behind: hasBehind
-            ? (read) =>
-                  (canvas, view) =>
-                      canvas.drawPaint(Paint()..color = const Color(0xff203050))
-            : null,
-      );
+  _Room(
+    String name, {
+    Future<void> Function()? loads,
+    bool hasBehind = false,
+    this.page,
+    this.later,
+  }) : space = Space(
+         name,
+         place: const Place.rect(Rect.fromLTWH(0, 0, 200, 180)),
+         light: _evening,
+         loads: loads,
+         behind: hasBehind
+             ? (read) =>
+                   (canvas, view) => canvas.drawPaint(
+                     Paint()..color = const Color(0xff203050),
+                   )
+             : null,
+       );
 
   final Space space;
+
+  /// What is printed on the box.
+  final WidgetBuilder? page;
+
+  /// What is printed on a sheet that comes while the box moves.
+  final WidgetBuilder? later;
 
   late final box = Solid(
     "box",
     const Spot(60, 90, z: 20),
     (read) => const Shape.box(60, 60, 40, surface: Surface(brick)),
     space: space,
+    page: page,
+  );
+
+  late final sheet = Solid(
+    "sheet",
+    const Spot(100, 40, z: 20),
+    (read) => const Shape.box(30, 30, 10, surface: Surface(brick)),
+    space: space,
+    page: later,
   );
 }
 
@@ -99,7 +132,10 @@ class _Opens extends Slide {
           room.space.fadeIn(duration: 0.ms),
           room.box.fadeIn(duration: 0.ms),
         ].all(),
-        room.box.to(const Spot(150, 90, z: 20), 1.seconds),
+        [
+          if (room.later != null) room.sheet.fadeIn(duration: 1.seconds),
+          room.box.to(const Spot(150, 90, z: 20), 1.seconds),
+        ].all(),
       ];
     });
     yield ref.stage(
@@ -587,6 +623,66 @@ void main() {
     await show.step(4);
     expect(kept.asked, isEmpty, reason: "It may show an answer from before");
     expect(kept.pictures, isEmpty, reason: "The answer was on the screen");
+  }, timeout: roomTime);
+
+  testWidgets(
+    "a page that may look different on another screen has no picture",
+    (tester) async {
+      Color colorIn(BuildContext context) => MediaQuery.highContrastOf(context)
+          ? const Color(0xff00ff00)
+          : const Color(0xffff0000);
+      for (final (what, page) in <(String, WidgetBuilder)>[
+        ("reads the screen", (context) => ColoredBox(color: colorIn(context))),
+        (
+          "reads it for a drawing",
+          (context) => ColorFiltered(
+            colorFilter: ColorFilter.mode(colorIn(context), BlendMode.src),
+            child: const CustomPaint(painter: _Plain()),
+          ),
+        ),
+        (
+          "has a widget that may",
+          (context) => CustomPaint(
+            painter: const _Plain(),
+            child: Builder(
+              builder: (context) => ColoredBox(color: colorIn(context)),
+            ),
+          ),
+        ),
+      ]) {
+        final kept = _Kept();
+        final show = _Show(tester, [_Opens(_Room("room", page: page))], kept);
+        await show.open();
+        await show.wait();
+        await show.step(3);
+        expect(
+          kept.asked,
+          isEmpty,
+          reason: "It $what: an old one may be wrong",
+        );
+        expect(kept.pictures, isEmpty, reason: "It $what: so may this one");
+      }
+    },
+    timeout: roomTime,
+  );
+
+  testWidgets("a page that looks the same everywhere or comes later keeps it", (
+    tester,
+  ) async {
+    for (final (what, room) in [
+      (
+        "is a plain drawing",
+        _Room("room", page: (context) => const CustomPaint(painter: _Plain())),
+      ),
+      ("comes later", _Room("room", later: (context) => const Text("later"))),
+    ]) {
+      final kept = _Kept();
+      final show = _Show(tester, [_Opens(room)], kept);
+      await show.open();
+      await show.wait();
+      await show.step(3);
+      expect(kept.pictures, hasLength(1), reason: "The page $what");
+    }
   }, timeout: roomTime);
 
   testWidgets("who keeps no new picture is given none", (tester) async {
