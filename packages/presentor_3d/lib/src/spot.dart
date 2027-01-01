@@ -161,10 +161,8 @@ class Spot {
 
   /// Where the point [x], [y], [z] of a solid that stands here is, in pixels of
   /// what it stands in.
-  (double, double, double) carry(double x, double y, double z) {
-    final at = toParent.transformed3(enginePoint(x, y, z));
-    return (at.x / unitsPerPixel, at.z / unitsPerPixel, at.y / unitsPerPixel);
-  }
+  (double, double, double) carry(double x, double y, double z) =>
+      toParent.transformed3(enginePoint(x, y, z)).onSlide;
 
   /// From the slide about the solid to the slide about what it stands in, as
   /// seen from straight above.
