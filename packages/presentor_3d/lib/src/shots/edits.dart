@@ -61,7 +61,7 @@ class LegEdit {
       lean: read("lean", 0),
       unread: {
         for (final MapEntry(:key, :value) in saved.entries)
-          if (!_known.contains(key)) "$key": ?value,
+          if (!_known.contains(key)) "$key": value,
       },
     );
   }
@@ -104,7 +104,7 @@ class LegEdit {
 
   /// What else the file says of this shot, which this version of Presentor
   /// knows nothing of and keeps as it is.
-  final Map<String, Object> unread;
+  final Map<String, Object?> unread;
 
   /// Whether the picture of the shot stays as it is.
   bool get keepsPicture =>
@@ -133,7 +133,7 @@ class LegEdit {
   );
 
   /// Only what is different, by name.
-  Map<String, Object> toJson() => {
+  Map<String, Object?> toJson() => {
     ...unread,
     if (start != 0) "start": start,
     if (length != 0) "length": length,

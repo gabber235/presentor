@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:math";
 
 import "package:material_ui/material_ui.dart" hide Matrix4;
@@ -283,11 +284,20 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
   @override
   String show(PathEdits value) {
     if (value.byId.isEmpty) return "Talk default";
-    final names = Map.fromIterables(path.ids, path.names);
     return [
       for (final MapEntry(key: id, value: edit) in value.byId.entries)
-        "${names[id] ?? id}: ${edit.words}",
+        "${_nameOf(id)}: ${edit.words}",
     ].join("; ");
+  }
+
+  /// What the shot with [id] is called, with the id where another shot is
+  /// called the same or the code has no such shot any more.
+  String _nameOf(String id) {
+    final at = path.ids.indexOf(id);
+    if (at < 0) return id;
+    final name = path.names[at];
+    final isAlone = path.names.where((it) => it == name).length == 1;
+    return isAlone ? name : "$name ($id)";
   }
 
   @override
@@ -304,8 +314,15 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
       );
 }
 
+extension on double {
+  /// It with every digit that a change can have, so that two different ones
+  /// never read the same.
+  String get _inFull => toStringAsFixed(6).replaceFirst(RegExp(r"\.?0+$"), "");
+}
+
 extension on LegEdit {
-  /// What it changes, in the words of the settings of a shot.
+  /// What it changes, in the words of the settings of a shot, and as the file
+  /// has it where this version of Presentor knows nothing of it.
   String get words => [
     for (final (label, change, unit) in [
       ("Starts", start, " s"),
@@ -319,8 +336,10 @@ extension on LegEdit {
       ("Distance", far - 1, " ×"),
       ("Lens", lens, "°"),
     ])
-      if (change != 0)
-        "$label ${change > 0 ? "+" : ""}${NumberKind(unit: unit).show(change)}",
+      if (change != 0) "$label ${change > 0 ? "+" : ""}${change._inFull}$unit",
+    for (final MapEntry(:key, :value) in unread.entries)
+      "$key ${jsonEncode(value)}",
+    if (this == const LegEdit()) "no change",
   ].join(", ");
 }
 

@@ -163,6 +163,58 @@ void main() {
     );
   });
 
+  test("two versions never read the same where they are not", () {
+    final twins = PathKind(
+      _room,
+      ShotPath(_flight.from, [
+        for (final (at, id) in ["a", "b"].indexed)
+          ShotLeg(at * 4.0, 4, _flight.legs[at].to, name: "shore", id: id),
+      ]),
+    );
+    String say(Object saved) => twins.show(twins.load(saved));
+    expect(
+      [
+        for (final id in ["a", "b"])
+          say({
+            id: {"start": 2},
+          }),
+      ],
+      ["shore (a): Starts +2 s", "shore (b): Starts +2 s"],
+      reason: "Two shots with one name are still two shots",
+    );
+    expect(
+      [
+        for (final angle in [9, 50, null])
+          say({
+            "gone": {"angle": angle},
+          }),
+      ],
+      ["gone: angle 9", "gone: angle 50", "gone: angle null"],
+      reason: "What Presentor does not know yet should read as it was saved",
+    );
+    expect(
+      {
+        for (final up in [.0011, .0014])
+          say({
+            "a": {"up": up},
+          }),
+      },
+      hasLength(2),
+      reason: "A small difference is one too",
+    );
+  });
+
+  test("what Presentor knows nothing of stays as it is, also null", () {
+    const saved = {
+      "far": {"color": null, "start": 2.0},
+    };
+    expect(
+      _camera.kind.save(_camera.kind.load(saved)),
+      saved,
+      reason: "Another version may mean something by it",
+    );
+  });
+
   test("the shots two people changed are kept side by side", () {
     final kind = _camera.kind;
     Map<String, Object?> saved(Map<String, LegEdit> shots) =>
