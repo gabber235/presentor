@@ -1,5 +1,6 @@
 import "dart:math" as math;
 
+import "package:flutter/foundation.dart" show internal;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/quiz.dart";
@@ -268,6 +269,18 @@ class QuizCelebrations extends ConsumerWidget {
   /// Builds a celebration; a [PlayerCelebration] when `null`.
   final CelebrationBuilder? builder;
 
+  /// What [builder] draws for [celebration], or a [PlayerCelebration] when it
+  /// is `null`.
+  @internal
+  static Widget draw(
+    BuildContext context,
+    Celebration celebration,
+    Animation<double> progress,
+    CelebrationBuilder? builder,
+  ) =>
+      builder?.call(context, celebration, progress) ??
+      PlayerCelebration(celebration: celebration, progress: progress);
+
   /// How far [award] has got in its celebration, or null when it is over
   /// or has been corrected. Use this to animate a player inside a slide.
   /// In a take, scrubbing gives the progress at the playhead.
@@ -297,7 +310,7 @@ class QuizCelebrations extends ConsumerWidget {
               ref.watch(quizScores).holds(run.celebration.award!))
             KeyedSubtree(
               key: ObjectKey(run),
-              child: _build(
+              child: draw(
                 context,
                 run.celebration,
                 AlwaysStoppedAnimation(ref.watch(run.progress)),
@@ -308,12 +321,3 @@ class QuizCelebrations extends ConsumerWidget {
     ),
   );
 }
-
-Widget _build(
-  BuildContext context,
-  Celebration celebration,
-  Animation<double> progress,
-  CelebrationBuilder? builder,
-) =>
-    builder?.call(context, celebration, progress) ??
-    PlayerCelebration(celebration: celebration, progress: progress);

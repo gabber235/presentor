@@ -114,18 +114,12 @@ class Quiz extends PresentationExtension with QuizOutcomes {
             for (final item in celebrations)
               IgnorePointer(
                 child: Builder(
-                  builder: (context) {
-                    final progress = AlwaysStoppedAnimation(item.progress);
-                    return celebration?.call(
-                          context,
-                          item.celebration,
-                          progress,
-                        ) ??
-                        PlayerCelebration(
-                          celebration: item.celebration,
-                          progress: progress,
-                        );
-                  },
+                  builder: (context) => QuizCelebrations.draw(
+                    context,
+                    item.celebration,
+                    AlwaysStoppedAnimation(item.progress),
+                    celebration,
+                  ),
                 ),
               ),
           ],
