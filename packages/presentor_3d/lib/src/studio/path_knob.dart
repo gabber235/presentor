@@ -339,7 +339,8 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
       );
 }
 
-extension on ShotPath {
+/// What Studio calls the shots of a path.
+extension PathNames on ShotPath {
   /// What the shot with [id] is called in Studio, so that no two shots read the
   /// same: with the id where another shot is called the same or the name has
   /// signs that stand for something on a card, and only the id where the code
