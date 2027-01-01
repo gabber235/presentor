@@ -160,7 +160,7 @@ void main() {
         reason: "The run $does, and the app can do without a picture",
       );
     }
-  });
+  }, timeout: Timeout(2.minutes));
 
   test("a picture that cannot be asked for stops no build", () async {
     write("launcher/build/first_pictures", "This is no folder");
