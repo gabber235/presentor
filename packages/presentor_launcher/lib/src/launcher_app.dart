@@ -9,6 +9,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_launcher/src/deck_picker.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
+import "package:presentor_launcher/src/opening/opening.dart";
 import "package:presentor_launcher/src/picker_chrome.dart";
 import "package:presentor_launcher/src/playback_meter.dart";
 import "package:presentor_launcher/src/studio/live_sound_player.dart";
@@ -37,6 +38,7 @@ class LauncherApp extends StatefulWidget {
     this.talksFolder,
     this.talkFolders = const {},
     this.studios = const {},
+    this.pictures = const {},
     super.key,
   });
 
@@ -62,6 +64,9 @@ class LauncherApp extends StatefulWidget {
   /// desktop) opens its studio with S, which owns that session until it
   /// closed.
   final Map<Deck, TalkStudio> studios;
+
+  /// What each talk with 3D shows first, until that is ready.
+  final Map<Deck, StoredPictures> pictures;
 
   @override
   State<LauncherApp> createState() => _LauncherAppState();
@@ -131,6 +136,7 @@ class _LauncherAppState extends State<LauncherApp> {
                   key: ObjectKey(started),
                   deck: started.deck,
                   studio: widget.studios[started.deck],
+                  pictures: widget.pictures[started.deck],
                   start: started.position,
                 ),
               ),
@@ -147,6 +153,7 @@ class TalkApp extends StatefulWidget {
   const TalkApp({
     required this.deck,
     this.studio,
+    this.pictures,
     this.themeMemory = const ThemeModeMemory.userFile(),
     super.key,
   });
@@ -157,6 +164,9 @@ class TalkApp extends StatefulWidget {
   /// The talk's studio file, followed live, and how to open the session
   /// that writes it; null for a talk without one.
   final TalkStudio? studio;
+
+  /// What the 3D of the talk shows first, until it is ready.
+  final StoredPictures? pictures;
 
   /// Remembers whether the talk is shown light, dark or following the
   /// system.
@@ -179,7 +189,11 @@ class _TalkAppState extends State<TalkApp> {
   Widget build(BuildContext context) => _ThemedApp(
     setting: _themeMode,
     deck: widget.deck,
-    home: TalkView(deck: widget.deck, studio: widget.studio),
+    home: TalkView(
+      deck: widget.deck,
+      studio: widget.studio,
+      pictures: widget.pictures,
+    ),
   );
 }
 
@@ -192,7 +206,13 @@ class _TalkAppState extends State<TalkApp> {
 /// disposed only after that take is kept.
 class TalkView extends StatefulWidget {
   /// Presents [deck] from [start], or where the deck starts.
-  const TalkView({required this.deck, this.studio, this.start, super.key});
+  const TalkView({
+    required this.deck,
+    this.studio,
+    this.pictures,
+    this.start,
+    super.key,
+  });
 
   /// The talk, without its studio layer.
   final Deck deck;
@@ -200,6 +220,9 @@ class TalkView extends StatefulWidget {
   /// The talk's studio file, followed live, and how to open its session,
   /// or null.
   final TalkStudio? studio;
+
+  /// What the 3D of the talk shows first, until it is ready.
+  final StoredPictures? pictures;
 
   /// Where the presentation starts, or null for the deck's own start.
   final PresentationPosition? start;
@@ -241,6 +264,12 @@ class _TalkViewState extends State<TalkView> {
     super.initState();
     _openSound();
     _exit = AppLifecycleListener(onExitRequested: _endBeforeExit);
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    widget.pictures?.forget();
   }
 
   @override
@@ -497,7 +526,12 @@ class _TalkViewState extends State<TalkView> {
     );
   }
 
-  Widget _presented() {
+  Widget _presented() => switch (widget.pictures) {
+    final pictures? => FirstPicturesScope(pictures, child: _talk()),
+    null => _talk(),
+  };
+
+  Widget _talk() {
     final deck = widget.deck;
     final start = _start;
     final live = widget.studio?.live;

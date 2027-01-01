@@ -10,6 +10,7 @@ import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/app_identity.dart";
+import "package:presentor_cli/src/standalone/app_pictures.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_timing/host.dart";
@@ -18,7 +19,8 @@ import "package:yaml/yaml.dart";
 /// The app `presentor build` builds: a copy of the launcher under
 /// `build/standalone/<name>` of the talks folder that depends only on the
 /// talks it opens, so no code, picture or sound of another talk gets into
-/// it, and that carries their studio sound as assets.
+/// it, and that carries their studio sound and the pictures their 3D opens with
+/// as assets.
 ///
 /// The copy is brought up to date on every build and keeps its own `build`
 /// folder, so a next build is quick. The launcher itself is not changed.
@@ -62,10 +64,14 @@ class StandaloneApp {
   String get path => p.join(folder.root, "build", "standalone", name);
 
   /// Brings the app up to date with the launcher and its talks, with their
-  /// sound in a form that plays on [platform].
+  /// sound in a form that plays on [platform] and the [pictures] each opens its
+  /// 3D with, by talk id.
   ///
   /// Throws a [CommandException] when it cannot be built.
-  Future<void> prepare(BuildPlatform platform) async {
+  Future<void> prepare(
+    BuildPlatform platform, {
+    Map<String, AppPictures> pictures = const {},
+  }) async {
     final missing = [
       if (_hasSpace)
         for (final runner in runnersWithoutSpace(launcher.path))
@@ -78,15 +84,18 @@ class StandaloneApp {
       );
     }
     _mirror("", _hasSpace ? const {} : _plainRunners(platform));
-    final sound = p.join(path, soundFolder);
-    if (Directory(sound).existsSync()) {
-      Directory(sound).deleteSync(recursive: true);
+    for (final folder in _assets) {
+      final old = Directory(p.join(path, folder));
+      if (old.existsSync()) old.deleteSync(recursive: true);
     }
-    await _gatherSound(sound, platform);
+    await _gatherSound(p.join(path, soundFolder), platform);
+    for (final MapEntry(key: id, value: pictures) in pictures.entries) {
+      pictures.writeInto(p.join(path, AppPictures.folder, id));
+    }
     File(p.join(path, talksFile)).writeAsStringSync(talksSource(talks));
-    File(p.join(path, "pubspec.yaml")).writeAsStringSync(
-      const JsonEncoder.withIndent("  ").convert(_pubspec(sound)),
-    );
+    File(
+      p.join(path, "pubspec.yaml"),
+    ).writeAsStringSync(const JsonEncoder.withIndent("  ").convert(_pubspec()));
     final lock = File(p.join(folder.root, "pubspec.lock"));
     if (lock.existsSync()) lock.copySync(p.join(path, "pubspec.lock"));
   }
@@ -153,7 +162,7 @@ void main() => testWidgets(
     }
   }
 
-  Map<String, Object?> _pubspec(String sound) {
+  Map<String, Object?> _pubspec() {
     final own = _yamlOf(launcher.path, "pubspec.yaml");
     final left = {
       for (final talk in folder.talks)
@@ -178,11 +187,12 @@ void main() => testWidgets(
         ...flutter,
         "assets": [
           ...?flutter["assets"] as List<Object?>?,
-          if (Directory(sound).existsSync())
-            for (final file in Directory(
-              sound,
-            ).listSync(recursive: true).whereType<File>())
-              p.posix.joinAll(p.split(p.relative(file.path, from: path))),
+          for (final folder in _assets)
+            if (Directory(p.join(path, folder)) case final made
+                when made.existsSync())
+              for (final file
+                  in made.listSync(recursive: true).whereType<File>())
+                p.posix.joinAll(p.split(p.relative(file.path, from: path))),
         ],
       },
     };
@@ -242,6 +252,9 @@ void main() => testWidgets(
     _ => value,
   };
 
+  /// The folders of assets that are made for the app.
+  static const _assets = [soundFolder, AppPictures.folder];
+
   /// What the app writes itself, at its top.
   static const _own = {
     "pubspec.yaml",
@@ -249,7 +262,7 @@ void main() => testWidgets(
     "build",
     "test",
     ".dart_tool",
-    soundFolder,
+    ..._assets,
   };
 
   /// What Flutter and the platform tools write next to the sources.

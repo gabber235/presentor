@@ -6,8 +6,10 @@ import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
 import "package:presentor_cli/src/create/space_runner_files.dart";
+import "package:presentor_cli/src/standalone/app_pictures.dart";
 import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
 void main() {
@@ -59,6 +61,7 @@ presentor: {launcher: true}
     write(
       ".dart_tool/package_graph.json",
       jsonEncode({
+        "roots": ["launcher", "shown", "secret", "kit"],
         "packages": [
           package("launcher", ["presentor", "shown", "secret"]),
           package("shown", ["kit"]),
@@ -107,6 +110,44 @@ presentor: {launcher: true}
     );
   });
 
+  test("an app carries the pictures its 3D opens with", () async {
+    final picture = File(p.join(root.path, "kept.png"))
+      ..writeAsBytesSync([1, 2]);
+    final app = appOf("shown");
+    await app.prepare(
+      BuildPlatform.web,
+      pictures: {
+        "shown": AppPictures("a", {"front/0/room": picture}),
+      },
+    );
+    Map<String, Object?> pubspec() =>
+        jsonDecode(File(p.join(app.path, "pubspec.yaml")).readAsStringSync())
+            as Map<String, Object?>;
+    List<Object?> assets() => (pubspec()["flutter"]! as Map)["assets"]! as List;
+    final index = FirstPictureIndex.fromJson(
+      jsonDecode(
+        File(
+          p.join(app.path, AppPictures.folder, "shown", FirstPictureIndex.file),
+        ).readAsStringSync(),
+      ),
+    );
+    expect(index.stamp, "a", reason: "The app knows what they belong to");
+    final file = "${AppPictures.folder}/shown/${index.files["front/0/room"]}";
+    expect(File(p.join(app.path, file)).readAsBytesSync(), [
+      1,
+      2,
+    ], reason: "The picture goes along");
+    expect(assets(), contains(file), reason: "Flutter should put it in");
+
+    await app.prepare(BuildPlatform.web);
+    expect(
+      Directory(p.join(app.path, AppPictures.folder)).existsSync(),
+      isFalse,
+      reason: "A talk without 3D has nothing of the kind",
+    );
+    expect(assets(), isEmpty, reason: "Nothing is left of it");
+  });
+
   group("in a folder that also has a talk with 3D", () {
     void writeRunners(Map<String, String> files) {
       for (final MapEntry(key: path, value: text) in files.entries) {
@@ -123,6 +164,36 @@ presentor: {launcher: true}
       );
       folder = TalksFolder.read(root.path);
     }
+
+    test("only the talk with 3D looks for pictures to open with", () {
+      useSpace();
+      write(
+        ".dart_tool/package_config.json",
+        jsonEncode({
+          "configVersion": 2,
+          "flutterVersion": "1.0.0",
+          "packages": [
+            for (final (name, path) in [
+              ("launcher", "launcher"),
+              ("shown", "talks/shown"),
+              ("secret", "talks/secret"),
+              ("kit", "kits/kit"),
+              ("presentor", "framework"),
+              ("secret_tool", "tool"),
+            ])
+              {"name": name, "rootUri": "../$path", "packageUri": "lib/"},
+          ],
+        }),
+      );
+      expect(folder.firstPictureStamps(folder.talks).keys, [
+        "secret",
+      ], reason: "A flat talk has no cost of them, not even a stamp");
+      expect(
+        folder.firstPictureStamps([folder.talk("shown")!]),
+        isEmpty,
+        reason: "Nothing of the kind is handed to an app of a flat talk",
+      );
+    });
 
     test("a flat talk gets the plain runner on every desktop", () async {
       useSpace();

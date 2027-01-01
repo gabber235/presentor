@@ -6,6 +6,7 @@ import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
+import "package:presentor_cli/src/standalone/app_pictures.dart";
 import "package:presentor_cli/src/standalone/standalone_app.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
@@ -28,6 +29,9 @@ Future<void> runRun(List<String> arguments) async {
         folder.talks,
         p.join(launcher.path, "build"),
         root: folder.root,
+        firstPictures: folder.firstPictureStamps(
+          talk == null ? folder.talks : [talk],
+        ),
       ),
       ...flags,
     ], folder: launcher.path),
@@ -40,8 +44,10 @@ Future<void> runRun(List<String> arguments) async {
 /// and copies it to `build/apps/<talk>/<platform>` named after the talk.
 /// Without a talk it builds the launcher with every talk.
 ///
-/// The app holds only the talks it opens and the studio sound they play live
-/// ([StandaloneApp]). Audio that is missing stops the build.
+/// The app holds only the talks it opens, the studio sound they play live
+/// ([StandaloneApp]) and the pictures their 3D opens with ([AppPictures]),
+/// which are made anew when they are missing or the talk has changed. Audio
+/// that is missing stops the build.
 ///
 /// For the web the copy is a folder to put on any host, in any folder there:
 /// it holds only what a browser asks for and says which talk it is, also
@@ -66,7 +72,8 @@ Future<void> runBuild(List<String> arguments) async {
   );
   final flutter = HostProgram.flutter();
   await flutter.output(["pub", "get"], launcher.path);
-  await standalone.prepare(platform);
+  final pictures = await AppPictures.gather(folder, launcher, talks);
+  await standalone.prepare(platform, pictures: pictures);
 
   final page = web == null ? null : WebBuild.pageOf(launcher, talk);
   final code = await flutter.found(
@@ -74,7 +81,14 @@ Future<void> runBuild(List<String> arguments) async {
       "build",
       platform.name,
       if (talk != null) "--dart-define=TALK=${talk.id}",
-      ...launcherDefines(talks, p.join(standalone.path, "build")),
+      ...launcherDefines(
+        talks,
+        p.join(standalone.path, "build"),
+        firstPictures: {
+          for (final MapEntry(key: id, value: pictures) in pictures.entries)
+            id: pictures.stamp,
+        },
+      ),
       ...flags,
     ], folder: standalone.path),
   );
@@ -168,8 +182,10 @@ const launcherDefinesFile = "presentor_launcher.json";
 /// define: per talk id, its studio layer as JSON ([StudioLayer.toJson]),
 /// its settings, sounds and clips. With the [root] of the talks folder, for
 /// a launcher that runs from it, it holds that too (`TALKS_ROOT`), and the
-/// folder of each talk by id as JSON (`PRESENTOR_TALKS`). Returns the flag
-/// that hands the file to `flutter run` or `flutter build`, or none when
+/// folder of each talk by id as JSON (`PRESENTOR_TALKS`). With
+/// [firstPictures], what stands for the sources of each talk with 3D by id, it
+/// holds that as JSON too (`PRESENTOR_FIRST_PICTURES`). Returns the flag that
+/// hands the file to `flutter run` or `flutter build`, or none when
 /// there is nothing to tell.
 ///
 /// Throws a [StudioFileException] when a talk's studio file cannot be
@@ -179,7 +195,12 @@ const launcherDefinesFile = "presentor_launcher.json";
 /// have no studio file to read; the launcher on a desktop reads each talk's
 /// file itself, live. Nothing is written into a talk, so no copy of
 /// the file can go stale.
-List<String> launcherDefines(List<Talk> talks, String build, {String? root}) {
+List<String> launcherDefines(
+  List<Talk> talks,
+  String build, {
+  String? root,
+  Map<String, String> firstPictures = const {},
+}) {
   final layers = {
     for (final talk in talks)
       if (talk.readStudio((store) => store.layer) case final layer
@@ -188,6 +209,8 @@ List<String> launcherDefines(List<Talk> talks, String build, {String? root}) {
   };
   final defines = {
     if (layers.isNotEmpty) "PRESENTOR_STUDIO": jsonEncode(layers),
+    if (firstPictures.isNotEmpty)
+      "PRESENTOR_FIRST_PICTURES": jsonEncode(firstPictures),
     if (root != null) ...{
       "TALKS_ROOT": root,
       "PRESENTOR_TALKS": jsonEncode({
