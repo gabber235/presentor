@@ -193,17 +193,23 @@ import "package:presentor_3d/$part.dart";
 
     test("follows what one file exports from another", () {
       final plan = planAfter("lib/src/clock.dart", draft: true);
-      expect(plan["core"], "true", reason: "Its test uses the file through two");
+      expect(
+        plan["core"],
+        "true",
+        reason: "Its test uses the file through two",
+      );
       expect(plan["packages"], "[]", reason: "No package uses it");
     });
 
     test("runs of the 3D only the jobs with a test of the change", () {
-      final plan = planAfter("packages/presentor_3d/lib/light.dart", draft: true);
-      expect(
-        jsonDecode(plan["space_jobs"]!),
-        ["light 1/2", "light 2/2"],
-        reason: "The test of the sky does not use it",
+      final plan = planAfter(
+        "packages/presentor_3d/lib/light.dart",
+        draft: true,
       );
+      expect(jsonDecode(plan["space_jobs"]!), [
+        "light 1/2",
+        "light 2/2",
+      ], reason: "The test of the sky does not use it");
     });
 
     test("counts what nothing imports for its whole package", () {
@@ -211,11 +217,11 @@ import "package:presentor_3d/$part.dart";
         "packages/presentor_3d/shaders/sky.frag",
         draft: true,
       );
-      expect(
-        jsonDecode(plan["space_jobs"]!),
-        ["light 1/2", "light 2/2", "other"],
-        reason: "Any test of the package can draw with a shader",
-      );
+      expect(jsonDecode(plan["space_jobs"]!), [
+        "light 1/2",
+        "light 2/2",
+        "other",
+      ], reason: "Any test of the package can draw with a shader");
     });
 
     test("runs everything for a change to the lockfile", () {
