@@ -93,8 +93,10 @@ class Stage {
     while (space.isDrawing) {
       await Future<void>.delayed(1.ms);
     }
+    space.isWatched = true;
     await tester.pump(const Duration(milliseconds: 16));
     await _look();
+    space.isWatched = false;
   });
 
   /// Lets pages, pictures and light come to rest.

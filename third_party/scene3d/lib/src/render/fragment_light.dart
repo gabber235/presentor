@@ -65,6 +65,22 @@ class FragmentLight {
   int _edge = 0;
   int _frames = 0;
 
+  /// For how many frames the shapes have been as the rays found them, up to
+  /// the number in which each ray is shot again.
+  int _sameShapes = 0;
+
+  /// Where the probes were in the last frame, and how far their rays reached.
+  (Vector3, Vector3, double)? _place;
+
+  /// The texture that holds how far away everything is from each probe, or null
+  /// when something has changed since.
+  gpu.Texture? _measured;
+
+  void _forgetDistances() {
+    _sameShapes = 0;
+    _measured = null;
+  }
+
   /// Hands over other materials for the next frame. The light goes on from what
   /// it was.
   set materials(Float32List value) {
@@ -197,6 +213,7 @@ class FragmentLight {
 
   void _upload() {
     if (_stillTexture == null) {
+      _forgetDistances();
       final data = _pack([_still.nodes, _still.triangles, _materials]);
       _stillTexture = _texture(data.length ~/ 4 ~/ _wide)
         ..overwrite(ByteData.sublistView(data));
@@ -207,6 +224,7 @@ class FragmentLight {
     final moving = _moving;
     if (moving == null || !_movingChanged) return;
     _movingChanged = false;
+    _forgetDistances();
     _frame++;
     final data = _pack([moving.nodes, moving.triangles]);
     final slot = _frame % _movingTextures.length;
@@ -231,6 +249,7 @@ class FragmentLight {
     _edge = edge;
     _frames = 0;
     _bounceReady = false;
+    _forgetDistances();
     _targets.forEach(_release);
     gpu.Texture target(int width, int height) => gpu.gpuContext.createTexture(
       gpu.StorageMode.devicePrivate,
@@ -388,7 +407,8 @@ class FragmentLightPass extends RenderGraphPass {
       light
         .._bounceReady = false
         .._frames = 0
-        .._random = math.Random(1);
+        .._random = math.Random(1)
+        .._forgetDistances();
     }
     final edge = light._edge;
     final (rowStart, rowEnd) = field.peekScheduleRows(field.probeUpdateBudget);
@@ -409,6 +429,25 @@ class FragmentLightPass extends RenderGraphPass {
     final all = sets == 1 || (rounds > 0 && light._frames <= rounds);
     final set = all ? -1 : light._frames % sets;
     light._frames++;
+    // How far a ray reaches only depends on the shapes, so once each has been
+    // shot among them the distances stay what they are.
+    final repeats =
+        LightTuning.turns == 1 &&
+        !light.relocates &&
+        rowStart == 0 &&
+        rowEnd >= layout.tileRows;
+    final place = (
+      placement.spacing.clone(),
+      placement.anchor.clone(),
+      placement.maxProbeDistance,
+    );
+    if (light._place != place) light._forgetDistances();
+    light._place = place;
+    light._sameShapes = !repeats
+        ? 0
+        : all
+        ? sets
+        : math.min(light._sameShapes + 1, sets);
     final spacing = placement.spacing;
     final anchor = placement.anchor;
     final counts = layout.resolution;
@@ -579,12 +618,18 @@ class FragmentLightPass extends RenderGraphPass {
       kIrradianceInterior,
       false,
     );
-    gather(
-      field.depthAccumulator!,
-      IrradianceFieldLayout.depthTile,
-      kDepthMomentInterior,
-      true,
-    );
+    final distances = field.depthAccumulator!;
+    if (!repeats || !identical(light._measured, distances)) {
+      gather(
+        distances,
+        IrradianceFieldLayout.depthTile,
+        kDepthMomentInterior,
+        true,
+      );
+      light._measured = light._sameShapes == sets && slices == 1
+          ? distances
+          : null;
+    }
     _draw(
       commands,
       transients,

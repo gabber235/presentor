@@ -212,10 +212,13 @@ class ReflectionProbeComponent extends Component {
   }
 
   /// Forgets what was captured, also the faces of a time-sliced capture that
-  /// is under way, so the next frame captures all six faces as the first did.
-  void discardCapture() {
+  /// is under way, so the next capture takes all six faces as the first did.
+  /// That one comes with the next frame, or with [waits] when [refreshMode]
+  /// asks for it.
+  void discardCapture({bool waits = false}) {
     internalClearCapture();
     internalTimeSliceFaceIndex = 0;
+    if (waits) _capturePending = false;
   }
 
   /// Drops references to captured environment textures and marks the probe for

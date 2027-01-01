@@ -116,7 +116,8 @@ class SpaceScene {
   /// Brings every solid, the camera and the light to where they are now. While
   /// it [isMoving] a page is drawn anew only when it changes or is far too
   /// coarse, as that may take longer than a frame. While it [takesTurns] the
-  /// heavy parts of the light come one at a time over the pictures. Where it
+  /// heavy parts of the light come one at a time over the pictures. One that
+  /// [standsAlone] is a still, which [startAnew] came before. Where it
   /// [isExact] the light follows even what cannot be seen.
   /// [dotsPerUnit] is how many dots of the screen one unit of the engine
   /// covers in the middle of the picture.
@@ -130,6 +131,7 @@ class SpaceScene {
     ((double, double, double), (double, double, double))? within,
     bool isMoving = false,
     bool takesTurns = false,
+    bool standsAlone = false,
     bool isExact = false,
   }) {
     if (within == null) {
@@ -172,7 +174,12 @@ class SpaceScene {
               (stance.shape, _sink * stance.toSpace as Matrix4),
         ],
         room: _roomBox,
-        waits: _mirror(light, stances, takesTurns: takesTurns),
+        waits: _mirror(
+          light,
+          stances,
+          takesTurns: takesTurns,
+          standsAlone: standsAlone,
+        ),
         isExact: isExact,
       );
     }
@@ -296,6 +303,7 @@ class SpaceScene {
     Light light,
     Iterable<Stance> stances, {
     required bool takesTurns,
+    required bool standsAlone,
   }) {
     final room = _room;
     if (room == null) return false;
@@ -310,7 +318,10 @@ class SpaceScene {
     }
     _step = takesTurns ? 1 : 3;
     final turn = _toMirror % 3;
-    room.refreshMode = isMirroring && (turn == 1 || !takesTurns)
+    final isDue = standsAlone
+        ? _toMirror == _lastSide || _toMirror > _lastSide && _showsMirrors
+        : turn == 1 || !takesTurns;
+    room.refreshMode = isMirroring && isDue
         ? ReflectionProbeRefreshMode.everyFrame
         : ReflectionProbeRefreshMode.onDemand;
     return isMirroring && takesTurns && turn != 0;
@@ -318,14 +329,24 @@ class SpaceScene {
 
   int _step = 1;
 
+  /// How many pictures a still has left when the last round of six sides of its
+  /// room is complete. The sides of one more round would never be seen.
+  static const _lastSide = 18;
+
+  /// Whether anything is smooth enough to show the room. Without that one look
+  /// at the room is enough, as nothing in it shows an earlier one.
+  bool get _showsMirrors => _bodies.values.any((it) => it.isMirror);
+
   /// Forgets the light, the mirrors and the drawing order of the pictures
   /// before, so that the next one starts as the first one did and never shows
-  /// what was drawn earlier.
-  void startAnew() {
+  /// what was drawn earlier. In [light] that bounces the room only takes its
+  /// picture when that is of use.
+  void startAnew(Light light) {
     _scene
       ..invalidateGlobalIllumination()
-      ..resetDrawOrder();
-    _room?.discardCapture();
+      ..resetDrawOrder()
+      ..holdShadows();
+    _room?.discardCapture(waits: !light.isFlat);
     _mirrored = null;
   }
 
@@ -333,10 +354,14 @@ class SpaceScene {
   /// card is late, and those are no turn of the room that mirrors itself.
   void hasDrawn() {
     if (isMirroring) _toMirror = max(0, _toMirror - _step);
+    if (!isMirroring) _scene.releaseShadows();
   }
 
   /// Whether a room still takes pictures of itself.
   bool get isMirroring => _toMirror > 0;
+
+  /// Whether it still does after the next picture.
+  bool get mirrorsOn => _toMirror > _step;
 
   static const _cells = 600;
 
@@ -452,13 +477,23 @@ class SpaceScene {
     }
   }
 
-  /// Draws the solids for [presenter] with [ratio] dots per pixel.
-  void present(ViewPresenter presenter, double ratio) => _scene.presentView(
-    _camera!,
-    presenter,
-    viewport: presenter.bounds,
-    pixelRatio: ratio,
-  );
+  /// Draws the solids for [presenter] with [ratio] dots per pixel. Of one that
+  /// [isUnseen] only the light and the mirrors are worked out, which the
+  /// pictures after it go on from.
+  void present(
+    ViewPresenter presenter,
+    double ratio, {
+    required bool isUnseen,
+  }) {
+    _scene
+      ..isUnseen = isUnseen
+      ..presentView(
+        _camera!,
+        presenter,
+        viewport: presenter.bounds,
+        pixelRatio: ratio,
+      );
+  }
 
   /// Something flat stands among the solids, so the picture has to say how
   /// far away everything is; [asked] is called when it did not yet.
@@ -544,6 +579,16 @@ class _Body {
 
   /// Whether a model of it is still on its way.
   bool get isLoading => _models.any((it) => it.isLoading);
+
+  /// Whether a part of it may be smooth enough to show what stands around it, as
+  /// the engine has it: from a roughness of .4 on nothing of the room is left.
+  /// Grain makes patches smoother, and a model has its own materials.
+  bool get isMirror =>
+      _models.isNotEmpty ||
+      _pieces.any((it) {
+        final surface = it.piece.surface;
+        return surface.rough < .4 || surface.grain != null;
+      });
 
   /// Why a model of it is not there, or null.
   Object? get error => _models.map((it) => it.error).nonNulls.firstOrNull;

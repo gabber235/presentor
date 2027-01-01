@@ -31,6 +31,16 @@ The settings of `LightTuning` start at the values of the original, except where 
 - `dimsMirror`: rough surfaces mirror less where little light arrives.
 - `lens`, `edgeFinish`, `Scene.toneMappingStrength` (`resolve_pass.dart`, `resolve_info.dart`, `flutter_scene_resolve.frag`): soften the finest edges, choose the last edge filter, and fade the tone mapping out for a picture that has to match flat colors.
 
+## Less work for the same picture
+
+Each of these gives the same dots as the work it leaves out.
+
+- `sky_mix.dart`, always: how much each color of a gradient sky counts is baked once for all skies, and again when the graphics context is lost.
+- `fragment_light.dart`, always: how far everything is from the probes is measured again only when a shape or the field has moved.
+- `Scene.isUnseen` (`scene.dart`): for pictures that nobody looks at, which only bring the light and the mirrors further. What their views show is not drawn.
+- `Scene.holdShadows`, `Scene.releaseShadows` (`scene.dart`, `shadow_pass.dart`): while nothing that throws a shadow changes, what a probe captures draws its shadows once for each side.
+- `ReflectionProbeComponent.discardCapture` takes `waits`: the next capture then comes when `refreshMode` asks for it, not with the next frame.
+
 ## Lamps in the dark
 
 - `Scene.filmStrength` (`scene.dart`, `resolve_pass.dart`, `resolve_info.dart`, `flutter_scene_resolve.frag`, `tone_mapping.glsl`): fades to a tone curve that exposes the picture as film does, for scenes with little light.

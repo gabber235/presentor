@@ -801,6 +801,19 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   bool get _isSettling =>
       _unsettled > 0 || _settlesMirror && (_scene?.isMirroring ?? false);
 
+  /// Whether the light still has to settle after the next picture too.
+  bool _settlesOn(SpaceScene scene) =>
+      _unsettled > 1 || _settlesMirror && scene.mirrorsOn;
+
+  /// Whether the last picture only brought the light further. An export waits
+  /// for the one after which the light is at rest, so it alone is drawn.
+  bool _isUnseen = false;
+
+  /// Whether a test looks at every picture, also while the light of an export
+  /// still settles.
+  @visibleForTesting
+  bool isWatched = false;
+
   /// Whether the mirrors of a room settle with the rest after a jump, instead
   /// of a little with every picture as they do in a move.
   bool get _settlesMirror => _screen.use != DrawnFor.film || _isAnew;
@@ -1111,7 +1124,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
 
   void _paintSolids(Canvas canvas, Offset offset) {
     final picture = _picture;
-    if (picture == null || _drawn == null) return;
+    if (picture == null || _drawn == null || _isUnseen) return;
     canvas.drawImageRect(
       picture,
       Offset.zero & Size(picture.width.toDouble(), picture.height.toDouble()),
@@ -1155,6 +1168,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         (solid) => _views.containsKey(solid) ? pictureOf(solid) : null,
         isMoving: _screen.isLive && _drawn != null,
         takesTurns: _drawn != null && (_screen.isLive || !_settlesMirror),
+        standsAlone: _screen.use == DrawnFor.still,
         isExact: !_screen.isLive,
         dotsPerUnit: ratio * size.height / now.view.height,
         page: size,
@@ -1175,7 +1189,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     }
     final standsAlone =
         _screen.use == DrawnFor.still && !identical(now, _drawn);
-    if (standsAlone) scene.startAnew();
+    if (standsAlone) scene.startAnew(now.light);
     if (standsAlone || now.isFarFrom(_drawn)) {
       _unsettled = _settling;
       _isAnew = true;
@@ -1184,7 +1198,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _owes = true;
     if (!_canShow && error == null) return;
     _asDrawn = now;
-    scene.present(this, ratio);
+    _isUnseen = !_screen.isLive && !isWatched && _settlesOn(scene);
+    scene.present(this, ratio, isUnseen: _isUnseen);
     if (tellPace != null) {
       _card.look();
       whenCardIsDone(tellPace);
@@ -1219,18 +1234,24 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     unawaited(_warmUp(scene));
   }
 
+  /// A still starts anew and nobody waits for it, so it only needs the next
+  /// frame: what the card has to build comes with its first picture.
   Future<void> _warmUp(SpaceScene scene) async {
     _isWarming = true;
     try {
-      await scene.warmUp(
-        _screen.isLive
-            ? () {
-                _slices++;
-                _card.look();
-                return _breath();
-              }
-            : null,
-      );
+      if (_screen.use != DrawnFor.still) {
+        await scene.warmUp(
+          _screen.isLive
+              ? () {
+                  _slices++;
+                  _card.look();
+                  return _breath();
+                }
+              : null,
+        );
+      } else {
+        await null;
+      }
       _isWarm = true;
     } on Object catch (error, stack) {
       if (identical(_scene, scene)) _fail(error, stack);
@@ -1291,9 +1312,9 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     final scene = _scene;
     final picture = _picture;
     if (scene == null || picture == null || _drawn == null) return;
-    scene
-      ..wantAway(pageChanged)
-      ..paintNearer(canvas, size, picture, away - _onSurface);
+    scene.wantAway(pageChanged);
+    if (_isUnseen) return;
+    scene.paintNearer(canvas, size, picture, away - _onSurface);
   }
 
   /// How far behind a surface, in engine units, a flat thing still is on it,
