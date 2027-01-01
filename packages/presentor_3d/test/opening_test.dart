@@ -787,23 +787,24 @@ void main() {
           width: _size.width,
         );
 
-    for (final (what, deck) in [
-      ("keeps secrets", show.deck.copyWith(secrets: true)),
+    for (final (what, why, deck) in [
+      ("keeps secrets", "secrets", show.deck.copyWith(secrets: true)),
       (
         "opens without 3D",
+        "3D scene",
         _Show(tester, [const _Title(), _Opens(_Room("room"))], _Kept()).deck,
       ),
     ]) {
       final none = await make("old", deck);
       expect(none.has, isFalse, reason: "The talk $what");
-      expect(none.said, startsWith("none, as"), reason: "It says why");
+      expect(none.said, contains(why), reason: "It says why");
       expect(file.read(), isNull, reason: "The talk $what");
     }
 
     Future<void> makesNew(String stamp, String why) async {
       final made = await make(stamp);
       expect(made.has, isTrue, reason: made.said);
-      expect(made.said, contains("new"), reason: why);
+      expect(made.said, "It is new.", reason: why);
       expect(file.read()?.stamp, stamp, reason: "It is that of this app");
     }
 
@@ -811,7 +812,7 @@ void main() {
     final old = file.file.readAsBytesSync();
     final again = await make("old");
     expect(again.has, isTrue, reason: again.said);
-    expect(again.said, contains("still right"), reason: "It is there");
+    expect(again.said, "It is up to date.", reason: "It is there");
     expect(file.file.readAsBytesSync(), old, reason: "Nothing is made anew");
     file.file.writeAsBytesSync(old.sublist(0, old.length ~/ 2));
     await makesNew("old", "The file was broken");

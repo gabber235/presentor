@@ -85,6 +85,7 @@ Future<void> runBuild(List<String> arguments) async {
     talks,
     stamps,
     flags: [...defines, ...flags.defines],
+    opens: talk,
   );
   await standalone.prepare(platform, pictures: pictures);
 
@@ -102,8 +103,8 @@ Future<void> runBuild(List<String> arguments) async {
   final now = folder.pictureStamps(talks, flags);
   if (pictures.keys.any((id) => now[id] != stamps[id])) {
     throw CommandException(
-      "$name changed while it was built, so the picture it opens with may be "
-      "of before. Build it again.",
+      "$name changed during the build. Its opening picture may be out of date. "
+      "Build again.",
     );
   }
   final app = BuiltApp.of(
