@@ -11,7 +11,10 @@ void main() {
   setUp(() => folder = Directory.systemTemp.createTempSync(r"start $one"));
   tearDown(() => folder.deleteSync(recursive: true));
 
-  final program = p.join(Directory.systemTemp.path, "starting_command_$pid.dill");
+  final program = p.join(
+    Directory.systemTemp.path,
+    "starting_command_$pid.dill",
+  );
   setUpAll(() async {
     final made = await Process.run(Platform.resolvedExecutable, [
       ...["compile", "kernel", "-o", program],
@@ -30,7 +33,10 @@ void main() {
   /// Another command that has the start, for [fills] unless it is stopped.
   Future<Process> holder(Duration fills) async {
     final process = await other(fills: fills);
-    addTearDown(process.kill);
+    addTearDown(() async {
+      process.kill();
+      await process.exitCode;
+    });
     final said = await process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
