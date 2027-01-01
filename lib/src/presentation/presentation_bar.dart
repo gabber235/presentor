@@ -80,7 +80,7 @@ class _DockControls extends StatelessWidget {
         ),
         ...tool.drawingButtons(
           ink: ink,
-          slide: presentor.currentSlideIndex,
+          slide: () => presentor.currentSlideIndex,
           invoke: invoke,
         ),
         const DockSeparator(),

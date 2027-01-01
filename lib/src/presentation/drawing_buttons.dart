@@ -4,12 +4,13 @@ import "package:presentor/presentor.dart";
 /// The buttons of the tools a presenter draws and points with.
 extension DrawingButtons on PresenterTool? {
   /// The dock buttons of the pen and the laser, with this tool chosen, and
-  /// between them the one that clears the drawing of [slide] in [ink], while
-  /// the pen is chosen or there is one. Each sends the intent of its key to
-  /// [invoke].
+  /// between them the one that clears the drawing in [ink], while the pen is
+  /// chosen or the slide [slide] gives has one. It asks for the slide at each
+  /// change of the ink, since a bar can stay as it is while the slide changes.
+  /// Each sends the intent of its key to [invoke].
   List<Widget> drawingButtons({
     required SlideInk? ink,
-    required int slide,
+    required int Function() slide,
     required void Function(Intent intent) invoke,
   }) => [
     DockButton(
@@ -23,7 +24,7 @@ extension DrawingButtons on PresenterTool? {
       ListenableBuilder(
         listenable: ink,
         builder: (context, _) {
-          if (this != PresenterTool.pen && ink.strokesOf(slide).isEmpty) {
+          if (this != PresenterTool.pen && ink.strokesOf(slide()).isEmpty) {
             return const SizedBox.shrink();
           }
           return DockButton(

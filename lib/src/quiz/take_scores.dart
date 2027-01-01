@@ -65,7 +65,8 @@ class TakeScores implements TakeSource {
     var held = _byId(keeper.value);
     final outcomes = <AwardId, String>{};
     void changed() {
-      final now = _byId(keeper.value);
+      final scores = keeper.value;
+      final now = _byId(scores);
       for (final id in held.keys) {
         if (now.containsKey(id)) continue;
         recorder.accept(
@@ -80,7 +81,7 @@ class TakeScores implements TakeSource {
           operation: TakeScores.award,
           motion: {
             "length": celebrationLength.inMicroseconds,
-            "face": ?keeper.value.faceIndexOf(award),
+            "face": ?scores.faceIndexOf(award),
           },
           result: resultOf(award),
         );

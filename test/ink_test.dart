@@ -213,6 +213,45 @@ void main() {
     );
   });
 
+  testWidgets("a view of its own offers to clear the slide it is on", (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(960, 540)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final presentor = Presentor(
+      signals: Signals(),
+      slides: const [_Slide(1), _Slide(2)],
+    );
+    addTearDown(presentor.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PresentationData(
+          presentor: presentor,
+          signals: presentor.signals,
+          child: PresentationView(
+            presentor: presentor,
+            fullscreen: _Fullscreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tapAt(const Offset(100, 520));
+    await tester.pump(300.ms);
+    presentor.jumpTo(const PresentationPosition(1));
+    await tester.pump();
+    tester.ink.startStroke(1, const Offset(12, 14));
+    await tester.pump();
+    expect(
+      find.tooltip("Clear drawing (C)"),
+      findsOneWidget,
+      reason: "The bar should look at the slide shown now",
+    );
+    await tester.pump(3.seconds);
+  });
+
   testWidgets("Escape puts the tool away before leaving fullscreen", (
     tester,
   ) async {

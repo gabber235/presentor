@@ -26,7 +26,7 @@ void main() {
               contains('"again"'),
               contains('withId("...")'),
               isNot(contains("_SlideWithId")),
-              isNot(contains("_Scripted")),
+              isNot(contains("ScriptedSlide")),
             ),
           ),
         ),

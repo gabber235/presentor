@@ -56,8 +56,10 @@ class Quiz extends PresentationExtension with QuizOutcomes {
   }
 
   @override
-  Iterable<SoundTrack> liveEffects(Deck deck) =>
-      players.isEmpty ? const [] : _landings(deck).map((it) => it.$2);
+  Iterable<SoundTrack> liveEffects(Deck deck) sync* {
+    if (players.isEmpty) return;
+    yield* _landings(deck).map((it) => it.$2);
+  }
 
   @override
   Map<SoundTrack, String> recurringEffects(Deck deck) => {

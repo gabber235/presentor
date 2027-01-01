@@ -44,7 +44,7 @@ void main() {
 
         expect(
           signals.read(intSignal),
-          equals(42),
+          allOf(isA<int>(), equals(42)),
           reason: "Int signal should return correct integer value",
         );
         expect(

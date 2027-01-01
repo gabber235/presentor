@@ -89,7 +89,7 @@ class PresenterToolbar extends StatelessWidget {
           const DockSeparator(),
           ...audience.tool.drawingButtons(
             ink: ink,
-            slide: slide,
+            slide: () => slide,
             invoke: invoke,
           ),
           const LiveSoundButtons(),

@@ -296,15 +296,16 @@ sealed class ReactiveSignalData<T> extends SignalData<T> {
     T Function(DerivedSignals read) work,
   ) {
     final read = DerivedSignals(signals: signals);
-    value = work(read);
-    final before = dependencies;
-    dependencies = read.dependencies;
-    return ComputeResult(
-      value,
-      dependencies: dependencies,
-      additionalDependencies: dependencies.difference(before),
-      removedDependencies: before.difference(dependencies),
+    final made = work(read);
+    value = made;
+    final result = ComputeResult(
+      made,
+      dependencies: read.dependencies,
+      additionalDependencies: read.dependencies.difference(dependencies),
+      removedDependencies: dependencies.difference(read.dependencies),
     );
+    dependencies = read.dependencies;
+    return result;
   }
 }
 
