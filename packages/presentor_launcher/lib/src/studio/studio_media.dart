@@ -702,8 +702,7 @@ class _MediaState extends State<_Media> {
               if (e is KeyDownEvent) _play(chosen);
             } else if (key == LogicalKeyboardKey.keyI ||
                 key == LogicalKeyboardKey.keyO) {
-              if (HardwareKeyboard.instance.isAltPressed &&
-                  key == LogicalKeyboardKey.keyI) {
+              if (HardwareKeyboard.instance.isAltPressed) {
                 editor.currentState?.clear();
               } else {
                 editor.currentState?.mark(

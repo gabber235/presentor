@@ -368,6 +368,29 @@ void main() {
     );
   });
 
+  testWidgets("Alt I and Alt O clear the source marks in Media", (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(_key("browser:media"));
+    await tester.pumpAndSettle();
+    await tester.tap(_key("media:row:${talk.voice.hash}"));
+    await tester.pumpAndSettle();
+    for (final key in [LogicalKeyboardKey.keyI, LogicalKeyboardKey.keyO]) {
+      studio.markSource(talk.voice, 50.ms, 150.ms);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(
+        studio.sourceRange(talk.voice),
+        isNull,
+        reason: "${key.keyLabel} with Alt should clear, as in the browser",
+      );
+    }
+  });
+
   testWidgets("Media sorts by duration and auditions the keyboard selection", (
     tester,
   ) async {
