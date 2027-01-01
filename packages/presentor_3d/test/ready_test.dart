@@ -161,6 +161,31 @@ void main() {
     );
   }, timeout: roomTime);
 
+  testWidgets("a still stays as it is once it is ready", (tester) async {
+    final shown = await show(tester, 0);
+    await tester.waitUntilReady(shown);
+    final space = RenderSpace.of(shown)!;
+    var more = 0;
+    space.onDrawn = () => more++;
+    for (var frame = 0; frame < 5; frame++) {
+      space.markNeedsPaint();
+      await tester.runAsync(() async {
+        await tester.pump();
+        await Future<void>.delayed(50.ms);
+      });
+    }
+    expect(
+      more,
+      0,
+      reason: "Each picture more would take the light a little further",
+    );
+    expect(
+      tester.binding.hasScheduledFrame,
+      isFalse,
+      reason: "A still that is ready should ask for no more frames",
+    );
+  }, timeout: roomTime);
+
   testWidgets("a page is as fine in a still whatever was drawn before it", (
     tester,
   ) async {

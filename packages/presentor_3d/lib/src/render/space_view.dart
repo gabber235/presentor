@@ -769,6 +769,10 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   int _unsettled = _settling;
   static const _settling = 48;
 
+  /// How many pictures a still takes, never more or fewer: the light goes on a
+  /// little with each. Stored pictures have to be redrawn when this changes.
+  static const _forStill = _settling + 1;
+
   /// Whether the card has built what it needs, so nothing stops when the
   /// solids come.
   bool get isWarm => _isWarm;
@@ -829,6 +833,10 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       !_owes &&
       identical(_drawn, _now) &&
       !_isSettling;
+
+  /// Whether a still is as it stays. With more pictures it would depend on how
+  /// often it was asked for.
+  bool get _isTaken => _screen.use == DrawnFor.still && _isDone && !isWatched;
 
   /// Whether the card still works on the last picture of an export. The next
   /// one waits for it: a queue of them would hold up everything else that is
@@ -1085,7 +1093,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (!_isWarm) return _warm(scene);
     if (_screen.isLive) _endBetween ??= _presentor?.playBetweenFrames();
     if (_isTurn) _draw(scene, now);
-    if (_drawn == null) return;
+    if (_drawn == null || _isTaken) return;
     if (_rest <= _settling || scene.isMirroring || !identical(_drawn, now)) {
       return _goOn();
     }
@@ -1131,7 +1139,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _ when _drawn == null => true,
     DrawnFor.audience => _refresh++ % Pace.shared.step.every == 0,
     _ when _isDrawing => false,
-    DrawnFor.still || DrawnFor.glance => true,
+    DrawnFor.still => !_isTaken,
+    DrawnFor.glance => true,
     DrawnFor.film => !_isDone || _drawnAt != _frameTime,
   };
 
@@ -1174,7 +1183,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
         _screen.use == DrawnFor.still && !identical(now, _drawn);
     if (standsAlone) scene.startAnew(now.light);
     if (standsAlone || now.isFarFrom(_drawn)) {
-      _unsettled = _settling;
+      _unsettled = standsAlone ? _forStill : _settling;
       _isAnew = true;
     }
     _bring(scene, now, ratio);
