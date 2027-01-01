@@ -1,4 +1,5 @@
-@TestOn("!windows")
+/// The plan is only made on Linux: it needs a newer bash than a Mac has.
+@TestOn("linux")
 library;
 
 import "dart:convert";
