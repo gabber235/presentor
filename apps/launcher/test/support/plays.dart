@@ -25,17 +25,19 @@ extension on WidgetTester {
 
 /// Adds a test that plays every stage of every slide of [deck], the talk
 /// [id], as an audience sees it, and looks up every image it showed.
-/// [onStage] looks at each stage once it has played a second.
+/// [onStage] looks at each stage once it has played a second, in a window of
+/// [size].
 void testPlays(
   String id,
   Deck deck, {
   Future<void> Function(WidgetTester tester)? onStage,
   Timeout? timeout,
+  Size size = const Size(1920, 1080),
 }) {
   testWidgets("plays every slide of $id and bundles its images", (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
