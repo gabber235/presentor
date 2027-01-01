@@ -652,6 +652,24 @@ void main() {
     );
   });
 
+  test("a jump to the next stage cuts what the stage left still had", () async {
+    final show = _Show(slides: const [_Hall()])..watched();
+    await show.run(() async {
+      await show.play(3.seconds);
+      await show.press(show.presentor.nextStage);
+      await show.play(100.ms);
+      await show.press(
+        () => show.presentor.jumpTo(const PresentationPosition(0, 2)),
+      );
+      await show.play(600.ms);
+    });
+    expect(
+      show.cues,
+      contains((ScriptKey.end("hall/leave/close"), false)),
+      reason: "nobody heard the end of the beat that was left",
+    );
+  });
+
   test("a detour goes back and the live visit goes on where it was", () async {
     final show = _Show();
     await show.run(() async {

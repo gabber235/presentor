@@ -358,7 +358,11 @@ class TakeRecorder extends ChangeNotifier {
     final own = _cuesOf(key);
     _due.removeWhere(own.contains);
     _playDue();
-    if (entry != VisitEntry.next || before?.slide != at.slide) _cut(_due);
+    final goesOn =
+        entry == VisitEntry.next &&
+        before?.slide == at.slide &&
+        _animatorOf(presentor) == _animator;
+    if (!goesOn) _cut(_due);
     String? resumes;
     if (entry == VisitEntry.resume) {
       final aside = _aside!;
