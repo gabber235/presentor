@@ -3,6 +3,8 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
+import "_test_helpers.dart" show ScriptedSlide;
+
 /// A full screen slide that fades in and counts how often its state is
 /// created in [created].
 class _CountingSlide extends Slide {
@@ -221,7 +223,7 @@ void main() {
     const corner = Place.rect(Rect.fromLTWH(500, 300, 50, 50));
 
     await tester.pumpDeck([
-      _Script((ref) sync* {
+      ScriptedSlide(page: const SizedBox.expand(), (ref) sync* {
         yield ref.stage("one", (ref) sync* {
           yield [
             stays.fadeIn(duration: Duration.zero),
@@ -229,7 +231,8 @@ void main() {
           ].all();
         });
       }),
-      _Script(
+      ScriptedSlide(
+        page: const SizedBox.expand(),
         (ref) sync* {
           yield ref.stage("one", (ref) sync* {});
         },
@@ -260,30 +263,6 @@ void main() {
       reason: "The page before should be off stage once the turn has played",
     );
   });
-}
-
-/// A slide with a page that plays [generator].
-class _Script extends Slide {
-  _Script(
-    this.generator, {
-    this.id = "_Script",
-    Turn Function(AnimationRef ref)? turn,
-  }) : _turn = turn;
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-  final Turn Function(AnimationRef ref)? _turn;
-
-  @override
-  Turn turn(AnimationRef ref) => _turn?.call(ref) ?? const Turn.cut();
-
-  @override
-  Widget build(BuildContext context) => const SizedBox.expand();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
 }
 
 /// A slide that brings [actor] on stage and never takes it off.

@@ -3,6 +3,8 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
+import "_test_helpers.dart" show ScriptedSlide;
+
 void main() {
   group("Presentor", () {
     late Signals signals;
@@ -24,7 +26,7 @@ void main() {
         final waiting = Presentor(
           signals: Signals(),
           slides: [
-            ScriptSlide((ref) sync* {
+            ScriptedSlide((ref) sync* {
               yield ref.stage("one", (ref) sync* {});
               yield ref.stage("two", (ref) sync* {});
             }),
@@ -344,7 +346,7 @@ void main() {
             Presentor(
                 signals: signals,
                 slides: [
-                  ScriptSlide((ref) sync* {
+                  ScriptedSlide((ref) sync* {
                     yield ref.stage("one", (ref) sync* {});
                     yield value(1, 100.ms);
                   }),
@@ -533,7 +535,7 @@ void main() {
         deck = Presentor(
           signals: signals,
           slides: [
-            ScriptSlide(id: "progress", (ref) sync* {
+            ScriptedSlide(id: "progress", (ref) sync* {
               yield ref.stage("one", (ref) sync* {
                 yield progress(1, Duration.zero);
               });
@@ -541,7 +543,7 @@ void main() {
                 yield progress(2, Duration.zero);
               });
             }),
-            ScriptSlide(id: "after", (ref) sync* {
+            ScriptedSlide(id: "after", (ref) sync* {
               yield ref.stage("one", (ref) sync* {});
             }),
           ],
@@ -625,7 +627,7 @@ void main() {
             Presentor(
                 signals: signals,
                 slides: [
-                  ScriptSlide((ref) sync* {
+                  ScriptedSlide((ref) sync* {
                     ref.set(value, 1.0);
                   }),
                   WaitingSlide("Second"),
@@ -808,21 +810,6 @@ class WaitingSlide extends Slide {
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("one", (ref) sync* {});
   }
-
-  @override
-  Widget build(BuildContext context) => Container();
-}
-
-class ScriptSlide extends Slide {
-  ScriptSlide(this.generator, {this.id = "ScriptSlide"});
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
 
   @override
   Widget build(BuildContext context) => Container();

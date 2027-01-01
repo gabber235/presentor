@@ -1,21 +1,7 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Launch extends Slide {
-  const _Launch(this.generator);
-
-  final ScriptGenerator generator;
-
-  @override
-  String get id => "Launch";
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 final _fade = Signal.constant(0.0, debugLabel: "fade");
@@ -39,7 +25,7 @@ void main() {
   test("a beat after the last stage block starts on the last stage's clock, "
       "when next is pressed on it", () {
     final [step] = Playthrough([
-      const _Launch(_climbThenLeave),
+      const ScriptedSlide(_climbThenLeave, id: "Launch"),
     ], overrides: held).steps(0);
     final leave = step.beats.singleWhere((beat) => beat.key == "Launch/leave");
     expect(
@@ -58,7 +44,9 @@ void main() {
   });
 
   test("without a hold the exit starts when the last stage comes to rest", () {
-    final [step] = Playthrough([const _Launch(_climbThenLeave)]).steps(0);
+    final [step] = Playthrough([
+      const ScriptedSlide(_climbThenLeave, id: "Launch"),
+    ]).steps(0);
     expect(
       step.beats.singleWhere((beat) => beat.key == "Launch/leave").start,
       step.length + 250.ms,
@@ -68,7 +56,7 @@ void main() {
 
   test("the exit is a phase of its own on the last step", () {
     final [step] = Playthrough([
-      const _Launch(_climbThenLeave),
+      const ScriptedSlide(_climbThenLeave, id: "Launch"),
     ], overrides: held).steps(0);
     final exit = step.exit;
     expect(exit, isNotNull, reason: "The last step carries the slide's exit");
@@ -105,7 +93,7 @@ void main() {
 
   test("only the last step has an exit", () {
     final steps = Playthrough([
-      _Launch((ref) sync* {
+      ScriptedSlide(id: "Launch", (ref) sync* {
         yield ref.stage("a", (ref) sync* {});
         yield ref.stage("b", (ref) sync* {});
       }),

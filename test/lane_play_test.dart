@@ -1,6 +1,7 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
+
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 final _intensity = Signal.constant(0.0, debugLabel: "intensity");
@@ -12,25 +13,10 @@ final _stems = SoundBed.stems([
   SoundTrack("fire", level: _intensity),
 ]);
 
-class _Scene extends Slide {
-  const _Scene(this.id, this.generator);
-
-  @override
-  final String id;
-
-  final Iterable<Script> Function(AnimationRef ref) generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
-
 /// Four stages of two seconds over two slides: silence with a fire, a carol,
 /// silence again, and stems of which one rises.
 final List<Slide> _slides = [
-  _Scene("One", (ref) sync* {
+  ScriptedSlide(id: "One", (ref) sync* {
     yield ref.stage("arrive", (ref) sync* {
       ref.set(SoundLane.ambience, _fire);
       yield ref.beat("move", 1.seconds, (time) => _height(1, time));
@@ -40,7 +26,7 @@ final List<Slide> _slides = [
       yield ref.beat("move", 1.seconds, (time) => _height(0, time));
     });
   }),
-  _Scene("Two", (ref) sync* {
+  ScriptedSlide(id: "Two", (ref) sync* {
     yield ref.stage("hush", (ref) sync* {
       ref.set(SoundLane.music, null);
       yield ref.beat("move", 1.seconds, (time) => _height(1, time));
@@ -198,7 +184,7 @@ void main() {
 
   test("a talk without beds keeps nothing", () {
     final play = Playthrough([
-      _Scene("Still", (ref) sync* {
+      ScriptedSlide(id: "Still", (ref) sync* {
         yield ref.stage("only", (ref) sync* {
           yield ref.beat("move", 1.seconds, (time) => _height(1, time));
         });

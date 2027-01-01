@@ -14,6 +14,39 @@ class MockSlide extends Slide {
   Iterable<Script> script(AnimationRef ref) sync* {}
 }
 
+/// A slide that plays [generator] over [page].
+class ScriptedSlide extends Slide {
+  const ScriptedSlide(
+    this.generator, {
+    this.id = "ScriptedSlide",
+    this.page = const SizedBox(),
+    this.hasFooter = true,
+    Turn Function(AnimationRef ref)? turn,
+  }) : _turn = turn;
+
+  final ScriptGenerator generator;
+
+  @override
+  final String id;
+
+  /// What the slide draws, or `null` for an empty page under the actors.
+  final Widget? page;
+
+  @override
+  final bool hasFooter;
+
+  final Turn Function(AnimationRef ref)? _turn;
+
+  @override
+  Widget? build(BuildContext context) => page;
+
+  @override
+  Turn turn(AnimationRef ref) => _turn?.call(ref) ?? super.turn(ref);
+
+  @override
+  Iterable<Script> script(AnimationRef ref) => generator(ref);
+}
+
 /// A slide that brings nothing on stage: no page of its own and no footer.
 class BareSlide extends Slide {
   @override

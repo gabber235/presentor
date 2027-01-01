@@ -39,21 +39,6 @@ final _counter = LayerActor(
   },
 );
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  bool get hasFooter => false;
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
-
 Iterable<Script> _layersEnter(AnimationRef ref) sync* {
   yield ref.stage("one", (ref) sync* {
     yield [
@@ -115,7 +100,14 @@ void main() {
     final take = await tester.take(
       Deck(
         title: "Layers",
-        slides: const [_Chapter(_layersEnter, id: "layersEnter")],
+        slides: const [
+          ScriptedSlide(
+            _layersEnter,
+            id: "layersEnter",
+            page: null,
+            hasFooter: false,
+          ),
+        ],
         designSize: const Size(800, 450),
       ),
       0,
@@ -133,8 +125,13 @@ void main() {
     final presentor = Presentor(
       signals: Signals(),
       slides: const [
-        _Chapter(_counterEnters, id: "counterEnters"),
-        _Chapter(_clears, id: "clears"),
+        ScriptedSlide(
+          _counterEnters,
+          id: "counterEnters",
+          page: null,
+          hasFooter: false,
+        ),
+        ScriptedSlide(_clears, id: "clears", page: null, hasFooter: false),
       ],
     );
     addTearDown(presentor.dispose);

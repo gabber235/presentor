@@ -6,19 +6,8 @@ import "package:presentor/presentor.dart";
 import "_test_helpers.dart";
 
 /// A slide whose script is [generator]; its id is its class name, `Launch`.
-class Launch extends Slide {
-  const Launch(this.generator);
-
-  @override
-  String get id => "Launch";
-
-  final ScriptGenerator generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
+class Launch extends ScriptedSlide {
+  const Launch(super.generator) : super(id: "Launch");
 }
 
 /// A slide like [Launch] that names its own id.
