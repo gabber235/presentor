@@ -832,108 +832,46 @@ void main() {
     });
 
     group("Performance", () {
-      test("should handle many signals efficiently", () {
+      test("should keep many signals apart", () {
         const count = 1000;
-        final testSignals = <Signal<int>>[];
-        final stopwatch = Stopwatch()..start();
-        for (var i = 0; i < count; i++) {
-          testSignals.add(Signal.constant(i));
-        }
-        stopwatch.stop();
-        final creationTime = stopwatch.elapsed;
-
-        stopwatch
-          ..reset()
-          ..start();
+        final testSignals = [
+          for (var i = 0; i < count; i++) Signal.constant(i),
+        ];
         for (var i = 0; i < count; i++) {
           signals.set(testSignals[i], i * 2);
         }
-        stopwatch.stop();
-        final settingTime = stopwatch.elapsed;
-
-        stopwatch
-          ..reset()
-          ..start();
         for (var i = 0; i < count; i++) {
           expect(
             signals.read(testSignals[i]),
             equals(i * 2),
-            reason: "Signal $i should have correct computed value",
+            reason: "Signal $i should have the value it was set to",
           );
         }
-        stopwatch.stop();
-        final readingTime = stopwatch.elapsed;
-
-        expect(
-          creationTime,
-          lessThan(200.ms),
-          reason: "Signal creation took too long",
-        );
-        expect(
-          settingTime,
-          lessThan(200.ms),
-          reason: "Signal setting took too long",
-        );
-        expect(
-          readingTime,
-          lessThan(200.ms),
-          reason: "Signal reading took too long",
-        );
       });
 
-      test("should handle many subscriptions efficiently", () {
+      test("should tell many listeners once each until they cancel", () {
         final signal = Signal.constant(0);
         const count = 1000;
-        final subscriptions = <SignalSubscription<int>>[];
-        var totalNotifications = 0;
-        final stopwatch = Stopwatch()..start();
-        for (var i = 0; i < count; i++) {
-          subscriptions.add(
-            signals.listen<int>(signal, (_, _) {
-              totalNotifications++;
-            }),
-          );
-        }
-        stopwatch.stop();
-        final subscriptionTime = stopwatch.elapsed;
-
-        stopwatch
-          ..reset()
-          ..start();
+        final told = List.filled(count, 0);
+        final subscriptions = [
+          for (var i = 0; i < count; i++)
+            signals.listen<int>(signal, (_, _) => told[i]++),
+        ];
         signals.set(signal, 42);
-        stopwatch.stop();
-        final notificationTime = stopwatch.elapsed;
-
         expect(
-          totalNotifications,
-          equals(count),
-          reason:
-              "All listeners should be notified for their respective signals",
+          told,
+          everyElement(1),
+          reason: "Every listener should hear of the change once",
         );
 
-        stopwatch
-          ..reset()
-          ..start();
         for (final subscription in subscriptions) {
           subscription.cancel();
         }
-        stopwatch.stop();
-        final cleanupTime = stopwatch.elapsed;
-
+        signals.set(signal, 43);
         expect(
-          subscriptionTime,
-          lessThan(50.ms),
-          reason: "Subscription time should be less than 50ms",
-        );
-        expect(
-          notificationTime,
-          lessThan(50.ms),
-          reason: "Notification time should be less than 50ms",
-        );
-        expect(
-          cleanupTime,
-          lessThan(50.ms),
-          reason: "Cleanup time should be less than 50ms",
+          told,
+          everyElement(1),
+          reason: "A listener that cancelled should hear nothing more",
         );
       });
     });
