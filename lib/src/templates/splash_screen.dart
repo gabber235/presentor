@@ -139,12 +139,7 @@ extension on TextStyle {
     if (fontSize == null || !width.isFinite) return this;
     var widest = 0.0;
     for (final word in text.split(RegExp(r"\s+"))) {
-      final painter = TextPainter(
-        text: TextSpan(text: word, style: this),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      widest = math.max(widest, painter.width);
-      painter.dispose();
+      widest = math.max(widest, measure(word).width);
     }
     if (widest <= width) return this;
     // A little slack, since the paragraph rounds its width differently.
