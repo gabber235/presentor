@@ -132,6 +132,33 @@ void main() {
       });
     }
 
+    test("reports without a planned time that cannot be", () {
+      file.writeAsStringSync("""
+{
+  "runs": [
+    {"started": "2026-12-02T20:00:00.000", "seconds": {"Launch/liftoff": 42}}
+  ],
+  "plan": {
+    "totalSeconds": 1e999,
+    "steps": [
+      {"key": "Launch/liftoff", "slide": 0, "stage": 0, "plannedSeconds": 1e999}
+    ]
+  }
+}
+""");
+      final (:out, :err) = reported();
+      expect(
+        out.join("\n"),
+        allOf(contains("0:42"), contains("no plan")),
+        reason: "the step should be reported as one without a plan",
+      );
+      expect(
+        err.join("\n"),
+        allOf(contains("the deck"), contains("Launch/liftoff")),
+        reason: "the presenter should know which planned times are left out",
+      );
+    });
+
     for (final (text, said) in [
       ("{", "is no JSON"),
       ("[]", "holds no runs"),

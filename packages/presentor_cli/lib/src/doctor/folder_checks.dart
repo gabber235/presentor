@@ -245,7 +245,7 @@ List<DoctorFinding> _generated(TalksFolder folder) {
     ).holdsCode(talksSource(folder.talks)))
       p.relative(p.join(launcher.path, talksFile), from: folder.root),
     for (final talk in folder.talks)
-      if (folder.hasStyle(talk) &&
+      if (folder.keepsStyleFile(talk) &&
           !File(
             p.join(talk.package.path, TalkStyle.file),
           ).holdsCode(folder.styleOf(talk).source))

@@ -52,9 +52,7 @@ Future<WorkspacePackage> generate(TalksFolder folder) async {
   );
   for (final talk in folder.talks) {
     final file = File(p.join(talk.package.path, TalkStyle.file));
-    // A talk whose folder says nothing about style gets no file, unless an
-    // earlier style left one that its deck may import.
-    if (!folder.hasStyle(talk) && !file.existsSync()) continue;
+    if (!folder.keepsStyleFile(talk)) continue;
     await _write(file, folder.styleOf(talk).source);
   }
   for (final warning in styleWarnings(folder)) {

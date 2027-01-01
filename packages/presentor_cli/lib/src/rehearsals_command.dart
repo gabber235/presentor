@@ -107,7 +107,22 @@ void reportRehearsals(File file, {required String talk}) {
     );
   }
 
-  final plan = DeckPlan.fromJson(written as Map<String, Object?>);
+  final plan = DeckPlan.fromJson({
+    ...written as Map<String, Object?>,
+    "totalSeconds": _plannedIn(written, "totalSeconds", "the deck", file),
+    "steps": [
+      for (final step in steps.cast<Map<String, Object?>>())
+        {
+          ...step,
+          "plannedSeconds": _plannedIn(
+            step,
+            "plannedSeconds",
+            "${step["key"]}",
+            file,
+          ),
+        },
+    ],
+  });
   final history = RehearsalHistory(runs: runs, plan: plan);
 
   print(
@@ -162,6 +177,23 @@ bool _readsAsRun(Map<String, Object?> run) => switch (run) {
 
 bool _readsAsSeconds(Object? value) =>
     value is num && (value * Duration.microsecondsPerSecond).isFinite;
+
+/// The seconds [json] plans under [key], or `null` when it plans none or a time
+/// that cannot be, which is named on stderr as that of [of].
+Object? _plannedIn(
+  Map<String, Object?> json,
+  String key,
+  String of,
+  File file,
+) {
+  final planned = json[key];
+  if (planned is! num || _readsAsSeconds(planned)) return planned;
+  stderr.writeln(
+    "Left out the time planned for $of in ${file.path}: $planned seconds "
+    "cannot be.",
+  );
+  return null;
+}
 
 bool _readsAsStep(Object? step) => switch (step) {
   {"key": String _, "slide": int _, "stage": int _} =>

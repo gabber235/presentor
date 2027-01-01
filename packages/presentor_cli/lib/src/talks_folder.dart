@@ -106,6 +106,13 @@ class TalksFolder {
   bool hasStyle(Talk talk) =>
       styleSection != null || talk.package.settings["style"] != null;
 
+  /// Whether `presentor generate` writes the [TalkStyle.file] of [talk]. A talk
+  /// without a style gets none, unless an earlier style left one that its deck
+  /// may import.
+  bool keepsStyleFile(Talk talk) =>
+      hasStyle(talk) ||
+      File(p.join(talk.package.path, TalkStyle.file)).existsSync();
+
   /// The packages called [names] and every package they depend on, however far
   /// down. What a package outside the workspace depends on is known once pub
   /// has resolved the folder ([isResolved]).

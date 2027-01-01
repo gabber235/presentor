@@ -20,6 +20,8 @@ import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
+import "package:yaml/yaml.dart";
+import "package:yaml_edit/yaml_edit.dart";
 
 import "studio_test_files.dart";
 
@@ -194,6 +196,39 @@ void main() {
           "Skills",
         ]),
         reason: "every check reports, also when all is well",
+      );
+    });
+
+    test("a style file that generate would rewrite is out of date", () {
+      makeFolder();
+      final talk = TalksFolder.read(root.path).talks.single;
+      for (final pubspec in [
+        File(p.join(root.path, "pubspec.yaml")),
+        File(p.join(talk.package.path, "pubspec.yaml")),
+      ]) {
+        final editor = YamlEditor(pubspec.readAsStringSync());
+        if (editor.parseAt(["presentor"]) case YamlMap(
+          keys: final keys,
+        ) when keys.contains("style")) {
+          editor.remove(["presentor", "style"]);
+          pubspec.writeAsStringSync("$editor");
+        }
+      }
+      final folder = TalksFolder.read(root.path);
+      expect(
+        folder.hasStyle(folder.talks.single),
+        isFalse,
+        reason: "The folder should say nothing about style here",
+      );
+      File(
+        p.join(talk.package.path, TalkStyle.file),
+      ).writeAsStringSync("const old = 1;");
+      expect(
+        problems(
+          doctorFolder(root.path, flutterVersion: "3.50.3"),
+        ).map((finding) => finding.check),
+        contains("Generated files"),
+        reason: "doctor should look at every file that generate writes",
       );
     });
 
