@@ -418,16 +418,9 @@ const program = 'import "package:engine/engine.dart";';
   group("a build hook after a restored cache", () {
     const notes = ".dart_tool/hooks_runner/presentor_3d/one";
     const made = "packages/presentor_3d/flutter_scene_generated";
+    const engine = "pub cache/flutter_scene-1.0.0";
 
-    setUp(() {
-      write(
-        "$notes/dependencies.dependencies_hash_file.json",
-        jsonEncode({
-          "file_system": [
-            {"path": "/a.frag", "hash": 7, "size": 3, "last_modified": 12},
-          ],
-        }),
-      );
+    void writeMade(String made) {
       write(
         "$made/manifest.json",
         const JsonEncoder.withIndent("  ").convert({
@@ -437,6 +430,41 @@ const program = 'import "package:engine/engine.dart";';
         }),
       );
       write("$made/vulkan/space.shaderbundle", "");
+    }
+
+    setUp(() {
+      for (final (package, uses) in [
+        ("packages/presentor_3d", "flutter_scene/build_hooks.dart"),
+        (engine, "scene3d/src/generated_assets/build_engine_assets.dart"),
+        ("packages/sound", "hooks/hooks.dart"),
+      ]) {
+        write("$package/hook/build.dart", 'import "package:$uses";\n');
+      }
+      write(
+        ".dart_tool/package_config.json",
+        const JsonEncoder.withIndent("  ").convert({
+          "packages": [
+            {"name": "sound", "rootUri": "../packages/sound"},
+            {
+              "name": "flutter_scene",
+              "rootUri": "${Uri.directory(p.join(root.path, engine))}",
+            },
+            {"name": "presentor_3d", "rootUri": "../packages/presentor_3d"},
+          ],
+        }),
+      );
+      write(".dart_tool/hooks_runner/sound/one/output.json", "");
+      write(".dart_tool/hooks_runner/flutter_scene/one/output.json", "");
+      writeMade("$engine/flutter_scene_generated");
+      writeMade(made);
+      write(
+        "$notes/dependencies.dependencies_hash_file.json",
+        jsonEncode({
+          "file_system": [
+            {"path": "/a.frag", "hash": 7, "size": 3, "last_modified": 12},
+          ],
+        }),
+      );
     });
 
     bool exists(String path) =>
@@ -453,18 +481,37 @@ const program = 'import "package:engine/engine.dart";';
       }, reason: "With the time it would not look at the content");
     });
 
-    for (final gone in ["manifest.json", "vulkan/space.shaderbundle"]) {
-      test("runs again when $gone is gone", () {
-        File(p.join(root.path, made, gone)).deleteSync();
-        write(".dart_tool/hooks_runner/sound/one/output.json", "");
-        run(".github/scripts/recheck_hooks.sh", []);
-        expect(exists(notes), isFalse, reason: "It has to make the file again");
-        expect(
-          exists(".dart_tool/hooks_runner/sound/one/output.json"),
-          isTrue,
-          reason: "What another hook made is still there",
-        );
-      });
+    test("keeps what is whole", () {
+      run(".github/scripts/recheck_hooks.sh", []);
+      expect(exists(notes), isTrue, reason: "Every file it made is there");
+    });
+
+    for (final gone in ["", "manifest.json", "vulkan/space.shaderbundle"]) {
+      for (final (package, folder, other) in [
+        ("presentor_3d", made, "flutter_scene"),
+        ("flutter_scene", "$engine/flutter_scene_generated", "presentor_3d"),
+      ]) {
+        final what = gone.isEmpty ? "the whole folder" : gone;
+        test("runs that of $package again when $what is gone", () {
+          final path = p.join(root.path, folder, gone);
+          gone.isEmpty
+              ? Directory(path).deleteSync(recursive: true)
+              : File(path).deleteSync();
+          run(".github/scripts/recheck_hooks.sh", []);
+          expect(
+            exists(".dart_tool/hooks_runner/$package"),
+            isFalse,
+            reason: "It has to make the files again",
+          );
+          for (final kept in ["sound", other]) {
+            expect(
+              exists(".dart_tool/hooks_runner/$kept/one"),
+              isTrue,
+              reason: "What the hook of $kept made is still there",
+            );
+          }
+        });
+      }
     }
 
     test("has nothing to do before the first build", () {

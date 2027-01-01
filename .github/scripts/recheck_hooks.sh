@@ -7,8 +7,9 @@
 #   noted them (hooks_runner, dependencies_hash_file.dart). A copy or a restored
 #   cache can have both the same and other content, such as another shader. Without
 #   the time in its notes it compares the content.
-# - It does not know which files the 3D hook generates, so it does not miss them.
-#   When one is gone, the notes of that hook go too, and it runs again.
+# - It does not know which files a hook generates for the 3D engine, so it does
+#   not miss them. When one is gone, or all of them, the notes of that hook go too,
+#   and it runs again.
 #
 # Usage, in the root of the repository: recheck_hooks.sh
 set -euo pipefail
@@ -25,7 +26,25 @@ find "${notes[@]}" -name '*dependencies_hash_file.json' | while read -r file; do
   mv "$file.new" "$file"
 done
 
-# Whether every file is there that the 3D hook noted it made in the folder <made>.
+# The folder of each package that the runner with the notes <folder> knows, by what
+# pub wrote next to them: "<name> <folder>".
+packages() {
+  local field value name='' tool
+  tool=$(dirname "$1")
+  [[ -f $tool/package_config.json ]] || return 0
+  while read -r field value; do
+    if [[ $field == name ]]; then name=$value; continue; fi
+    value=$(printf '%b' "${value//%/\\x}")
+    case $value in
+      file:///[A-Za-z]:/*) value=${value#file:///} ;;
+      file://*) value=${value#file://} ;;
+      *) value=$tool/$value ;;
+    esac
+    echo "$name ${value%/}"
+  done < <(grep -oE '"(name|rootUri)": *"[^"]*"' "$tool/package_config.json" | sed -E 's/^"([^"]*)": *"(.*)"$/\1 \2/')
+}
+
+# Whether every file is there that a hook noted it made in the folder <made>.
 is_whole() {
   local made=$1 file
   [[ -f $made/manifest.json ]] || return 1
@@ -34,12 +53,12 @@ is_whole() {
   done < <(sed -nE 's/^ *"file": "([^"]+)".*/\1/p' "$made/manifest.json")
 }
 
-for made in packages/*/flutter_scene_generated; do
-  is_whole "$made" && continue
-  package=$(basename "$(dirname "$made")")
-  for folder in "${notes[@]}"; do
+for folder in "${notes[@]}"; do
+  while read -r package root; do
     [[ -d $folder/$package ]] || continue
+    grep -qE 'package:(flutter_scene|scene3d)/' "$root/hook/build.dart" 2>/dev/null || continue
+    is_whole "$root/flutter_scene_generated" && continue
     echo "A file $package generates is gone, so its hook runs again"
     find "$folder/$package" -delete
-  done
+  done < <(packages "$folder")
 done
