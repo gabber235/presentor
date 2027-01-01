@@ -445,7 +445,7 @@ void main() {
         "-m",
         "base",
       ]);
-      final worktree = p.join(root.path, "..", "${p.basename(root.path)}_wt");
+      final worktree = "${root.path}_wt";
       addTearDown(() {
         if (Directory(worktree).existsSync()) {
           Directory(worktree).deleteSync(recursive: true);

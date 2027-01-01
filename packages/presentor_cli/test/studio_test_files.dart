@@ -32,7 +32,7 @@ String get dartExecutable {
 final posixShell = () {
   if (!Platform.isWindows) return "/bin/sh";
   final git = Process.runSync("git", ["--exec-path"]).stdout as String;
-  return p.normalize(p.join(git.trim(), "..", "..", "..", "bin", "sh.exe"));
+  return p.join(p.dirname(p.dirname(p.dirname(git.trim()))), "bin", "sh.exe");
 }();
 
 /// The words a POSIX shell splits [command] into, without running it.

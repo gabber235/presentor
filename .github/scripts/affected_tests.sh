@@ -9,8 +9,14 @@
 # command line also read files all over the repository. A change to what every test
 # runs on (the lockfile, the Flutter version, CI) affects them all.
 #
-# This is for checks during work. A pull request that is ready, and main, run
-# every test.
+# A test also uses what its text names: a file of a package, as in the source of
+# a program it starts, and a file or folder outside of its own package. Where this
+# cannot tell what a file uses, such as a path that is put together while the test
+# runs or an import of a file that is not there, every change affects it.
+#
+# CI and tool/check.sh both ask this. A draft and a check during work run only
+# these; a pull request that is ready runs them besides what ci_plan.sh names, and
+# main runs every test.
 #
 # Usage: affected_tests.sh <file with the changed paths, one on a line>
 set -euo pipefail
@@ -29,22 +35,18 @@ packages() {
 files=$(git ls-files --cached --others --exclude-standard -- '*.dart' | while read -r file; do
   if [[ -f $file ]]; then echo "$file"; fi
 done)
-# Only from the top of a file: what follows can hold an import in a text.
-imports() {
-  xargs awk '
-    FNR == 1 { top = 1 }
-    /^[A-Za-z_]/ && !/^(import|export|part|library)[ ;]/ { top = 0 }
-    top && /^(import|export|part) +["\047]|^ +if \([a-z._]+\) +["\047]/ {
-      match($0, /["\047][^"\047]+["\047]/); print FILENAME, substr($0, RSTART + 1, RLENGTH - 2)
-    }
-  ' <<<"$files"
+heads() { xargs awk -f "$(dirname "$0")/dart_heads.awk" <<<"$files"; }
+tests=$(grep -E '(^|/)test/' <<<"$files" || true)
+named() {
+  xargs grep -HoE "package:[a-z0-9_]+/[A-Za-z0-9_/.]+\.dart|[\"']\.\.(/[^\"']*)?[\"']" <<<"$tests" || true
 }
-programs() { grep -E '(^|/)test/' <<<"$files" | xargs grep -lE "Process\.(run|runSync|start)\(" || true; }
+programs() { xargs grep -lE "Process\.(run|runSync|start)\(" <<<"$tests" || true; }
 
 {
   packages | sed 's/^/package /'
   while read -r file; do echo "file $file"; done <<<"$files"
-  imports | sed 's/^/import /'
+  heads
+  named | sed 's/:/ /; s/^/named /'
   programs | sed 's/^/program /'
   sed 's/^/changed /' "$changed"
 } | awk '
@@ -60,9 +62,10 @@ programs() { grep -E '(^|/)test/' <<<"$files" | xargs grep -lE "Process\.(run|ru
     count = split(path, parts, "/"); size = 0
     for (at = 1; at <= count; at++) {
       if (parts[at] == "." || parts[at] == "") continue
-      if (parts[at] == "..") { size--; continue }
+      if (parts[at] == "..") { if (--size < 0) return ""; continue }
       kept[++size] = parts[at]
     }
+    if (size == 0) return "."
     out = kept[1]
     for (at = 2; at <= size; at++) out = out "/" kept[at]
     return out
@@ -79,6 +82,17 @@ programs() { grep -E '(^|/)test/' <<<"$files" | xargs grep -lE "Process\.(run|ru
   # the changed files to what imports them.
   function touch(node) { if (!(node in hit)) { hit[node] = 1; queue[++last] = node } }
   function uses(from, to) { users[to] = users[to] "\n" from }
+  # What a text in a test names: a path counts from the folder of its package,
+  # with everything below it. Of one with a part that is not known, the folder
+  # before that part counts.
+  function name_in_text(from, text,   home, to) {
+    if (text ~ /^package:/) { uses(from, target(from, text)); return }
+    text = substr(text, 2, length(text) - 2); home = folder(from)
+    if (text == "..") { uses(from, "below ."); return }
+    if (sub(/[$].*/, "", text)) sub(/[^\/]*$/, "", text)
+    to = tidy(home "/" text)
+    if (to != "") { uses(from, to); uses(from, "below " to) }
+  }
   { rest = substr($0, index($0, " ") + 1) }
   $1 == "package" { dir_of[$2] = $3; name_of[$3] = $2; if ($2 == "presentor_cli") command = $3; next }
   $1 == "file" {
@@ -92,11 +106,22 @@ programs() { grep -E '(^|/)test/' <<<"$files" | xargs grep -lE "Process\.(run|ru
     if (file ~ /(^|\/)hook\//) uses("package " home, file)
     next
   }
-  $1 == "import" { to = target($2, $3); if (to != "") uses($2, to); next }
+  $1 == "import" {
+    to = target($2, $3)
+    if (to != "") uses($2, to in known ? to : "below .")
+    next
+  }
+  $1 == "unclear" { uses($2, "below ."); next }
+  $1 == "named" { name_in_text($2, substr(rest, length($2) + 2)); next }
   $1 == "program" { uses(rest, command "/bin/presentor.dart"); next }
   $1 != "changed" || rest == "" { next }
+  {
+    for (up = parent(rest); up != "."; up = parent(up)) touch("below " up)
+    touch("below .")
+  }
   rest ~ /^(pubspec\.(yaml|lock)|\.flutter-version|analysis_options\.yaml|devenv\.[a-z]+)$|^\.github\// { all = 1; next }
-  rest in known { touch(rest); next }
+  { touch(rest) }
+  rest in known { next }
   {
     if (command != "") touch("tests " command)
     home = folder(rest); inside = home == "." ? rest : substr(rest, length(home) + 2)
