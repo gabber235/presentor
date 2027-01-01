@@ -11,6 +11,7 @@ import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/app_identity.dart";
+import "package:presentor_cli/src/standalone/app_picture.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/test_start.dart";
