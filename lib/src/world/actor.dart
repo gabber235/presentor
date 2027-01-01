@@ -4,6 +4,8 @@ import "package:presentor/presentor.dart";
 import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/core/report.dart";
 
+const _castFade = Duration(milliseconds: 600);
+
 /// Something that can be seen in the one world of a deck: its state in
 /// signals, a view that draws that state, and the moves that bring it on
 /// stage and take it off.
@@ -163,13 +165,13 @@ abstract class Actor {
   ///
   /// A group arrives in turn with `[a, b, c].enter(Entrance.pop)`.
   ArrivingScript enter([Entrance? entrance]) => entrance == null
-      ? fadeIn().arrivesAfter(const Duration(milliseconds: 600))
+      ? fadeIn().arrivesAfter(_castFade)
       : [this].enter(entrance);
 
   /// Puts this actor on stage the moment the move starts, then raises its
   /// [presence] to 1 over [duration].
   Script fadeIn({
-    Duration duration = const Duration(milliseconds: 600),
+    Duration duration = _castFade,
     Curve curve = Curves.easeInOutCubic,
   }) => [
     _castChange(_entered),
@@ -205,7 +207,7 @@ abstract class Actor {
   /// Lowers its [presence] to 0, then takes this actor off stage and stops
   /// its [clocks].
   Script leave({
-    Duration duration = const Duration(milliseconds: 600),
+    Duration duration = _castFade,
     Curve curve = Curves.easeInOutCubic,
   }) => [
     presence(0, duration, curve: curve),
@@ -686,7 +688,7 @@ class LeaveOthersScript extends ContextScript {
   /// Creates a move that makes every actor leave but those in [keep].
   const LeaveOthersScript({
     required this.keep,
-    Duration duration = const Duration(milliseconds: 600),
+    Duration duration = _castFade,
     this.curve = Curves.easeInOutCubic,
   }) : each = duration;
 
@@ -763,7 +765,7 @@ extension LeaveOthersExtension on Iterable<Actor> {
   /// Who is on stage is read when the move starts. In a slide's script,
   /// use `ref.leaveOthers` instead.
   LeaveOthersScript leaveOthers({
-    Duration duration = const Duration(milliseconds: 600),
+    Duration duration = _castFade,
     Curve curve = Curves.easeInOutCubic,
   }) => LeaveOthersScript(keep: toList(), duration: duration, curve: curve);
 }
@@ -779,7 +781,7 @@ extension LeaveOthersScriptExtension on AnimationRef {
   /// ```
   Script leaveOthers(
     Iterable<Actor> keep, {
-    Duration duration = const Duration(milliseconds: 600),
+    Duration duration = _castFade,
     Curve curve = Curves.easeInOutCubic,
   }) => keep.leaveOthers(duration: duration, curve: curve);
 }
