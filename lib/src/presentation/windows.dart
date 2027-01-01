@@ -48,19 +48,25 @@ bool get _isDesktop =>
 /// macOS and Windows runners, on the web and on mobile platforms, this is
 /// [runApp]: the app has the single window the runner made, and
 /// [canOpenWindows] is false.
+///
+/// With [opens] the app shows nothing before that ends, or for [_longestHold]
+/// at most, so that a window that comes with the first frame comes with what
+/// the app opens with.
 void runPresentor(
   Widget app, {
   required String title,
   Size size = const Size(1280, 720),
+  Future<void>? opens,
 }) {
   if (!_isDesktop || !runnerOpensWindows()) {
     leaveAddressAlone();
+    WidgetsFlutterBinding.ensureInitialized()._holdFirstFrame(opens);
     runApp(app);
     return;
   }
 
   features.isWindowingEnabled = true;
-  WidgetsFlutterBinding.ensureInitialized();
+  WidgetsFlutterBinding.ensureInitialized()._holdFirstFrame(opens);
   final window = _mainWindow = WindowController(
     size: size,
     title: title,
@@ -85,6 +91,20 @@ void runPresentor(
   // this call and _anchorFrameClock, open a deck and show the timer (T): it
   // must start at 0:00 instead of the machine's uptime.
   WidgetsBinding.instance.addPostFrameCallback(_anchorFrameClock);
+}
+
+const _longestHold = Duration(milliseconds: 500);
+
+extension on WidgetsBinding {
+  void _holdFirstFrame(Future<void>? opens) {
+    if (opens == null) return;
+    deferFirstFrame();
+    unawaited(
+      opens
+          .timeout(_longestHold, onTimeout: () {})
+          .whenComplete(allowFirstFrame),
+    );
+  }
 }
 
 void _anchorFrameClock(Duration _) {

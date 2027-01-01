@@ -387,6 +387,8 @@ class PresentationView extends HookWidget {
   Widget build(BuildContext context) {
     final isLive = DrawnFor.of(context) == DrawnFor.audience;
     useEffect(() => isLive ? presentor.watch() : null, [presentor, isLive]);
+    final pictures = FirstPictures.maybeOf(context);
+    useEffect(() => pictures?.follow(presentor), [presentor, pictures]);
     useTicker(presentor.tick, running: presentor.awake);
     return Scaffold(
       body: Interaction(
@@ -401,6 +403,29 @@ class PresentationView extends HookWidget {
         ),
       ),
     );
+  }
+}
+
+extension on FirstPictures {
+  /// Has the pictures ready of where [presentor] is and may go next, until the
+  /// callback that comes back is called.
+  VoidCallback follow(Presentor presentor) {
+    void look() {
+      final PresentationPosition(:slide, :stage) = presentor.position.value;
+      expect({
+        for (final (slide, stage) in [
+          (slide, stage),
+          (slide, stage + 1),
+          (slide + 1, 0),
+        ])
+          if (presentor.slides.elementAtOrNull(slide) case final slide?)
+            FirstLook.momentOf(slide, stage),
+      });
+    }
+
+    look();
+    presentor.position.addListener(look);
+    return () => presentor.position.removeListener(look);
   }
 }
 
