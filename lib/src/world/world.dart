@@ -922,24 +922,12 @@ class RenderWorld extends RenderBox
 
   /// Whether the view of an actor at [place] sizes itself, at either end of
   /// a move.
-  static bool _sizedByView(Place? place) => switch (place) {
-    SizedByView() => true,
-    ShiftedPlace(:final place) ||
-    InsidePlace(:final place) => _sizedByView(place),
-    BetweenPlaces(:final from, :final to) =>
-      _sizedByView(from) || _sizedByView(to),
-    _ => false,
-  };
+  static bool _sizedByView(Place? place) =>
+      place._holds((it) => it is SizedByView);
 
   /// Whether where [place] is depends on where [slot] is.
-  static bool _names(Place? place, Slot slot) => switch (place) {
-    null || FillPlace() || RectPlace() || SizedByView() => false,
-    Slot() => identical(place, slot),
-    ShiftedPlace(:final place) ||
-    InsidePlace(:final place) => _names(place, slot),
-    BetweenPlaces(:final from, :final to) =>
-      _names(from, slot) || _names(to, slot),
-  };
+  static bool _names(Place? place, Slot slot) =>
+      place._holds((it) => identical(it, slot));
 
   /// The size of the box of [parent], or of the world without one.
   Size _boxOf(RenderBox? parent) => parent == null ? size : _data(parent)._size;
@@ -1748,14 +1736,8 @@ class RenderWorld extends RenderBox
   }
 
   /// Whether the picture of a view can stand before an actor at [place].
-  static bool _mayBeCovered(Place? place) => switch (place) {
-    ViewPlace() => true,
-    ShiftedPlace(:final place) ||
-    InsidePlace(:final place) => _mayBeCovered(place),
-    BetweenPlaces(:final from, :final to) =>
-      _mayBeCovered(from) || _mayBeCovered(to),
-    _ => false,
-  };
+  static bool _mayBeCovered(Place? place) =>
+      place._holds((it) => it is ViewPlace);
 
   /// Draws on [canvas], in the coordinates of [child], what stands before
   /// its actor in the picture it is in ([ViewPlace.paintBefore]). On the way
@@ -1935,6 +1917,18 @@ class RenderWorld extends RenderBox
     }
     return false;
   }
+}
+
+extension on Place? {
+  /// Whether [test] holds for this place, or for one it moves or wraps.
+  bool _holds(bool Function(Place place) test) => switch (this) {
+    null => false,
+    ShiftedPlace(:final place) ||
+    InsidePlace(:final place) => place._holds(test),
+    BetweenPlaces(:final from, :final to) =>
+      from._holds(test) || to._holds(test),
+    final Place place => test(place),
+  };
 }
 
 extension on Rect {
