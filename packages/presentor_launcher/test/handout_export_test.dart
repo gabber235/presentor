@@ -57,6 +57,19 @@ extension on WidgetTester {
 }
 
 void main() {
+  for (final (named, environment) in [
+    ("no home folder", <String, String>{}),
+    ("an empty one", {"HOME": ""}),
+  ]) {
+    test("a handout has a real folder to go to with $named", () {
+      expect(
+        _deck.handoutFolderIn(environment).path,
+        "${Directory.systemTemp.path}/Handout lesson handout",
+        reason: "It should not go to a folder called null or to the root",
+      );
+    });
+  }
+
   for (final missing in [true, false]) {
     testWidgets("failed handout reveal keeps the path (missing: $missing)", (
       tester,

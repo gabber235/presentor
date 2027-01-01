@@ -10,10 +10,15 @@ import "package:presentor_launcher/src/picker_chrome.dart";
 extension HandoutFolder on Deck {
   /// Where the handout of this deck is saved: a folder named after it in
   /// the Downloads folder of the user.
-  Directory get handoutFolder {
-    final home =
-        Platform.environment["HOME"] ?? Platform.environment["USERPROFILE"];
-    return Directory("$home/Downloads/$handoutName");
+  Directory get handoutFolder => handoutFolderIn(Platform.environment);
+
+  /// [handoutFolder] in [environment], or in the folder for temporary files
+  /// when that names no home folder.
+  @visibleForTesting
+  Directory handoutFolderIn(Map<String, String> environment) {
+    final home = environment["HOME"] ?? environment["USERPROFILE"] ?? "";
+    final folder = home.isEmpty ? Directory.systemTemp.path : "$home/Downloads";
+    return Directory("$folder/$handoutName");
   }
 }
 
@@ -234,7 +239,8 @@ extension on SavedHandout {
   String get shortPath {
     final home =
         Platform.environment["HOME"] ?? Platform.environment["USERPROFILE"];
-    return home == null ? folder.path : folder.path.replaceFirst(home, "~");
+    if (home == null || home.isEmpty) return folder.path;
+    return folder.path.replaceFirst(home, "~");
   }
 }
 
