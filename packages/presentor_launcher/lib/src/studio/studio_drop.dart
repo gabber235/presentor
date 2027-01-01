@@ -11,9 +11,7 @@ extension on _Track {
   };
 
   Color get tint => switch (this) {
-    _Track.voice => const Color(0xFF75DFCA),
-    _Track.sounds => const Color(0xFFF5BE83),
-    _Track.music => const Color(0xFF98B8FF),
+    _Track.voice || _Track.sounds || _Track.music => destination.tint,
     _Track.notes => NoteLook.open,
     _ => ChromeColors.muted,
   };

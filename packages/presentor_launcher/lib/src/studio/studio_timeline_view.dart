@@ -14,6 +14,8 @@ import "package:presentor_launcher/src/studio/clock_reading.dart";
 import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/studio_as_saved.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
+import "package:presentor_launcher/src/studio/studio_browser.dart"
+    show BrowserTrack;
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_selection.dart";

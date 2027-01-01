@@ -162,26 +162,16 @@ class _Inspector extends StatelessWidget {
       ],
       for (final p in studio.timeline.clips)
         if (p.start <= at && at < p.end && !p.clip.muted && p.kind == null)
-          switch (p.clip.track) {
-            ClipTrack.voice || ClipTrack.narration => row(
-              "Voice",
-              p.sound.name,
-              const Color(0xFF75DFCA),
-              () => studio.selectPlacement(p),
-            ),
-            ClipTrack.music => row(
-              "Music",
-              p.sound.name,
-              const Color(0xFF98B8FF),
-              () => studio.selectPlacement(p),
-            ),
-            _ => row(
-              "Sound",
-              p.sound.name,
-              const Color(0xFFF5BE83),
-              () => studio.selectPlacement(p),
-            ),
-          },
+          row(
+            switch (p.clip.track) {
+              ClipTrack.voice || ClipTrack.narration => "Voice",
+              ClipTrack.music => "Music",
+              _ => "Sound",
+            },
+            p.sound.name,
+            p.clip.track.tint,
+            () => studio.selectPlacement(p),
+          ),
       for (final sound in studio.codeSounds)
         if (sound.start <= at && at < sound.end)
           row(

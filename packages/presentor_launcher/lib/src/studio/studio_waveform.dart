@@ -115,9 +115,8 @@ class _SourceViewState extends State<_SourceView> {
     final part = p.part;
     final studio = widget.studio;
     final color = switch (p.clip.track) {
-      ClipTrack.narration || ClipTrack.voice => const Color(0xFF75DFCA),
-      ClipTrack.music => const Color(0xFF98B8FF),
-      _ => StudioColors.problem,
+      ClipTrack.sound || ClipTrack.pick => StudioColors.problem,
+      final track => track.tint,
     };
     final length = max(1, p.sound.length.inMicroseconds);
     return ColoredBox(
