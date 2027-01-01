@@ -5,6 +5,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor/takes.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_test/src/requested_sound.dart";
 import "package:presentor_test/src/video_frames.dart";
 
 /// A local performance sampled on the edited output clock, as in Studio.
@@ -175,12 +176,7 @@ class TakeFilm {
   List<ClipMix> mix(DeckRequest request, Duration from, Duration stop) {
     if (request.audio.isEmpty) return const [];
     final until = stop < resolved.length ? stop : resolved.length;
-    bool included(ClipMix mix) =>
-        request.audio.contains(switch (mix.placed.clip.track) {
-          ClipTrack.voice || ClipTrack.narration => "voice",
-          ClipTrack.sound || ClipTrack.pick => "sounds",
-          ClipTrack.music => "music",
-        });
+    bool included(ClipMix mix) => request.plays(mix.placed.clip.track.heardOn);
     if (!resolved.hasRecordedSound) {
       return resolved
           .placeSound(kinds: _kinds, library: deck.studio!.library)
@@ -192,8 +188,8 @@ class TakeFilm {
       for (final mix in resolved.recordedMix(
         includeSecrets: request.reveal,
         parts: {
-          for (final audio in request.audio)
-            if (audio == "sounds") "effects" else audio,
+          for (final part in LiveSoundPart.values.where(request.plays))
+            part.name,
         },
       ))
         if (mix.delay < until && mix.delay + mix.plays > from)

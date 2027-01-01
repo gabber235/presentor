@@ -14,6 +14,7 @@ import "package:presentor_test/src/deck/deck_session.dart";
 import "package:presentor_test/src/film_audio.dart";
 import "package:presentor_test/src/film_encoder.dart";
 import "package:presentor_test/src/film_frames.dart";
+import "package:presentor_test/src/requested_sound.dart";
 import "package:presentor_test/src/take.dart";
 import "package:presentor_test/src/take_film.dart";
 import "package:presentor_test/src/view_size.dart";
@@ -440,27 +441,19 @@ extension DeckFilm on DeckSession {
       SoundBook(studio),
       playable: (source) =>
           File(folders.sourceOf(source.placedAt(Duration.zero))).existsSync(),
-      voices: request.audio.contains("voice") ? observed : const [],
+      voices: request.plays(LiveSoundPart.voice) ? observed : const [],
       includeSecrets: request.reveal,
     );
     final sounds = [
       for (final placed in beds.beside(candidates))
-        if (request.audio.contains(switch (placed.clip.track) {
-              ClipTrack.voice || ClipTrack.narration => "voice",
-              ClipTrack.sound || ClipTrack.pick => "sounds",
-              ClipTrack.music => "music",
-            }) &&
+        if (request.plays(placed.clip.track.heardOn) &&
             (range == null || (placed.end > offset && placed.start < elapsed)))
           placed.movedBy(-offset),
     ];
     final bedMix = beds.mixFrom(
       offset,
       until: elapsed,
-      parts: {
-        if (request.audio.contains("sounds")) LiveSoundPart.effects,
-        if (request.audio.contains("music")) LiveSoundPart.music,
-        if (request.audio.contains("voice")) LiveSoundPart.voice,
-      },
+      parts: {...LiveSoundPart.values.where(request.plays)},
     );
     final audio = sounds.isEmpty && bedMix.isEmpty
         ? null
