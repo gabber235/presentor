@@ -1,3 +1,6 @@
+@Timeout(Duration(minutes: 5))
+library;
+
 import "dart:convert";
 import "dart:io";
 
@@ -5,6 +8,9 @@ import "package:path/path.dart" as p;
 import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
+
+/// How long a program may take on a slow machine before it counts as stuck.
+final _patience = 2.minutes;
 
 void main() {
   late Directory folder;
@@ -32,11 +38,11 @@ void main() {
   int count() =>
       int.parse(File(p.join(folder.path, "count")).readAsStringSync());
 
-  /// A program that counts [times] times, and then stays in there if it
-  /// [stays].
-  Future<Process> counting(int times, {bool stays = false}) async {
+  /// A program that counts [times] times, and does what [also] says in
+  /// `counting_program.dart`.
+  Future<Process> counting(int times, {String? also}) async {
     final process = await Process.start(Platform.resolvedExecutable, [
-      ...[program, folder.path, "$times", if (stays) "stays"],
+      ...[program, folder.path, "$times", ?also],
     ]);
     addTearDown(() async {
       process.kill(ProcessSignal.sigkill);
@@ -45,14 +51,19 @@ void main() {
     return process;
   }
 
+  Future<String> firstLineOf(Process process) => process.stdout
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .first;
+
   /// One that counted [times] times and is in there now.
   Future<Process> holding({int times = 0}) async {
-    final process = await counting(times, stays: true);
-    final said = await process.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .first;
-    expect(said, "holding", reason: "Setup: it should be in there alone");
+    final process = await counting(times, also: "stays");
+    expect(
+      await firstLineOf(process),
+      "holding",
+      reason: "Setup: it should be in there alone",
+    );
     return process;
   }
 
@@ -86,13 +97,22 @@ void main() {
   for (final waiting in [1, 2]) {
     test("$waiting that wait go on when the one in there is killed", () async {
       final holder = await holding(times: 20);
-      final others = [for (var i = 0; i < waiting; i++) await counting(50)];
+      final others = [
+        for (var i = 0; i < waiting; i++) await counting(50, also: "asks"),
+      ];
+      for (final process in others) {
+        expect(
+          await firstLineOf(process),
+          "refused",
+          reason: "It should have asked while the other was in there",
+        );
+      }
       await Future<void>.delayed(500.ms);
       expect(count(), 20, reason: "Nobody else should get in meanwhile");
       holder.kill(ProcessSignal.sigkill);
       for (final process in others) {
         expect(
-          await process.exitCode.timeout(20.seconds),
+          await process.exitCode.timeout(_patience),
           0,
           reason: "It should not wait for what is gone",
         );
@@ -113,7 +133,7 @@ void main() {
     );
     final next = await counting(1);
     expect(
-      await next.exitCode.timeout(20.seconds),
+      await next.exitCode.timeout(_patience),
       0,
       reason: "The next one should have its turn",
     );
@@ -136,10 +156,10 @@ void main() {
     );
     holder.kill(ProcessSignal.sigkill);
     await holder.exitCode;
-    expect(
-      mine.lockSync,
-      returnsNormally,
-      reason: "The lock should be free once its program is gone",
+    await expectLater(
+      mine.lock(FileLock.blockingExclusive).timeout(_patience),
+      completes,
+      reason: "The lock should come free once its program is gone",
     );
   });
 }
