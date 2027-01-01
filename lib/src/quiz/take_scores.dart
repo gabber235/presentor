@@ -50,17 +50,11 @@ class TakeScores implements TakeSource {
       }
       for (final award in now.values) {
         if (held.containsKey(award.id)) continue;
-        final faces = keeper.value.playerOf(award.answer.player)?.faces;
-        final earlier = now.values
-            .takeWhile((other) => other.id != award.id)
-            .where((other) => other.answer.player == award.answer.player)
-            .length;
         outcomes[award.id] = recorder.accept(
           operation: TakeScores.award,
           motion: {
             "length": celebrationLength.inMicroseconds,
-            if (faces != null && faces.isNotEmpty)
-              "face": earlier % faces.length,
+            "face": ?keeper.value.faceIndexOf(award),
           },
           result: {
             "award": award.id.serial,

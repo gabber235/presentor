@@ -167,6 +167,20 @@ class Scores {
   Player? playerOf(String id) =>
       players.firstWhereOrNull((player) => player.id == id);
 
+  /// Which of the [Player.faces] the celebration of [award] shows: the next
+  /// one for each award its player held before it, or `null` for a player
+  /// without faces.
+  @internal
+  int? faceIndexOf(Award award) {
+    final faces = playerOf(award.answer.player)?.faces;
+    if (faces == null || faces.isEmpty) return null;
+    final earlier = awards
+        .takeWhile((other) => other.id != award.id)
+        .where((other) => other.answer.player == award.answer.player)
+        .length;
+    return earlier % faces.length;
+  }
+
   /// The answer [player] gives on slide [slideId].
   ///
   /// Throws an [ArgumentError] when the slide takes no answers or [player]

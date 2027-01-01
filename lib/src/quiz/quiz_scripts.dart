@@ -130,16 +130,12 @@ Iterable<CelebrationRun> _playing(SignalReader read) => read(
 
 Celebration _celebrationOf(Award award, Scores scores) {
   final player = scores.playerOf(award.answer.player)!;
-  final faces = player.faces;
-  final earlier = scores.awards
-      .takeWhile((other) => other.id != award.id)
-      .where((other) => other.answer.player == player.id)
-      .length;
+  final face = scores.faceIndexOf(award);
   return Celebration(
     award: award.id,
     player: player,
     points: award.points,
-    face: faces.isEmpty ? null : faces[earlier % faces.length],
+    face: face == null ? null : player.faces[face],
   );
 }
 
