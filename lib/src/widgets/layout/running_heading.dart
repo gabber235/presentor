@@ -422,11 +422,13 @@ class _TitleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = fontSize(style);
-    final line = (TextPainter(
+    final blank = TextPainter(
       text: TextSpan(text: " ", style: style),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
-    )..layout()).height;
+    )..layout();
+    final line = blank.height;
+    blank.dispose();
     Widget besideFirstLine(Widget child) => SizedBox(
       height: line,
       child: Center(child: child),
