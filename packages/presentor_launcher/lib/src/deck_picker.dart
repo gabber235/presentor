@@ -4,6 +4,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/deck_list.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
 import "package:presentor_launcher/src/handouts.dart";
+import "package:presentor_launcher/src/opening/stored_picture.dart";
 import "package:presentor_launcher/src/picker_chrome.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 import "package:presentor_launcher/src/style_choice.dart";
@@ -30,6 +31,7 @@ class DeckPicker extends StatefulWidget {
     required this.onStart,
     this.talksFolder,
     this.talkFolders = const {},
+    this.pictures = const {},
     super.key,
   });
 
@@ -47,12 +49,15 @@ class DeckPicker extends StatefulWidget {
   /// Source folders where individual talks may override the folder style.
   final Map<Deck, String> talkFolders;
 
+  /// The picture each talk with 3D opens with, which the list shows too.
+  final Map<Deck, StoredPicture> pictures;
+
   @override
   State<DeckPicker> createState() => _DeckPickerState();
 }
 
 class _DeckPickerState extends State<DeckPicker> {
-  final _stills = SlideStills();
+  late final _stills = SlideStills(openings: widget.pictures);
   final _search = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: "deck search");
   final _listFocus = FocusNode(debugLabel: "deck list");

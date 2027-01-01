@@ -8,6 +8,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/deck_list.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
+import "package:presentor_launcher/src/opening/stored_picture.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 
 import "sample_slides.dart";
@@ -977,6 +978,47 @@ void main() {
       await tester.settleThumbnails();
     });
 
+    testWidgets("its cover is the picture the talk opened with", (
+      tester,
+    ) async {
+      final deck = Deck(
+        title: "Heavy deck",
+        slides: [const _HeavySlide(), const _HeavySlide().withId("more")],
+      );
+      final opening = await tester.runAsync(_Opened.make);
+      for (final (slide, pictures) in [(0, 1), (1, 0)]) {
+        final stills = SlideStills(openings: {deck: opening!});
+        addTearDown(stills.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DrawingFor(
+              DrawnFor.glance,
+              child: SlideThumbnail(
+                key: ValueKey(slide),
+                deck: deck,
+                slide: slide,
+                stills: stills,
+              ),
+            ),
+          ),
+        );
+        await tester.settleThumbnails();
+        for (var frame = 0; frame < 10; frame++) {
+          await tester.pump(16.ms);
+        }
+        expect(
+          find.byType(Image),
+          findsNWidgets(pictures),
+          reason: "Only the first slide opens the talk",
+        );
+        expect(
+          find.text("Heavy deck"),
+          findsNWidgets(1 - pictures),
+          reason: "The title is for where there is no picture",
+        );
+      }
+    });
+
     testWidgets("shows the slide at a given stage", (tester) async {
       await tester.pumpThumbnail(_staged, slide: 1, stage: 0, live: true);
       await tester.pump();
@@ -1060,6 +1102,40 @@ void main() {
       await tester.settleThumbnails();
     });
   });
+}
+
+/// The picture of a talk that opened before its code changed.
+class _Opened extends StoredPicture {
+  _Opened(this.bytes) : super("now");
+
+  static Future<_Opened> make() async {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(Colors.teal, BlendMode.src);
+    final image = await recorder.endRecording().toImage(8, 8);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    return _Opened(
+      KeptPicture(
+        stamp: "then",
+        look: "front",
+        png: Uint8List.sublistView(png!),
+      ).toBytes(),
+    );
+  }
+
+  final Uint8List bytes;
+
+  @override
+  bool get keeps => true;
+
+  @override
+  Future<bool> get isAsBuilt async => true;
+
+  @override
+  Future<Uint8List?> read() async => bytes;
+
+  @override
+  Future<void> write(Uint8List bytes) async {}
 }
 
 /// A drawing that starts something costly when it first shows, except for a

@@ -125,6 +125,7 @@ class _LauncherAppState extends State<LauncherApp> {
               onStart: (selection) => setState(() => _started = selection),
               talksFolder: widget.talksFolder,
               talkFolders: widget.talkFolders,
+              pictures: widget.pictures,
             )
           : Actions(
               actions: {

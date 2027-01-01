@@ -44,6 +44,19 @@ abstract class StoredPicture implements FirstPicture {
     release();
   }
 
+  /// The picture as a PNG file, for a list of talks. It is there as well when
+  /// the code or the screen has changed since, and null when the talk never
+  /// opened.
+  Future<Uint8List?> glance() async {
+    try {
+      final bytes = await read();
+      return bytes == null ? null : KeptPicture.fromBytes(bytes).png;
+    } on Object catch (error) {
+      debugPrint("Presentor couldn't read the opening picture.\n$error");
+      return null;
+    }
+  }
+
   Future<_Found?> _read() async {
     try {
       final bytes = await read();
