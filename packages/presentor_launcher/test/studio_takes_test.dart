@@ -336,6 +336,31 @@ void main() {
     await tester.pump(100.ms);
   });
 
+  testWidgets("the sounds are as they were after a look at Performances", (
+    tester,
+  ) async {
+    await tester.openStudio(_Store());
+    final ofTalk = find.text("The sounds of this talk. Drop audio here");
+    final search = find.byKey(const ValueKey("browser:search"));
+    expect(ofTalk, findsOneWidget, reason: "Setup: it starts at the talk");
+    await tester.tapOn("browser:tab:library");
+    await tester.tapOn("studio_takes");
+    expect(search, findsNothing, reason: "Setup: the sounds should be away");
+    await tester.tapOn("studio_takes");
+    expect(search, findsOneWidget, reason: "Setup: they should be back");
+    expect(ofTalk, findsNothing, reason: "It should still be the library");
+
+    await tester.enterText(search, "gust");
+    await tester.pump();
+    await tester.tapOn("studio_takes");
+    await tester.tapOn("studio_takes");
+    expect(
+      find.descendant(of: search, matching: find.text("gust")),
+      findsOneWidget,
+      reason: "The search should still be there",
+    );
+  });
+
   testWidgets("Studio explains an interrupted recording once", (tester) async {
     final store = _Store();
     await tester.perform(store);

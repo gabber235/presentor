@@ -118,6 +118,15 @@ extension on ClipTrack {
   ClipTrack get orNarration => onePerKey ? ClipTrack.narration : this;
 }
 
+/// What the presenter was looking at in a [StudioBrowser]: its source, its
+/// search and its folded groups. Whoever holds on to it gets the browser back
+/// as it was after another page took its place.
+class BrowserMemory {
+  _Source _source = _Source.talk;
+  String _query = "";
+  final _folded = <String>{};
+}
+
 /// The studio's audio browser: the talk's audio and the folder's sound
 /// library in groups that fold, with a search over both. It is made for a
 /// panel 240 to 320 wide and fills the size it is given.
@@ -151,6 +160,7 @@ class StudioBrowser extends StatefulWidget {
   const StudioBrowser({
     required this.studio,
     required this.onImport,
+    this.memory,
     this.freesound = platformFreesound,
     this.ideas = systemSoundIdeas,
     super.key,
@@ -161,6 +171,9 @@ class StudioBrowser extends StatefulWidget {
 
   /// Asks for audio files to add to the talk.
   final VoidCallback onImport;
+
+  /// Where it goes on from, or null to start at the audio of the talk.
+  final BrowserMemory? memory;
 
   /// What the Freesound search runs over, or null to offer none, as on the
   /// web. Nothing is asked of it until the presenter presses its search.
@@ -174,14 +187,13 @@ class StudioBrowser extends StatefulWidget {
 }
 
 class _StudioBrowserState extends State<StudioBrowser> {
-  final _query = TextEditingController();
+  late final _memory = widget.memory ?? BrowserMemory();
+  late final _query = TextEditingController(text: _memory._query);
   final _searchFocus = FocusNode(debugLabel: "studio browser search");
   final _listFocus = FocusNode(debugLabel: "studio browser list");
   final _askFocus = FocusNode(debugLabel: "studio browser Freesound");
   final _sourceEditor = GlobalKey<_SourceEditorState>();
   final _chosenRow = GlobalKey(debugLabel: "studio browser chosen");
-  final _folded = <String>{};
-  _Source _source = _Source.talk;
   String? _chosenId;
 
   /// The Freesound result at hand, which is no sound to choose until saved.
@@ -202,6 +214,11 @@ class _StudioBrowserState extends State<StudioBrowser> {
 
   StudioController get _studio => widget.studio;
 
+  Set<String> get _folded => _memory._folded;
+
+  _Source get _source => _memory._source;
+  set _source(_Source source) => _memory._source = source;
+
   @override
   void initState() {
     super.initState();
@@ -211,10 +228,13 @@ class _StudioBrowserState extends State<StudioBrowser> {
     unawaited(_studio.sounds.readLabels());
     _query.addListener(_onQuery);
     _listFocus.addListener(_redraw);
-    _finder = _finderOf()?..addListener(_redraw);
+    _finder = _finderOf()
+      ?..addListener(_redraw)
+      ..type(_query.text);
   }
 
   void _onQuery() {
+    _memory._query = _query.text;
     _finder?.type(_query.text);
     _redraw();
   }

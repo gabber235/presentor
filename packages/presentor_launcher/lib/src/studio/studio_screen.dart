@@ -140,6 +140,8 @@ class _StudioScreenState extends State<StudioScreen>
 
   late bool _inTakes = widget.showTakes && _studio.takes != null;
 
+  final _browserMemory = BrowserMemory();
+
   int _asksAboutText = 0;
 
   /// What the fields of the inspector are about.
@@ -393,7 +395,11 @@ class _StudioScreenState extends State<StudioScreen>
     child: Stack(
       fit: StackFit.expand,
       children: [
-        StudioBrowser(studio: _studio, onImport: _import),
+        StudioBrowser(
+          studio: _studio,
+          onImport: _import,
+          memory: _browserMemory,
+        ),
         if (_hovering)
           ColoredBox(
             color: const Color(0xE6191C23),
