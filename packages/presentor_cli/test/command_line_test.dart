@@ -796,6 +796,37 @@ void main() {
       }, reason: "neither run should remove what the other just made");
     });
 
+    test("two commands that start at once let Flutter fill its folder one "
+        "after the other", () async {
+      final folder = await made();
+      final results = await Future.wait([
+        for (final command in ["check", "shoot"])
+          presentor.run(
+            ["deck", command, "my_talk", "--jobs", "1"],
+            folder: folder,
+            secondsToStart: 1.5,
+          ),
+      ]);
+      expect(
+        [for (final result in results) result.exitCode],
+        [0, 0],
+        reason: [for (final result in results) result.stderr].join("\n"),
+      );
+      expect(
+        presentor.calls,
+        isNot(contains(contains("twice"))),
+        reason: "Two that fill it at once leave files nobody can read",
+      );
+      expect(
+        [
+          for (final result in results)
+            ...const LineSplitter().convert("${result.stderr}"),
+        ],
+        contains("Waiting for another presentor command that is starting."),
+        reason: "The second should say why it takes longer",
+      );
+    });
+
     for (final command in ["shoot", "probe", "script", "handout", "film"]) {
       test("$command without a talk is no success", () async {
         final folder = await made();

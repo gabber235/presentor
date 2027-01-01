@@ -54,7 +54,8 @@ class CommandLine {
   ///
   /// The stand-in call that starts with [failing] fails, saying [says].
   /// [resolves] is the version of Presentor a `pub get` finds. A headless run
-  /// makes a picture called [picture], after waiting for [seconds]. Without
+  /// makes a picture called [picture], after filling the build folder of its
+  /// package for [secondsToStart] and then waiting for [seconds]. Without
   /// [flutter] there is no Flutter on the path. With [studioJob], Studio
   /// started it to make the film of that name.
   Future<ProcessResult> run(
@@ -65,6 +66,7 @@ class CommandLine {
     String resolves = "0.0.0",
     String picture = "slide_01",
     int seconds = 0,
+    double secondsToStart = 0,
     bool flutter = true,
     String? studioJob,
   }) => _start(
@@ -76,6 +78,7 @@ class CommandLine {
     resolves: resolves,
     picture: picture,
     seconds: seconds,
+    secondsToStart: secondsToStart,
     flutter: flutter,
     studioJob: studioJob,
   );
@@ -97,6 +100,7 @@ class CommandLine {
     String resolves = "0.0.0",
     String picture = "slide_01",
     int seconds = 0,
+    double secondsToStart = 0,
     bool flutter = true,
     String? studioJob,
     Map<String, Object?>? report,
@@ -123,6 +127,7 @@ class CommandLine {
       "RESOLVES": resolves,
       "PICTURE": picture,
       "SECONDS_TO_RUN": "$seconds",
+      "SECONDS_TO_START": "$secondsToStart",
       "PRESENTOR_STUDIO_JOB": ?studioJob,
       "REPORT": report == null ? "" : jsonEncode(report),
     },
@@ -158,6 +163,11 @@ case "$1" in
   test)
     request=$(sed -n 's/.*request: "\([^"]*\)".*/\1/p' "$2")
     out=$(dirname "$request")
+    mkdir -p build
+    mkdir build/filling || echo "flutter fills the same folder twice" >> "$CALLS"
+    sleep "$SECONDS_TO_START"
+    rmdir build/filling
+    touch "$(sed -n 's/^ *start.File("\([^"]*\)").*/\1/p' "$2")"
     sleep "$SECONDS_TO_RUN"
     echo "picture of $PICTURE" > "$out/$PICTURE.png"
     echo "Made $out/$PICTURE.png" > "$out/report.txt"
