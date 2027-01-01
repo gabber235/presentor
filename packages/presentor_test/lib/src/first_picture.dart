@@ -68,7 +68,9 @@ extension FirstPictureTester on WidgetTester {
     if (!deck.opensAlike) {
       return (
         has: false,
-        said: "The talk uses secrets, extensions or a builder.",
+        said:
+            "The talk uses secrets, extensions or a builder, so it may open "
+            "differently on another computer.",
       );
     }
     final canvas = deck.canvasSize;
@@ -124,8 +126,8 @@ extension FirstPictureTester on WidgetTester {
     return (
       has: false,
       said:
-          "The talk doesn't open on one still 3D scene, or a page in that "
-          "scene may look different on another screen.",
+          "Presentor can only make an opening picture if the talk starts with "
+          "a single still 3D scene that looks the same on every screen.",
     );
   }
 }

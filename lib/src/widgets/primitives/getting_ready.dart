@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart" show internal;
 import "package:flutter/rendering.dart";
 
 /// A render object that needs some frames before it shows what it should,
@@ -104,10 +105,7 @@ class ReadyWait {
     }
     if (_isNearer(waiting)) _since.reset();
     if (_since.elapsed <= limit) return true;
-    throw NotReady(
-      "No progress for ${limit.inSeconds} seconds. Waiting for "
-      "${waiting.first.waitsFor}.",
-    );
+    throw NotReady.stuck(limit, waiting.first.waitsFor);
   }
 
   bool _isNearer(List<GettingReady> waiting) {
@@ -131,9 +129,27 @@ class NotReady implements Exception {
   /// Creates the exception that says [reason], a sentence.
   const NotReady(this.reason);
 
+  /// Nothing came nearer for [limit], while it waited for [waitsFor].
+  @internal
+  NotReady.stuck(Duration limit, String waitsFor)
+    : reason =
+          "No progress for ${limit._inWords}. "
+          "Presentor was waiting for $waitsFor.";
+
   /// What is in the way.
   final String reason;
 
   @override
   String toString() => "The slide cannot be drawn: $reason";
+}
+
+extension on Duration {
+  /// Whole minutes as minutes, anything else in seconds.
+  String get _inWords {
+    final isWhole = inMinutes > 0 && this == Duration(minutes: inMinutes);
+    final (count, unit) = isWhole
+        ? (inMinutes, "minute")
+        : (inSeconds, "second");
+    return "$count $unit${count == 1 ? "" : "s"}";
+  }
 }

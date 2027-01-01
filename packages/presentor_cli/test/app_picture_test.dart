@@ -135,7 +135,7 @@ void main() {
       ("fails", "It does not compile"),
       ("waits", "ran out of time"),
       ("waits", "`presentor run room`"),
-      ("hides", "can't tell what this app is built from"),
+      ("hides", "With these build settings, Presentor can't tell"),
     ]) {
       expect(
         told[does] ??= await gather(does),

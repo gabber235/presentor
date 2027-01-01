@@ -86,7 +86,8 @@ class StandaloneApp {
       final bytes = picture._bytes;
       if (bytes == null) {
         stdout.writeln(
-          "No opening picture for $id. The saved picture is gone. "
+          "No opening picture for $id. Presentor couldn't read the saved "
+          "picture. "
           "$withoutPicture",
         );
         continue;

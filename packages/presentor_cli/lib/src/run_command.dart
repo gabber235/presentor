@@ -103,8 +103,8 @@ Future<void> runBuild(List<String> arguments) async {
   final now = folder.pictureStamps(talks, flags);
   if (pictures.keys.any((id) => now[id] != stamps[id])) {
     throw CommandException(
-      "$name changed during the build. Its opening picture may be out of date. "
-      "Build again.",
+      "The build stopped because $name changed. An opening picture may be out "
+      "of date. Build again.",
     );
   }
   final app = BuiltApp.of(

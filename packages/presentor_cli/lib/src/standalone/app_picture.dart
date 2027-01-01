@@ -57,7 +57,11 @@ extension TalkPictures on TalksFolder {
         if (hasSpace(talk) && !stamps.containsKey(talk.id)) talk.id,
     ];
     for (final id in unknown) {
-      _sayNone(id, "Presentor can't tell what this app is built from.");
+      _sayNone(
+        id,
+        "With these build settings, Presentor can't tell whether the picture "
+        "would match the app.",
+      );
     }
     if (stamps.isEmpty) {
       if (unknown.isNotEmpty) stdout.writeln(withoutPicture);
@@ -111,7 +115,10 @@ extension TalkPictures on TalksFolder {
     }
     if (missing.isNotEmpty) {
       final run = ["presentor run", ?opens?.id].join(" ");
-      stdout.writeln("Open the talk with `$run`, then build again.");
+      stdout.writeln(
+        "Open the talk with `$run`. Wait for the scene to load, then build "
+        "again.",
+      );
     }
     return pictures;
   }
