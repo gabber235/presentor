@@ -1208,18 +1208,24 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     unawaited(_warmUp(scene));
   }
 
+  /// A still starts anew and nobody waits for it, so it only needs the next
+  /// frame: what the card has to build comes with its first picture.
   Future<void> _warmUp(SpaceScene scene) async {
     _isWarming = true;
     try {
-      await scene.warmUp(
-        _screen.isLive
-            ? () {
-                _slices++;
-                _card.look();
-                return _breath();
-              }
-            : null,
-      );
+      if (_screen.use != DrawnFor.still) {
+        await scene.warmUp(
+          _screen.isLive
+              ? () {
+                  _slices++;
+                  _card.look();
+                  return _breath();
+                }
+              : null,
+        );
+      } else {
+        await null;
+      }
       _isWarm = true;
     } on Object catch (error, stack) {
       if (identical(_scene, scene)) _fail(error, stack);
