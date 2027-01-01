@@ -1,6 +1,7 @@
 import "dart:io";
 import "dart:math";
 
+import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/file_manager.dart";
@@ -42,7 +43,7 @@ Widget handoutExport({
 
 /// Exports the handout of [deck] into [folder] with [HandoutRenderer], one
 /// page per break point, while showing each page as it is rendered, and
-/// then shows what was saved.
+/// then shows what was saved. It takes the keys: Escape closes it.
 class HandoutExport extends StatefulWidget {
   /// Creates an export of [deck] into [folder].
   const HandoutExport({
@@ -77,6 +78,19 @@ class _HandoutExportState extends State<HandoutExport> {
   SavedHandout? _saved;
   Object? _error;
   bool _cannotOpen = false;
+  final _focus = FocusNode(debugLabel: "handout export");
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.requestFocus();
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
 
   Future<void> _reveal(SavedHandout saved) async {
     try {
@@ -95,35 +109,43 @@ class _HandoutExportState extends State<HandoutExport> {
   @override
   Widget build(BuildContext context) {
     final scale = widget.scale;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        48 * scale,
-        36 * scale,
-        48 * scale,
-        36 * scale,
-      ),
-      child: switch ((_saved, _error)) {
-        (final saved?, _) => _SavedView(
-          onReveal: () => _reveal(saved),
-          cannotOpen: _cannotOpen,
-          deck: _deck,
-          saved: saved,
-          scale: scale,
-          onClosed: widget.onClosed,
-        ),
-        (_, final error?) => _FailedView(
-          error: error,
-          scale: scale,
-          onClosed: widget.onClosed,
-        ),
-        _ => HandoutRenderer(
-          deck: _deck,
-          folder: widget.folder,
-          onSaved: (saved) => setState(() => _saved = saved),
-          onFailed: (error, stack) => setState(() => _error = error),
-          builder: _buildProgress,
-        ),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onClosed,
       },
+      child: Focus(
+        focusNode: _focus,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            48 * scale,
+            36 * scale,
+            48 * scale,
+            36 * scale,
+          ),
+          child: switch ((_saved, _error)) {
+            (final saved?, _) => _SavedView(
+              onReveal: () => _reveal(saved),
+              cannotOpen: _cannotOpen,
+              deck: _deck,
+              saved: saved,
+              scale: scale,
+              onClosed: widget.onClosed,
+            ),
+            (_, final error?) => _FailedView(
+              error: error,
+              scale: scale,
+              onClosed: widget.onClosed,
+            ),
+            _ => HandoutRenderer(
+              deck: _deck,
+              folder: widget.folder,
+              onSaved: (saved) => setState(() => _saved = saved),
+              onFailed: (error, stack) => setState(() => _error = error),
+              builder: _buildProgress,
+            ),
+          },
+        ),
+      ),
     );
   }
 

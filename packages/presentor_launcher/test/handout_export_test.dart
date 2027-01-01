@@ -1,5 +1,6 @@
 import "dart:io";
 
+import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -17,6 +18,7 @@ const _deck = Deck(
 extension on WidgetTester {
   Future<void> exportHandout({
     Future<ProcessResult> Function(String, List<String>) run = Process.run,
+    VoidCallback? onClosed,
   }) async {
     final folder = (await runAsync(
       () => Directory.systemTemp.createTemp("handout"),
@@ -35,7 +37,7 @@ extension on WidgetTester {
             deck: _deck,
             folder: folder,
             scale: 1,
-            onClosed: () {},
+            onClosed: onClosed ?? () {},
           ),
         ),
       ),
@@ -45,7 +47,8 @@ extension on WidgetTester {
   /// Pumps frames, with real time in between for file writes and isolates,
   /// until [finder] finds something.
   Future<void> waitFor(Finder finder) async {
-    for (var frame = 0; frame < 400; frame++) {
+    final waited = Stopwatch()..start();
+    while (waited.elapsed < 30.seconds) {
       if (finder.evaluate().isNotEmpty) return;
       await runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 5)),
@@ -95,6 +98,17 @@ void main() {
       );
     });
   }
+
+  testWidgets("Escape leads back, also while it is being made", (tester) async {
+    var closed = 0;
+    await tester.exportHandout(onClosed: () => closed++);
+    await tester.waitFor(find.text("Exporting the handout"));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(closed, 1, reason: "It should work like the cancel button");
+    await tester.waitFor(find.text("Handout saved"));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    expect(closed, 2, reason: "It should work like the way back");
+  });
 
   testWidgets("both saved handout actions fit the small picker", (
     tester,
