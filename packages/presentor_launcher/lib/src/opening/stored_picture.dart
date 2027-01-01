@@ -139,9 +139,6 @@ class BundledPicture extends StoredPicture {
   /// That of [talk] in [bundle], or among the assets of the running app.
   BundledPicture(this.talk, super.stamp, {this.bundle});
 
-  /// The folder of the picture of every talk among the assets of the app.
-  static const folder = "presentor_first_pictures";
-
   /// The id of the talk.
   final String talk;
 
@@ -157,7 +154,7 @@ class BundledPicture extends StoredPicture {
   @override
   Future<Uint8List?> read() async {
     final assets = bundle ?? rootBundle;
-    final name = "$folder/$talk.picture";
+    final name = KeptPicture.assetOf(talk);
     final manifest = await AssetManifest.loadFromAssetBundle(assets);
     if (!manifest.listAssets().contains(name)) return null;
     return Uint8List.sublistView(await assets.load(name));

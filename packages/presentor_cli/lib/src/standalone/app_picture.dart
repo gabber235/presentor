@@ -9,10 +9,7 @@ import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/test_start.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
-
-/// The folder of the pictures its talks open with among the assets of an app,
-/// where the launcher package looks for them.
-const pictureFolder = "presentor_first_pictures";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// The picture each talk with 3D opens with while that gets ready.
 extension TalkPictures on TalksFolder {
@@ -179,7 +176,7 @@ extension GivenFlags on List<String> {
   /// `--name=value`, a file with its full path, found from [folder]. The stamp,
   /// the picture and the build all take this list.
   List<String> givenTo(Talk? talk, String folder) => [
-    if (talk != null) "--dart-define=TALK=${talk.id}",
+    if (talk != null) "--dart-define=${LauncherDefine.talk}=${talk.id}",
     for (final flag in _written)
       switch (flag.split("=")) {
         ["--dart-define-from-file", ...final name] when name.isNotEmpty =>

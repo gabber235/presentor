@@ -1,6 +1,8 @@
 import "dart:convert";
 import "dart:typed_data";
 
+import "package:presentor_timing/src/launcher_names.dart";
+
 /// The picture a talk opens with while its 3D gets ready, as it is kept in one
 /// file: what it shows and the picture itself can never belong to two different
 /// moments.
@@ -28,6 +30,10 @@ class KeptPicture {
     }
     throw FormatException("No kept picture", said);
   }
+
+  /// Where the app of a build carries the picture that the talk with the id
+  /// [talk] opens with among its assets.
+  static String assetOf(String talk) => "${AppAssets.pictures}/$talk.picture";
 
   static const _lineEnd = 10;
 

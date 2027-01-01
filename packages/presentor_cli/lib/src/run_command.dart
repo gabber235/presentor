@@ -13,6 +13,7 @@ import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/web/web_build.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// `presentor run [talk] [flutter run flags]`: opens the launcher with every
 /// talk, or straight into one talk.
@@ -220,12 +221,12 @@ List<String> launcherDefines(
         talk.id: layer.toJson(),
   };
   final defines = {
-    if (layers.isNotEmpty) "PRESENTOR_STUDIO": jsonEncode(layers),
+    if (layers.isNotEmpty) LauncherDefine.studio: jsonEncode(layers),
     if (firstPictures.isNotEmpty)
-      "PRESENTOR_FIRST_PICTURES": jsonEncode(firstPictures),
+      LauncherDefine.firstPictures: jsonEncode(firstPictures),
     if (root != null) ...{
-      "TALKS_ROOT": root,
-      "PRESENTOR_TALKS": jsonEncode({
+      LauncherDefine.root: root,
+      LauncherDefine.talks: jsonEncode({
         for (final talk in talks) talk.id: talk.package.path,
       }),
     },

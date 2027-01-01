@@ -19,7 +19,7 @@ import "package:presentor_launcher/src/studio/web_sound.dart";
 /// offers the sound and plays none, since the slides in the other tab do.
 Future<Map<String, TalkStudio>> bundledStudios(
   Map<String, StudioLayer> built, {
-  String folder = SoundBundle.asset,
+  String folder = AppAssets.sound,
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   final description = "$folder/${SoundBundle.manifest}";

@@ -60,5 +60,5 @@ String? _bundleFolder() {
     TargetPlatform.windows => p.join(program, "data", "flutter_assets"),
     _ => null,
   };
-  return assets == null ? null : p.join(assets, SoundBundle.asset);
+  return assets == null ? null : p.join(assets, AppAssets.sound);
 }

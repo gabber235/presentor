@@ -120,7 +120,7 @@ presentor: {launcher: true}
       return (json["flutter"]! as Map)["assets"]! as List;
     }
 
-    const asset = "$pictureFolder/shown.picture";
+    const asset = "presentor_first_pictures/shown.picture";
     expect(File(p.join(app.path, asset)).readAsBytesSync(), [
       1,
       2,
@@ -129,7 +129,7 @@ presentor: {launcher: true}
 
     await app.prepare(BuildPlatform.web);
     expect(
-      Directory(p.join(app.path, pictureFolder)).existsSync(),
+      Directory(p.join(app.path, "presentor_first_pictures")).existsSync(),
       isFalse,
       reason: "That of an earlier build is not that of this app",
     );
@@ -419,7 +419,7 @@ presentor: {launcher: true}
     File(p.join(app.path, "build/cache.txt"))
       ..createSync(recursive: true)
       ..writeAsStringSync("cache");
-    File(p.join(app.path, StandaloneApp.soundFolder, "old.wav"))
+    File(p.join(app.path, "presentor_sound", "old.wav"))
       ..createSync(recursive: true)
       ..writeAsStringSync("old");
     write("launcher/lib/main.dart", "void main() => run();\n");
@@ -441,7 +441,7 @@ presentor: {launcher: true}
     );
     expect(has("build/cache.txt"), isTrue, reason: "the cache makes it quick");
     expect(
-      has("${StandaloneApp.soundFolder}/old.wav"),
+      has("presentor_sound/old.wav"),
       isFalse,
       reason: "sound of an earlier build should never ship",
     );

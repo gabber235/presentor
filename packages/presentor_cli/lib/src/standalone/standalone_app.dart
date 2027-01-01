@@ -11,11 +11,11 @@ import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/app_identity.dart";
-import "package:presentor_cli/src/standalone/app_picture.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/test_start.dart";
 import "package:presentor_timing/host.dart";
+import "package:presentor_timing/presentor_timing.dart";
 import "package:yaml/yaml.dart";
 
 /// The app `presentor build` builds: a copy of the launcher under
@@ -58,10 +58,6 @@ class StandaloneApp {
   /// The name the system shows for the app, or `null` for the launcher's.
   String? get product => _identity?.product;
 
-  /// The folder of the sound among the app's assets, where the launcher
-  /// package looks for it.
-  static const soundFolder = "presentor_sound";
-
   /// The folder of the app.
   String get path => p.join(folder.root, "build", "standalone", name);
 
@@ -81,14 +77,14 @@ class StandaloneApp {
       final old = Directory(p.join(path, folder));
       if (old.existsSync()) old.deleteSync(recursive: true);
     }
-    await _gatherSound(p.join(path, soundFolder), platform);
+    await _gatherSound(p.join(path, AppAssets.sound), platform);
     for (final MapEntry(key: id, value: picture) in pictures.entries) {
       final bytes = picture._bytes;
       if (bytes == null) {
         stdout.writeln("The picture $id opens its 3D with is gone: none");
         continue;
       }
-      File(p.join(path, pictureFolder, "$id.picture"))
+      File(p.join(path, KeptPicture.assetOf(id)))
         ..parent.createSync(recursive: true)
         ..writeAsBytesSync(bytes);
     }
@@ -284,7 +280,7 @@ testWidgets(
   };
 
   /// The folders of assets that are made for the app.
-  static const _assets = [soundFolder, pictureFolder];
+  static const _assets = [AppAssets.sound, AppAssets.pictures];
 
   /// What the app writes itself, at its top.
   static const _own = {

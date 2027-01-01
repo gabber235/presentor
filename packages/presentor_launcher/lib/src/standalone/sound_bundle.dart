@@ -4,10 +4,10 @@ import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 
-/// The studio sound a built app carries in its assets, under [asset]: the
-/// audio its talks play while they are presented and what the player needs
-/// to place it, so it plays with no studio file, sound library or talks
-/// folder on the machine.
+/// The studio sound a built app carries in its assets, under
+/// [AppAssets.sound]: the audio its talks play while they are presented and
+/// what the player needs to place it, so it plays with no studio file, sound
+/// library or talks folder on the machine.
 ///
 /// The audio lies as [AudioFolders] looks for it ([foldersOf]), with every
 /// pitch shift, stretch and decoded file made ahead, so the app needs no
@@ -50,9 +50,6 @@ class SoundBundle {
     }
     throw const FormatException("This is no sound of this Presentor");
   }
-
-  /// The folder of the bundle among the assets of the app.
-  static const asset = "presentor_sound";
 
   /// The file in the bundle that describes it.
   static const manifest = "sound.json";

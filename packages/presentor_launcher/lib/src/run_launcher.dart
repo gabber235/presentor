@@ -11,19 +11,19 @@ import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio_live.dart";
 
 // ignore: do_not_use_environment
-const _talkId = String.fromEnvironment("TALK");
+const _talkId = String.fromEnvironment(LauncherDefine.talk);
 
 // ignore: do_not_use_environment
-const _talkFolders = String.fromEnvironment("PRESENTOR_TALKS");
+const _talkFolders = String.fromEnvironment(LauncherDefine.talks);
 
 // ignore: do_not_use_environment
-const _talksRoot = String.fromEnvironment("TALKS_ROOT");
+const _talksRoot = String.fromEnvironment(LauncherDefine.root);
 
 // ignore: do_not_use_environment
-const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
+const _studio = String.fromEnvironment(LauncherDefine.studio);
 
 // ignore: do_not_use_environment
-const _firstPictures = String.fromEnvironment("PRESENTOR_FIRST_PICTURES");
+const _firstPictures = String.fromEnvironment(LauncherDefine.firstPictures);
 
 /// Runs the launcher with [talks], keyed by id, in the order of the picker.
 ///
@@ -113,7 +113,7 @@ Future<void> runLauncher(
   if (talk.isNotEmpty && !talks.containsKey(talk)) {
     throw ArgumentError.value(
       talk,
-      "TALK",
+      LauncherDefine.talk,
       "Unknown talk, expected one of ${talks.keys.join(", ")}",
     );
   }
