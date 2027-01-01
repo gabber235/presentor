@@ -23,7 +23,7 @@ The settings of `LightTuning` start at the values of the original, except where 
 
 ## A calmer and cheaper picture
 
-- `restsAfter` (`fragment_light.dart`, `scene.dart`): once nothing has changed for a while that the rays meet, the light stays as it is and costs nothing, also while the camera moves.
+- `restsAfter` (`fragment_light.dart`, `scene.dart`): once nothing has changed for a while that the rays meet, the light stays as it is and costs nothing, also while the camera moves. `EnvironmentMap.revision` (`environment.dart`, `sky_mix.dart`) tells it that the sky has other colors now, as the environment is the same object then.
 - `FragmentLight.still` and `FragmentLight.waits`: the app can hand over other shapes that stand still, and can have the rays skip a frame that has other heavy work.
 - `material_lighting.glsl`: an opaque surface that faces away from a lamp skips it before it looks for its shadow.
 - `quickShadows`, `fewerShadowSamples`, `smoothShadows` (`material_shadow_sampling.glsl`, `light.dart`, `punctual_lights.dart`): stop early inside a shadow, and hide the steps of a thin edge.

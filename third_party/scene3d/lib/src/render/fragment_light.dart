@@ -113,7 +113,7 @@ class FragmentLight {
   }
 
   Float32List _met = Float32List(0);
-  EnvironmentMap? _metEnvironment;
+  (EnvironmentMap, int)? _metEnvironment;
   int _unchanged = 0;
 
   /// Whether the light of a frame like this one is in the field already, so
@@ -146,11 +146,11 @@ class FragmentLight {
         !_movingChanged &&
         _stillTexture != null &&
         !field.resetPending &&
-        identical(environment, _metEnvironment) &&
+        _metEnvironment == (environment, environment.revision) &&
         met.length == _met.length &&
         Iterable<int>.generate(met.length).every((at) => met[at] == _met[at]);
     _met = met;
-    _metEnvironment = environment;
+    _metEnvironment = (environment, environment.revision);
     _unchanged = isSame ? _unchanged + 1 : 0;
     return _unchanged > LightTuning.restsAfter;
   }

@@ -213,6 +213,7 @@ class _Moment {
     if ((light.power - other.light.power).abs() > .1) return true;
     if ((light.turn - other.light.turn).abs() > 6) return true;
     if ((light.tilt - other.light.tilt).abs() > 6) return true;
+    if (light.sky._gapTo(other.light.sky) > .1) return true;
     return stances.values.any((it) {
       final before = other.stances[it.solid];
       if (before == null) return it.presence > .1;
@@ -223,6 +224,17 @@ class _Moment {
       return moved > near;
     });
   }
+}
+
+extension on Sky {
+  /// How far the most different part of their colours is apart.
+  double _gapTo(Sky other) => [
+    for (final (one, two) in [
+      (zenith, other.zenith),
+      (horizon, other.horizon),
+      (ground, other.ground),
+    ]) ...[one.r - two.r, one.g - two.g, one.b - two.b],
+  ].map((gap) => gap.abs()).reduce(max);
 }
 
 /// Draws a space. While everything in it lies flat under the camera the

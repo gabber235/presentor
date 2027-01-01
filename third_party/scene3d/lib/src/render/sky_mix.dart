@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/render/env_prefilter.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
@@ -99,7 +100,7 @@ class SkyMix {
   final int equirectWidth;
 
   /// What the scene is lit with. It stays the same object while the sky
-  /// changes.
+  /// changes, which its [EnvironmentMap.revision] tells.
   final EnvironmentMap environment;
 
   final gpu.Texture _radianceWeights;
@@ -107,8 +108,13 @@ class SkyMix {
   final gpu.Texture _radiance;
   final gpu.Texture _sh;
 
+  Float32List _shown = Float32List(0);
+
   /// Lights [environment] with the colors [sky] has now.
   void show(GradientSkySource sky) {
+    final colors = _colorsOf(sky, Float32List(12));
+    if (!listEquals(colors, _shown)) environment.revision++;
+    _shown = colors;
     final commandBuffer = gpu.gpuContext.createCommandBuffer();
     if (_radiance.textureType == gpu.TextureType.textureCube) {
       for (var band = 0; band < _radiance.mipLevelCount; band++) {

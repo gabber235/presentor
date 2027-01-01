@@ -69,6 +69,11 @@ base class EnvironmentMap {
     this._diffuseShTexture,
   ) : _diffuseSphericalHarmonics = const <Vector3>[];
 
+  /// Counts up when what the environment shows changes while it stays the same
+  /// object, so that light worked out from it is worked out anew. Engine
+  /// internal.
+  int revision = 0;
+
   // Prefiltered radiance only ever lived on the GPU, so a restored graphics
   // context needs it made again.
   void _restoreRadianceWith(void Function() restore) =>
