@@ -471,7 +471,11 @@ void main() {
       pixelRatio: 0.5,
     );
 
-    expect(await tester.imageSize(handout.pages.single), const Size(160, 90));
+    expect(
+      await tester.imageSize(handout.pages.single),
+      const Size(160, 90),
+      reason: "A page should be half as large as the canvas",
+    );
   });
 
   testWidgets("a drawing that makes pictures of its own is told pixelRatio", (
