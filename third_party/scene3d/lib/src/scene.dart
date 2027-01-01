@@ -5495,8 +5495,8 @@ base class Scene implements SceneGraph {
         capturer == null &&
         catcherBakes == null &&
         shadowCachePlan == null &&
-        spotShadowCachePlan == null &&
-        pointShadowCachePlan == null &&
+        (spotShadowCachePlan?.refreshCount ?? 0) == 0 &&
+        (pointShadowCachePlan?.refreshCount ?? 0) == 0 &&
         _standsByItself(effectiveAa);
 
     final graph = RenderGraph();
