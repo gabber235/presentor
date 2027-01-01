@@ -39,7 +39,7 @@ void testPlays(String id, Deck deck) => testWidgets(
 /// Adds a test for each slide of [deck], the talk [id], that plays every stage
 /// of it as an audience sees it, goes on to the next slide, and looks up every
 /// image it showed. [onStage] looks at each stage once it has played a second,
-/// in a window of [size].
+/// also at the first one of the next slide, in a window of [size].
 void testPlaysOfSlides(
   String id,
   Deck deck, {
@@ -109,7 +109,9 @@ extension on WidgetTester {
       assets.addAll(assetImages);
       await sendKeyEvent(LogicalKeyboardKey.arrowRight);
     }
-    await playFrames(1);
+    final hasNext = presentor.currentSlideIndex < deck.slides.length;
+    await playFrames(hasNext ? 60 : 1);
+    if (hasNext) await onStage?.call(this);
     expect(
       takeException(),
       isNull,
