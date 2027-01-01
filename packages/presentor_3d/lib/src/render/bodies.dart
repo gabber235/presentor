@@ -1009,16 +1009,18 @@ extension on Light {
         differs(film, other.film, .03) ||
         differs(flat, other.flat, .03) ||
         differs(power, other.power, .04 * max(power, other.power)) ||
-        sky.isUnlike(other.sky);
+        sky.gapTo(other.sky) > .03;
   }
 }
 
-extension on Sky {
-  bool isUnlike(Sky other) {
-    double apart(ui.Color a, ui.Color b) =>
-        [a.r - b.r, a.g - b.g, a.b - b.b].map((it) => it.abs()).reduce(max);
-    return apart(zenith, other.zenith) > .03 ||
-        apart(horizon, other.horizon) > .03 ||
-        apart(ground, other.ground) > .03;
-  }
+/// How one sky differs from another.
+extension SkyGap on Sky {
+  /// How far the most different part of their colours is apart.
+  double gapTo(Sky other) => [
+    for (final (one, two) in [
+      (zenith, other.zenith),
+      (horizon, other.horizon),
+      (ground, other.ground),
+    ]) ...[one.r - two.r, one.g - two.g, one.b - two.b],
+  ].map((gap) => gap.abs()).reduce(max);
 }
