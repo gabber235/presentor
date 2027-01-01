@@ -1,5 +1,3 @@
-import "dart:math" as math;
-
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
@@ -490,13 +488,8 @@ class _FlippingTiles extends StatelessWidget {
     if (from == to || turns.every((turn) => turn >= 1)) {
       return TileRow(to, size: size, count: turns.length);
     }
-    TileDealer deal(String seed) => TileDealer(
-      math.Random("$seed row".stableHash),
-      colors: context.slide.shapes,
-      paper: Theme.of(context).colorScheme.surface,
-    );
-    final before = deal(from);
-    final after = deal(to);
+    final before = TileRow.dealerFor(context, from);
+    final after = TileRow.dealerFor(context, to);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
