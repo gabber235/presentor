@@ -196,7 +196,6 @@ class AwayPass extends CustomRenderPass {
             gpu.StorageMode.devicePrivate,
             width,
             height,
-            format: gpu.gpuContext.defaultColorFormat,
           );
     const nearest = gpu.MinMagFilter.nearest;
     context.applyShader(
