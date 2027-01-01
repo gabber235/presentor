@@ -106,7 +106,8 @@ bool takeSourcesMatch(String directory, String workspace) {
 
 /// What stands for the code and assets [talk] of [workspace] runs with: the
 /// name, size and time of every file, and the Flutter that builds them. Of a
-/// file that the tools write again as it was it is the content.
+/// file that the tools write again as it was it is the content. What a build
+/// makes from these files does not count, as it comes after them.
 String sourceStamp(String workspace, {required String talk}) {
   final sources = _Sources.of(workspace, talk: talk);
   final config = sources.resolution[_config]! as Map<String, Object?>;
@@ -115,8 +116,9 @@ String sourceStamp(String workspace, {required String talk}) {
     for (final MapEntry(key: name, value: file) in sources.files.entries)
       if (_rewritten.contains(p.posix.basename(name)))
         "$name ${sha256.convert(file.readAsBytesSync())}"
-      else if (file.statSync() case final stat)
-        "$name ${stat.size} ${stat.modified.microsecondsSinceEpoch}",
+      else if (!p.posix.split(name).contains(_built))
+        if (file.statSync() case final stat)
+          "$name ${stat.size} ${stat.modified.microsecondsSinceEpoch}",
   ]..sort();
   return sha256.convert(utf8.encode(said.join("\n"))).toString();
 }
@@ -130,6 +132,9 @@ const _resolution = {_config, _graph};
 
 /// The files the tools rewrite in place, which an archive never shares.
 const _rewritten = {"pubspec.yaml", "pubspec.lock", ".flutter-version"};
+
+/// The folder of a package that a build fills with the shaders it made.
+const _built = "flutter_scene_generated";
 
 /// The folder of an archive that holds the packages from outside the
 /// workspace, each in a folder of its name.

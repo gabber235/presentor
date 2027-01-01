@@ -30,7 +30,7 @@ void main() {
           if (name == "launcher") "presentor": {"launcher": true},
           "dependencies": {for (final other in needs) other: "any"},
           "flutter": {
-            "assets": ["assets/"],
+            "assets": ["assets/", "flutter_scene_generated/"],
           },
         }),
       );
@@ -98,6 +98,16 @@ void main() {
         FirstPictureFolder.stampOf(root.path, "lesson"),
         before,
         reason: "Every flutter run does that before the app starts",
+      );
+    });
+
+    test("nothing that a build makes from the shaders", () {
+      final before = FirstPictureFolder.stampOf(root.path, "lesson");
+      write("kit/flutter_scene_generated/opengl_es/sky.shaderbundle", "built");
+      expect(
+        FirstPictureFolder.stampOf(root.path, "lesson"),
+        before,
+        reason: "The app is built after the stamp is noted, and looks again",
       );
     });
 
