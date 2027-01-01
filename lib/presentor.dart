@@ -22,7 +22,6 @@ export "src/animation/closure_tween.dart";
 export "src/animation/countdown.dart";
 export "src/animation/entrance.dart";
 export "src/animation/flow.dart";
-export "src/animation/frame_grid.dart";
 export "src/animation/hermite.dart";
 export "src/animation/overrides.dart";
 export "src/animation/pacing.dart";

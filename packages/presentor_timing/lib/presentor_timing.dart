@@ -8,7 +8,8 @@
 /// notes of the presenter in it ([StudioNote]), where clips play for the stages and beats a play
 /// starts ([placeClips]), how loud they play against the voice
 /// ([SoundBalance]), how they mix ([ClipMix]), how far a film being made is
-/// ([FilmProgress]), the names under which `presentor` gives the launcher what
+/// ([FilmProgress]), the frames of a talk ([framesPerSecond]), how long its
+/// rehearsals took ([RehearsalHistory]), the names under which `presentor` gives the launcher what
 /// it runs ([LauncherDefine], [AppAssets]), and short ways to
 /// write durations, such as `500.ms`. Sound kinds a talk names in code
 /// ([SoundKind]) play picks of the folder's sound library ([SoundLibrary]).
@@ -18,6 +19,7 @@ export "src/bed_mix.dart";
 export "src/clip_mix.dart";
 export "src/durations.dart";
 export "src/film_progress.dart";
+export "src/frame_grid.dart";
 export "src/kept_picture.dart";
 export "src/launcher_names.dart";
 export "src/overrides.dart";
