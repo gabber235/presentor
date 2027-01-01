@@ -100,6 +100,11 @@ void main() {
         allOf(contains("run 1"), contains("2026-12-01"), contains(file.path)),
         reason: "the presenter should know which run is left out",
       );
+      expect(
+        err.join(),
+        endsWith("\n"),
+        reason: "what follows should start on a line of its own",
+      );
     });
 
     for (final (text, said) in [
