@@ -1,9 +1,21 @@
 import "package:flutter/widgets.dart";
+import "package:presentor/script.dart";
 import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/knobs/studio_control.dart";
 import "package:presentor/src/world/turn.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// A chapter of a deck's script: what its [animation] says and moves, step
+/// How advancing back to a parked stage affects the performance.
+/// Explicitly returning to live always resumes the saved moment.
+enum ReviewAdvance {
+  /// Continue from the instant the presenter left.
+  resume,
+
+  /// Start the stage again with fresh cues.
+  replay,
+}
+
+/// A chapter of a deck's script: what its [script] says and moves, step
 /// by step, in the one world of the deck.
 ///
 /// What a slide shows is actors. Its script lets them enter, moves them and
@@ -11,7 +23,7 @@ import "package:presentor_timing/presentor_timing.dart";
 /// script makes them leave. Every slide has a page, an actor that fills the
 /// world with the slide's background and what the slide draws in [build].
 /// Turning to that page is the slide's first move, declared by [turn]; the
-/// [animation] plays once the page has turned in.
+/// [script] plays once the page has turned in.
 abstract class Slide {
   /// Creates a slide. Every slide names its [id].
   const Slide();
@@ -21,10 +33,10 @@ abstract class Slide {
   Widget? build(BuildContext context) => null;
 
   /// The script of this slide: yields what to say, move and wait for, stage by stage.
-  Iterable<Performer> animation(AnimationRef ref);
+  Iterable<Script> script(AnimationRef ref);
 
   /// How this slide's page turns in over the page before it, and what plays
-  /// beside it, before [animation] starts: at once, by default.
+  /// beside it, before [script] starts: at once, by default.
   ///
   /// ```dart
   /// @override
@@ -72,6 +84,27 @@ abstract class Slide {
   /// that.
   bool get movesWhileWaiting => false;
 
+  /// Overrides [Deck.reviewAdvance] for this slide, for example to replay
+  /// a recording in a deck that otherwise resumes.
+  ReviewAdvance? get reviewAdvance => null;
+
+  /// What the presenter can change of this slide in Studio, in the order
+  /// Studio shows it: how it looks and moves, and the data of this moment
+  /// of the talk, such as who got points here. A [Knob] brings its own
+  /// control, and a [StudioPanel] is one of the talk's own.
+  ///
+  /// ```dart
+  /// @override
+  /// List<StudioControl> get controls => [_label, _pour, _sunPanel];
+  /// ```
+  ///
+  /// A knob several slides read can be listed by each of them, and one of
+  /// the whole talk belongs in [Deck.controls].
+  List<StudioControl> get controls => const [];
+
+  /// Metadata a presentation extension associates with this slide.
+  Object? information(Object key) => null;
+
   /// This slide under [id]: it draws, turns and plays as this slide does,
   /// but the keys of its stages, beats and marks start with [id].
   ///
@@ -85,20 +118,21 @@ abstract class Slide {
       _SlideWithId(this, ScriptKey.check(id, "slide id"));
 }
 
-/// A slide that plays [_slide] under another [id]. Made by [Slide.withId].
-class _SlideWithId extends Slide {
-  _SlideWithId(this._slide, this.id);
+/// A slide that draws, turns and plays as [_slide] does, for slides made
+/// from another one, such as by [Slide.withId].
+abstract class _SlideOf extends Slide {
+  _SlideOf(this._slide);
 
   final Slide _slide;
 
   @override
-  final String id;
+  String get id => _slide.id;
 
   @override
   Widget? build(BuildContext context) => _slide.build(context);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => _slide.animation(ref);
+  Iterable<Script> script(AnimationRef ref) => _slide.script(ref);
 
   @override
   Turn turn(AnimationRef ref) => _slide.turn(ref);
@@ -114,6 +148,23 @@ class _SlideWithId extends Slide {
 
   @override
   bool get movesWhileWaiting => _slide.movesWhileWaiting;
+
+  @override
+  ReviewAdvance? get reviewAdvance => _slide.reviewAdvance;
+
+  @override
+  List<StudioControl> get controls => _slide.controls;
+
+  @override
+  Object? information(Object key) => _slide.information(key);
+}
+
+/// A slide that plays [_slide] under another [id]. Made by [Slide.withId].
+class _SlideWithId extends _SlideOf {
+  _SlideWithId(super._slide, this.id);
+
+  @override
+  final String id;
 
   @override
   Slide withId(String id) => _slide.withId(id);

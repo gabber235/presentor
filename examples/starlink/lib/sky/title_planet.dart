@@ -7,17 +7,71 @@ import "package:starlink/sky/laser_links.dart";
 import "package:starlink/sky/tile_paint.dart";
 import "package:starlink/sky/tile_planet.dart";
 
+/// The sun behind the title's planet.
+@immutable
+class TitleSun {
+  const TitleSun({
+    required this.turn,
+    required this.height,
+    required this.warmth,
+  });
+
+  /// Where it stands over the planet, in radians right of the top.
+  final double turn;
+
+  /// How high it stands over the edge of the planet.
+  final double height;
+
+  /// How red it is, from 0 to 1.
+  final double warmth;
+
+  Color get color =>
+      Color.lerp(const Color(0xFFFFE08A), const Color(0xFFFF7A45), warmth)!;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TitleSun &&
+      other.turn == turn &&
+      other.height == height &&
+      other.warmth == warmth;
+
+  @override
+  int get hashCode => Object.hash(turn, height, warmth);
+}
+
+/// The middle of a sun at [turn] and [height] over the planet.
+Offset sunPosition(double turn, double height) =>
+    planetCenter +
+    Offset(math.sin(turn), -math.cos(turn)) * (planetRadius + height);
+
+/// The turn and the height of a sun whose middle is at [position].
+({double turn, double height}) sunAt(Offset position) {
+  final from = position - planetCenter;
+  return (
+    turn: math.atan2(from.dx, -from.dy),
+    height: from.distance - planetRadius,
+  );
+}
+
 /// The title's world: the planet, and around it the stars, orbits, laser
 /// links and satellites. Scene 2 draws it too as it dives into the planet,
 /// and scene 10 as the planet rises again.
 class TitlePlanetPainter extends CustomPainter {
-  TitlePlanetPainter({required this.time, required this.look, this.extras = 1});
+  TitlePlanetPainter({
+    required this.time,
+    required this.look,
+    this.extras = 1,
+    this.sun,
+  });
 
   final double time;
   final SkyLook look;
 
   /// How visible everything around the planet is, from 0 to 1.
   final double extras;
+
+  /// The sun behind the planet, or null for none.
+  final TitleSun? sun;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -34,11 +88,53 @@ class TitlePlanetPainter extends CustomPainter {
   void drawWorld(Canvas canvas, Rect visible) {
     final satellites = satellitesAt(time);
     canvas.drawFaded(extras, () {
+      if (sun case final sun?) _sun(canvas, sun);
       _stars(canvas, satellites);
       _rings(canvas);
     });
     planet.draw(canvas, look, time: time, visible: visible);
+    if (sun case final sun?) {
+      canvas.drawFaded(extras, () => _shade(canvas, sun));
+    }
     canvas.drawFaded(extras, () => _around(canvas, satellites));
+  }
+
+  void _sun(Canvas canvas, TitleSun sun) {
+    final at = sunPosition(sun.turn, sun.height);
+    canvas
+      ..drawCircle(
+        at,
+        520,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              sun.color.withValues(alpha: 0.55),
+              sun.color.withValues(alpha: 0),
+            ],
+          ).createShader(Rect.fromCircle(center: at, radius: 520)),
+      )
+      ..drawCircle(at, 84, Paint()..color = sun.color);
+  }
+
+  /// The side of the planet the sun does not reach.
+  void _shade(Canvas canvas, TitleSun sun) {
+    final toSun = Offset(math.sin(sun.turn), -math.cos(sun.turn));
+    final edge = Rect.fromCircle(center: planetCenter, radius: planetRadius);
+    canvas.drawCircle(
+      planetCenter,
+      planetRadius,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment(toSun.dx, toSun.dy),
+          end: Alignment(-toSun.dx, -toSun.dy),
+          colors: [
+            sun.color.withValues(alpha: 0.28),
+            sun.color.withValues(alpha: 0),
+            const Color(0xFF10131F).withValues(alpha: 0.5),
+          ],
+          stops: const [0, 0.24, 0.7],
+        ).createShader(edge),
+    );
   }
 
   void _around(Canvas canvas, List<Satellite> satellites) {
@@ -139,5 +235,8 @@ class TitlePlanetPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(TitlePlanetPainter old) =>
-      old.time != time || old.look != look || old.extras != extras;
+      old.time != time ||
+      old.look != look ||
+      old.extras != extras ||
+      old.sun != sun;
 }

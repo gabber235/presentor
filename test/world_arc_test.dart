@@ -49,7 +49,7 @@ void main() {
 
   test("a move along an arc ends at the plain place", () {
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(_letter.to(const Place.rect(_end), 300.ms, arc: true));
+      yield _letter.to(const Place.rect(_end), 300.ms, arc: true);
     })..run(1.seconds);
 
     expect(harness.read(_letter.place), const Place.rect(_end));

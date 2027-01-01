@@ -3,14 +3,11 @@ import "dart:math";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
-/// A made up sha256 of the audio called [name], the same for one name.
-String _hashOf(String name) => [
-  for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
-].join().padRight(64, "0").substring(0, 64);
+import "sound_hash.dart";
 
 StudioSound _sound(String name, {double loudness = -18, Duration? hit}) =>
     StudioSound(
-      hash: _hashOf(name),
+      hash: hashOf(name),
       name: name,
       format: "wav",
       length: 400.ms,
@@ -57,8 +54,8 @@ SoundLibrary _library() => SoundLibrary(
   },
   {
     "whoosh": [for (final sound in _whooshes) sound.hash],
-    "pop": [_hashOf("pop_a")],
-    "impact": [_hashOf("impact_a")],
+    "pop": [hashOf("pop_a")],
+    "impact": [hashOf("impact_a")],
     "tick": const [],
   },
 );
@@ -119,7 +116,7 @@ void main() {
         final read = SoundLibrary.of(rows);
 
         expect(
-          read.sounds[_hashOf("whoosh_b")],
+          read.sounds[hashOf("whoosh_b")],
           _sound("whoosh_b", loudness: -24),
           reason:
               "a library sound should keep its hash, loudness, source, license "
@@ -150,7 +147,7 @@ void main() {
 
     test("evening never lifts a sound's peak above -1 dBFS", () {
       StudioSound peaking(double loudness, double peak) => StudioSound(
-        hash: _hashOf("peak$loudness$peak"),
+        hash: hashOf("peak$loudness$peak"),
         name: "peak",
         format: "wav",
         length: 400.ms,
@@ -185,7 +182,7 @@ void main() {
     test("a sound measured for loudness needs its peak", () {
       expect(
         () => StudioSound(
-          hash: _hashOf("unpeaked"),
+          hash: hashOf("unpeaked"),
           name: "unpeaked",
           format: "wav",
           length: 400.ms,
@@ -332,7 +329,7 @@ void main() {
 
     test("a pick's whole level never lifts its peak above -1 dBFS", () {
       final loud = StudioSound(
-        hash: _hashOf("impact_loud"),
+        hash: hashOf("impact_loud"),
         name: "impact_loud",
         format: "wav",
         length: 400.ms,
@@ -340,7 +337,7 @@ void main() {
         peak: -0.9,
       );
       final quiet = StudioSound(
-        hash: _hashOf("whoosh_spiky"),
+        hash: hashOf("whoosh_spiky"),
         name: "whoosh_spiky",
         format: "wav",
         length: 400.ms,
@@ -671,7 +668,7 @@ void main() {
       ).single;
       expect(
         folders.pathOf(placed),
-        "/f/sounds/audio/${_hashOf("pop_a")}.wav",
+        "/f/sounds/audio/${hashOf("pop_a")}.wav",
         reason: "an automatic pick should be found in the library's audio",
       );
       final tick = _sound("tick");

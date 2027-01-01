@@ -5,7 +5,7 @@ import "package:presentor/presentor.dart";
 /// after the decimal point, or as [format] writes it.
 ///
 /// Tweening a `Signal<double>` makes it count:
-/// `yield* ref(score(128, 1.seconds))` counts from the current value to 128.
+/// `yield score(128, 1.seconds)` counts from the current value to 128.
 class SignaledNumber extends ConsumerWidget {
   /// Creates a number that follows [signal].
   const SignaledNumber(

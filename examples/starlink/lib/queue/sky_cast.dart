@@ -7,7 +7,7 @@
 /// did not change:
 ///
 /// ```dart
-/// yield* ref(stagePair(1600.ms));
+/// yield stagePair(1600.ms);
 /// ```
 ///
 /// A queue stands in the card, so it is given a place on the sky canvas

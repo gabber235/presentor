@@ -1,5 +1,6 @@
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 class _Chapter extends Slide {
@@ -12,12 +13,12 @@ class _Chapter extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("first", (ref) sync* {
-      yield* ref(_moved(1, 1.seconds));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("first", (ref) sync* {
+      yield _moved(1, 1.seconds);
     });
-    yield* ref.stage("second", (ref) sync* {
-      yield* ref(_moved(2, 1.seconds));
+    yield ref.stage("second", (ref) sync* {
+      yield _moved(2, 1.seconds);
     });
   }
 }
@@ -40,15 +41,15 @@ void main() {
 
     presentor.nextStage();
 
-    final press = animator.animatorTime.elapsed;
+    final press = animator.elapsed;
     expect(
       press,
-      Animator.onFrame(press),
+      press.onFrame,
       reason: "the second stage should begin on a whole frame of the talk",
     );
     expect(
       (press - elapsed).abs(),
-      lessThanOrEqualTo(Animator.timeOf(1)),
+      lessThanOrEqualTo(1.frames),
       reason: "the press should land at most a frame from when it came",
     );
   });
@@ -60,16 +61,16 @@ void main() {
     presentor.tick(Duration.zero);
     for (var tick = 1; tick <= 100; tick++) {
       presentor.tick((tick * 8333).microseconds);
-      final time = animator.animatorTime.elapsed;
+      final time = animator.elapsed;
       expect(
         time,
-        Animator.onFrame(time),
+        time.onFrame,
         reason: "tick $tick should show a whole frame of the talk",
       );
     }
     expect(
-      animator.animatorTime.elapsed,
-      Animator.onFrame(833300.microseconds),
+      animator.elapsed,
+      833300.microseconds.onFrame,
       reason: "a hundred ticks of 8333 us should play the frames they span",
     );
   });

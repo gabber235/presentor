@@ -16,9 +16,9 @@ class _StagedSlide extends Slide {
   final Signal<int> stage;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     for (var i = 0; i < 3; i++) {
-      yield* ref.stage("stage_${i + 1}", (ref) sync* {
+      yield ref.stage("stage_${i + 1}", (ref) sync* {
         ref.set(stage, i);
       });
     }
@@ -37,8 +37,8 @@ class _OtherSlide extends Slide {
   final String id;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 
   @override

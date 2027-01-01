@@ -1,4 +1,5 @@
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 import "_test_helpers.dart";
@@ -7,12 +8,12 @@ final _progress = Signal.constant(0.0, debugLabel: "progress");
 
 /// A first stage that animates for a minute and a half before it waits,
 /// and a short second stage.
-Iterable<Performer> _longFirstStage(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_progress(1, 90.seconds));
+Iterable<Script> _longFirstStage(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _progress(1, 90.seconds);
   });
-  yield* ref.stage("two", (ref) sync* {
-    yield* ref(_progress(2, 1.seconds));
+  yield ref.stage("two", (ref) sync* {
+    yield _progress(2, 1.seconds);
   });
 }
 
@@ -70,8 +71,8 @@ void main() {
   test("a stage that never waits fails loudly on next", () {
     final harness = AnimationHarness((ref) sync* {
       while (true) {
-        yield* ref(_progress(1, 1.seconds));
-        yield* ref(_progress(0, 1.seconds));
+        yield _progress(1, 1.seconds);
+        yield _progress(0, 1.seconds);
       }
     })..tick();
 

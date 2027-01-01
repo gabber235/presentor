@@ -9,8 +9,8 @@ class _TitleSlide extends Slide {
   String get id => "_TitleSlide";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 
   @override
@@ -237,6 +237,25 @@ void _colorTests() {
       deck.effectiveTheme,
       same(theme),
       reason: "A theme given directly should not be rebuilt from colors",
+    );
+  });
+
+  test("a theme is the same after one of other colors", () {
+    final first = buildTheme(Brightness.light, colors: SlideColors.ember);
+    final other = buildTheme(Brightness.light, colors: SlideColors.ocean);
+    final again = buildTheme(Brightness.light, colors: SlideColors.ember);
+
+    expect(
+      again.colorScheme,
+      first.colorScheme,
+      reason: "What stays of the last theme should not leak into the next",
+    );
+    expect(
+      other.colorScheme.error,
+      ColorScheme.fromSeed(
+        seedColor: SlideColors.ocean.of(Brightness.light).shapes.first,
+      ).error,
+      reason: "Each theme takes the colors that go with its own first one",
     );
   });
 

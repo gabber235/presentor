@@ -48,7 +48,7 @@ void main() {
         debugLabel: "card",
       );
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(transition.fadeIn(100.ms, curve: Curves.linear));
+        yield transition.fadeIn(100.ms, curve: Curves.linear);
       })..run(200.ms);
 
       expect(

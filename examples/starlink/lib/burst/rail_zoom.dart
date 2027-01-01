@@ -24,7 +24,7 @@ import "package:starlink/queue/tap.dart";
 ///
 /// ```dart
 /// final short = place.showing(8);
-/// yield* ref(queue.to(long, 1800.ms));
+/// yield queue.to(long, 1800.ms);
 /// ```
 @immutable
 class RailPlace {

@@ -1,6 +1,8 @@
+import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
 import "package:presentor_cli/src/talk_style.dart";
+import "package:presentor_cli/src/talks_folder.dart";
 
 /// What `presentor create` makes: a talks folder with a launcher and one
 /// starter talk, as files by their path in the folder.
@@ -15,7 +17,8 @@ class FolderTemplate {
     required this.framework,
     this.colors = "sky",
     this.background = "sky",
-  }) {
+    String? talkFolder,
+  }) : talkFolder = talkFolder ?? "talks/$talk" {
     if (!isPackageName(talk) || _taken.contains(talk)) {
       throw ArgumentError.value(
         talk,
@@ -61,6 +64,12 @@ class FolderTemplate {
   /// The lowest Flutter version the folder runs on.
   static const flutterVersion = ">=3.50.0";
 
+  /// The Flutter releases this version of Presentor was checked with. A newer
+  /// one may change how windows open, which Presentor reaches into Flutter
+  /// for. pub ignores such a limit in a package a talk depends on, so doctor
+  /// tells it.
+  static const checkedFlutter = ">=3.50.0 <3.51.0";
+
   /// Whether [name] is a valid Dart package name.
   static bool isPackageName(String name) =>
       RegExp(r"^[a-z][a-z0-9_]*$").hasMatch(name) && !_reserved.contains(name);
@@ -70,7 +79,7 @@ class FolderTemplate {
     launcherFolder,
     "flutter",
     "flutter_test",
-    ...FrameworkSource.packages.keys,
+    ...FrameworkSource.allPackages.keys,
   };
 
   static const _reserved = {
@@ -82,8 +91,8 @@ class FolderTemplate {
     "this", "throw", "true", "try", "typedef", "var", "void", "while", "with",
   };
 
-  /// The folder of the first talk.
-  String get talkFolder => "talks/$talk";
+  /// The folder of the talk below the root, with `/` between its parts.
+  final String talkFolder;
 
   /// The name of the talk's top level deck, such as `myTalkDeck`.
   String get deck {
@@ -97,11 +106,7 @@ class FolderTemplate {
   }
 
   /// The talk's title as people read it, such as `My Talk`.
-  String get title => talk
-      .split("_")
-      .where((word) => word.isNotEmpty)
-      .map((word) => word[0].toUpperCase() + word.substring(1))
-      .join(" ");
+  String get title => talk.inWords;
 
   /// Every file the folder gets besides what `flutter create` makes, by its
   /// path in the folder.
@@ -113,12 +118,17 @@ class FolderTemplate {
     "$launcherFolder/pubspec.yaml": _launcherPubspec,
     "$launcherFolder/analysis_options.yaml": _launcherAnalysisOptions,
     "$launcherFolder/README.md": _launcherReadme,
-    "$launcherFolder/lib/main.dart": _launcherMain,
+    "$launcherFolder/lib/main.dart": launcherMain(launcherFolder),
     for (final MapEntry(:key, :value) in runnerFiles.entries)
       "$launcherFolder/$key": value,
+    ...talkFiles,
+  };
+
+  /// The files of the talk alone, by their path in the folder.
+  Map<String, String> get talkFiles => {
     "$talkFolder/pubspec.yaml": _talkPubspec,
     "$talkFolder/analysis_options.yaml":
-        "include: ../../analysis_options.yaml\n",
+        "include: ${p.posix.relative("analysis_options.yaml", from: talkFolder)}\n",
     "$talkFolder/lib/$talk.dart": _talkLibrary,
     "$talkFolder/test/flutter_test_config.dart": _talkTestConfig,
     "$talkFolder/test/${talk}_test.dart": _talkTest,
@@ -191,6 +201,7 @@ in `$launcherFolder/` runs them all.
 | List the talks | `presentor talks` |
 | Present a talk | `presentor run $talk` |
 | Pick a talk from a list | `presentor run` |
+| Start another talk | `presentor add <name>` |
 | Render or check slides headless | `presentor deck help` |
 | Build an app for one talk | `presentor build $talk [platform]` |
 | Check the code | `flutter analyze` and `flutter test` in a talk |
@@ -221,12 +232,8 @@ A talk may set its own under the same keys in its `pubspec.yaml`.
 
 ## Adding a talk
 
-1. Copy `$talkFolder` to `talks/<name>`, set `name: <name>` in its
-   `pubspec.yaml` and rename `lib/$talk.dart` to `lib/<name>.dart`.
-2. Add `talks/<name>` to the `workspace` list of the root `pubspec.yaml`.
-3. Rename the deck and name it under `presentor: deck:` in the talk's
-   `pubspec.yaml`.
-4. Run `flutter pub get` and `presentor generate`.
+`presentor add <name>` makes `talks/<name>` with a few first slides and puts
+it in the launcher. Then `presentor run <name>` opens it.
 """;
 
   String get _launcherPubspec =>
@@ -287,11 +294,17 @@ of its own. Each says so at its top; keep them when you update the runner.
 - `windows/runner/main.cpp` starts the engine without a window.
 
 Linux needs no change.
+
+Once a talk draws in 3D (`presentor_3d`), `presentor upgrade` also switches on
+Flutter GPU in the runner of every desktop, and adds
+`linux/runner/amd_lost_depth.h`, which keeps blocks of the picture from falling
+away on an AMD card. When no talk does any more, it takes them out again.
 """;
 
-  static const _launcherMain =
+  /// The `lib/main.dart` of the launcher package called [launcher].
+  static String launcherMain(String launcher) =>
       """
-import "package:$launcherFolder/talks.g.dart";
+import "package:$launcher/talks.g.dart";
 import "package:presentor_launcher/presentor_launcher.dart";
 
 void main() => runLauncher(talks);
@@ -333,63 +346,133 @@ import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:$talk/style.g.dart";
 
+/// How long the talk may take, which one slide shows and the presenter view
+/// (P) counts against. The plans of the slides add up to it.
+final _goal = 5.minutes;
+
 /// The slides of $title, in the order they are shown.
 final $deck = Deck(
   title: "$title",
   colors: talkColors,
   background: talkBackground,
-  slides: [
-    const SplashScreenSlide(title: "$title", subtitle: "A first talk"),
-    SectionSlide(title: "Getting started"),
-    ContentSlide(id: "steps", title: "Three steps", body: const _Steps()),
-    ContentSlide(
-      id: "count",
-      title: "Slides in this talk",
-      body: const _Count(),
-    ),
-    ClosingSlide(title: "Thank you", subtitle: "Questions?"),
-  ],
+  plannedDuration: _goal,
+  slides: [const _Opening(), _Steps(), _Goal(), _Closing()],
 );
 
-/// Three cards in a row, each with its own tile mark.
-class _Steps extends StatelessWidget {
-  const _Steps();
+/// The opening slide, with what the presenter says and how long it takes.
+class _Opening extends SplashScreenSlide {
+  const _Opening()
+    : super(id: "title", title: "$title", subtitle: "A first talk");
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    ref.say("Welcome. Say in one sentence what people take home.");
+    ref.plan(45.seconds);
+    yield* super.script(ref);
+  }
+}
+
+/// Three cards in a row. Each press of next brings the one it talks about.
+class _Steps extends Slide {
+  _Steps();
+
+  static const _steps = [
+    ("write", "Write", "Every slide is code, so your agent can write it too."),
+    ("rehearse", "Rehearse", "Practise with the presenter view, P."),
+    ("present", "Present", "Next goes on and back goes back. Try both here."),
+  ];
+
+  @override
+  String get id => "steps";
+
+  @override
+  String get heading => "Three steps";
+
+  @override
+  String get label => heading;
+
+  late final _cards = [
+    for (final (name, _, _) in _steps)
+      TransitionProperties.hidden(debugLabel: name),
+  ];
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    for (final (index, (name, _, note)) in _steps.indexed) {
+      yield ref.stage(name, (ref) sync* {
+        ref.say(note);
+        ref.plan(1.minutes);
+        final card = _cards[index].enter(Entrance.pop);
+        yield index == 0 ? runningHeading.play(card) : card;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: tokens.spacing.xl,
-      children: [
-        for (final step in ["Write", "Rehearse", "Present"])
-          SlideCard(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: tokens.spacing.lg,
-              children: [
-                TileMark(step, size: 160),
-                Text(step, style: tokens.title),
-              ],
-            ),
-          ),
-      ],
+    return SlideFrame.titled(
+      child: Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: tokens.spacing.xl,
+          children: [
+            for (final (index, (_, step, _)) in _steps.indexed)
+              Transition(
+                properties: _cards[index],
+                child: SlideCard(
+                  width: 380,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: tokens.spacing.lg,
+                    children: [
+                      TileMark(step, size: 160),
+                      Text(step, style: tokens.title),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
 
-/// One large figure in the numbers style.
-class _Count extends StatelessWidget {
-  const _Count();
+/// The time the talk is planned for, large.
+class _Goal extends ContentSlide {
+  _Goal() : super(id: "goal", title: "Fit the time", body: const _Minutes());
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    ref.say("Rehearse until the talk fits this time.");
+    ref.plan(45.seconds);
+    yield* super.script(ref);
+  }
+}
+
+class _Minutes extends StatelessWidget {
+  const _Minutes();
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.slide;
     return Text(
-      "5",
+      "\${_goal.inMinutes} min",
       style: tokens.numbers.copyWith(fontSize: 240, color: tokens.accent),
     );
+  }
+}
+
+/// The last slide.
+class _Closing extends ClosingSlide {
+  _Closing() : super(id: "end", title: "Thank you", subtitle: "Questions?");
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    ref.say("Thank everyone and take the first question.");
+    ref.plan(30.seconds);
+    yield* super.script(ref);
   }
 }
 """;

@@ -156,7 +156,7 @@ void main() {
   });
 
   test("the scene ends on its fourth step", () {
-    expect(const PacketPathSlide().script(), hasLength(4));
+    expect(const PacketPathSlide().scriptSteps(), hasLength(4));
   });
 
   test("the view pulls back from where scene 2's drift left it", () {

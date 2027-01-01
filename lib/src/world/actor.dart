@@ -1,6 +1,10 @@
 import "package:collection/collection.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/core/report.dart";
+
+const _castFade = Duration(milliseconds: 600);
 
 /// Something that can be seen in the one world of a deck: its state in
 /// signals, a view that draws that state, and the moves that bring it on
@@ -17,10 +21,10 @@ import "package:presentor/presentor.dart";
 ///   (context) => const SlideCard(),
 /// );
 ///
-/// // animation()
-/// yield* ref(card.enter());
-/// yield* ref(card.to(byChart, 800.ms));
-/// yield* ref.leaveOthers([card]);
+/// // script()
+/// yield card.enter();
+/// yield card.to(byChart, 800.ms);
+/// yield ref.leaveOthers([card]);
 /// ```
 ///
 /// Where an actor stands is typed per kind of actor: a subclass keeps the
@@ -89,6 +93,12 @@ abstract class Actor {
   /// Read every signal through [signals], as in [box].
   Matrix4? transform(DerivedSignals signals) => null;
 
+  /// Whether its view may need time before it can show it, such as one that
+  /// loads what it draws with. The view says so itself
+  /// ([Presentor.holdWhile]). A talk that is shown live waits for the frame in
+  /// which it can, before it plays on with this actor on stage.
+  bool get takesTime => false;
+
   /// Whether, when it is fully there, it hides everything behind its box.
   /// The world does not draw what an opaque actor covers.
   bool get opaque => false;
@@ -107,25 +117,24 @@ abstract class Actor {
   ///
   /// It starts again from the signals whenever a slide starts and when the
   /// presenter goes back or jumps, so it has to pick up from them alone:
-  /// keep its time in a [ClockSignal] and wait with `ref.waitUntil` for the
+  /// keep its time in a [ClockSignal] and wait with [waitUntil] for the
   /// clock to reach a moment, instead of counting in local variables.
   ///
   /// ```dart
   /// @override
-  /// Iterable<Performer> behaviour(AnimationRef ref) sync* {
+  /// Iterable<Script> behaviour(AnimationRef ref) sync* {
   ///   while (true) {
-  ///     yield* ref.waitUntil(() => ref.read(clock) >= ref.read(sent) + 1);
+  ///     yield waitUntil((read) => read(clock) >= read(sent) + 1);
   ///     ref.update(sent, (sent) => sent + 1);
   ///   }
   /// }
   /// ```
-  Iterable<Performer>? behaviour(AnimationRef ref) => null;
+  Iterable<Script>? behaviour(AnimationRef ref) => null;
 
   /// What this actor does while [page] turns in under it as [turn] says,
   /// beside the page's entrance, or null when it stays as it is. On a cut
   /// ([Turn.isCut]) the move plays at once, before the slide's script.
-  Choreographer? onPageTurn(AnimationRef ref, SlidePage page, Turn turn) =>
-      null;
+  Script? onPageTurn(AnimationRef ref, SlidePage page, Turn turn) => null;
 
   /// Whether this actor belongs to the pages rather than to a scene while
   /// [page] is the page of the slide that plays, so a scene that clears the
@@ -143,9 +152,9 @@ abstract class Actor {
   ///     clocks: [time]);
   ///
   /// ref.set(time.speed, 1.0);
-  /// yield* ref(chart.enter());
+  /// yield chart.enter();
   /// // any later slide: the clock stops with the chart
-  /// yield* ref.leaveOthers([]);
+  /// yield ref.leaveOthers([]);
   /// ```
   List<ClockSignal> get clocks => const [];
 
@@ -155,17 +164,17 @@ abstract class Actor {
   /// [fadeIn] for another fade.
   ///
   /// A group arrives in turn with `[a, b, c].enter(Entrance.pop)`.
-  ArrivingChoreographer enter([Entrance? entrance]) => entrance == null
-      ? fadeIn().arrivesAfter(const Duration(milliseconds: 600))
+  ArrivingScript enter([Entrance? entrance]) => entrance == null
+      ? fadeIn().arrivesAfter(_castFade)
       : [this].enter(entrance);
 
   /// Puts this actor on stage the moment the move starts, then raises its
   /// [presence] to 1 over [duration].
-  Choreographer fadeIn({
-    Duration duration = const Duration(milliseconds: 600),
+  Script fadeIn({
+    Duration duration = _castFade,
     Curve curve = Curves.easeInOutCubic,
   }) => [
-    _CastChange(_entered),
+    _castChange(_entered),
     ?arrival,
     presence(1, duration, curve: curve),
   ].sequence();
@@ -174,7 +183,7 @@ abstract class Actor {
   /// on stage, such as a box taking the page of the slide that enters it
   /// ([Place.onPage]).
   @protected
-  Choreographer? get arrival => null;
+  Script? get arrival => null;
 
   /// The actors that come on stage and leave with this one, at the
   /// presence they have: such as the items of an [ItemList], which stand
@@ -197,26 +206,37 @@ abstract class Actor {
 
   /// Lowers its [presence] to 0, then takes this actor off stage and stops
   /// its [clocks].
-  Choreographer leave({
-    Duration duration = const Duration(milliseconds: 600),
+  Script leave({
+    Duration duration = _castFade,
     Curve curve = Curves.easeInOutCubic,
   }) => [
     presence(0, duration, curve: curve),
-    _CastChange(_left, stops: _stopping),
+    _castChange(_left, stops: _stopping),
   ].sequence();
 
   /// Shrinks it a little while it fades out over [duration], as
   /// [TransitionProperties.popOut] does, then takes it off stage.
-  Choreographer popOut(Duration duration) => [
+  Script popOut(Duration duration) => [
     transition.popOut(duration),
-    _CastChange(_left, stops: _stopping),
+    _castChange(_left, stops: _stopping),
   ].sequence();
 
   /// Whether this actor is [other] or stands in it now, directly or
   /// through other actors, as [signals] hold the world.
+  ///
+  /// Actors that stand in each other stand in nothing else. That is reported
+  /// as an error, and the show goes on.
   bool isWithin(Actor other, DerivedSignals signals) {
+    final chain = Set<Actor>.identity();
     for (Actor? actor = this; actor != null; actor = actor.standsIn(signals)) {
       if (identical(actor, other)) return true;
+      if (chain.add(actor)) continue;
+      final names = [...chain, actor].map((it) => '"${it.name}"').join(" in ");
+      StateError("Actors stand in each other: $names").reportFromPresentor(
+        "while looking for what an actor is in",
+        StackTrace.current,
+      );
+      return false;
     }
     return false;
   }
@@ -248,31 +268,29 @@ abstract class PlacedActor<P> extends Actor {
 
   /// Moves it to [place] in [duration], from where it stands when the move
   /// starts.
-  SignalTweenChoreographer<P> to(
+  Script to(
     P place,
     Duration duration, {
     Curve curve = Curves.easeInOutCubic,
-  }) => SignalTweenChoreographer.constant(
-    signal: this.place,
-    end: place,
-    duration: duration,
-    builder: tween,
-    curve: curve,
-  );
+  }) => this.place(place, duration, builder: tween, curve: curve);
 }
 
 /// A move of a box to [place], in the parent it stands in when the move
 /// starts unless [place] names one ([Place.inside]).
-class _MoveKeepingParent extends SignalTweenChoreographer<Place> {
-  _MoveKeepingParent({
-    required super.signal,
+class _MoveKeepingParent extends ContextScript {
+  const _MoveKeepingParent({
+    required this.signal,
     required this.place,
-    required super.duration,
-    required TweenBuilder<Place> super.builder,
-    super.curve,
-  }) : super(end: (_) => place);
+    required this.travel,
+    required this.tween,
+    required this.curve,
+  });
 
+  final Signal<Place> signal;
   final Place place;
+  final Duration travel;
+  final TweenBuilder<Place> tween;
+  final Curve curve;
 
   /// The place it ends at, in the parent of [now] unless [place] names
   /// one; a null parent names the world.
@@ -288,38 +306,36 @@ class _MoveKeepingParent extends SignalTweenChoreographer<Place> {
   // The parent is read once, when the move starts: reading it as the end
   // would follow the place this move itself changes.
   @override
-  Performer generate(AnimationRef ref) => LazyPerformerFactory(() {
+  Script resolve(AnimationRef ref) {
     final end = _endFrom(ref.read(signal));
     final page = ref.animator.page;
-    return SignalTweenChoreographer.constant(
-      signal: signal,
-      end: page == null ? end : end.withPage(page),
-      duration: duration,
-      builder: builder,
+    return signal(
+      page == null ? end : end.withPage(page),
+      travel,
+      builder: tween,
       curve: curve,
-    ).generate(ref);
-  });
+    );
+  }
 }
 
 /// Puts a box whose place names a page on the page of the slide that
 /// plays this, the moment it plays ([Place.withPage]). Outside a slide
 /// its place stays as it is.
-class _OnPlayingPage extends Choreographer {
+class _OnPlayingPage extends ContextScript {
   const _OnPlayingPage(this.signal);
 
   final Signal<Place> signal;
 
   @override
-  Performer generate(AnimationRef ref) => LazyPerformerFactory(() {
+  Script resolve(AnimationRef ref) {
     final page = ref.animator.page;
     final now = ref.read(signal);
-    return SignalTweenChoreographer.constant(
-      signal: signal,
-      end: page == null ? now : now.withPage(page),
-      duration: Duration.zero,
+    return signal(
+      page == null ? now : now.withPage(page),
+      Duration.zero,
       builder: Place.tween,
-    ).generate(ref);
-  });
+    );
+  }
 }
 
 /// One actor at one place: a line of a [Pose].
@@ -335,7 +351,7 @@ class Standing<P> {
   final P place;
 
   /// Moves the actor to the place.
-  Choreographer move(Duration duration, Curve curve) =>
+  Script move(Duration duration, Curve curve) =>
       actor.to(place, duration, curve: curve);
 }
 
@@ -351,9 +367,9 @@ class Standing<P> {
 ///   card.at(Place.rect(const Rect.fromLTWH(440, 330, 1410, 520))),
 /// ]);
 ///
-/// // animation()
-/// yield* ref(zoomed(1400.ms));
-/// yield* ref(resting(900.ms, curve: Curves.easeOut));
+/// // script()
+/// yield zoomed(1400.ms);
+/// yield resting(900.ms, curve: Curves.easeOut);
 /// ```
 ///
 /// An actor a pose does not name stays where it is. Every actor moves from
@@ -369,10 +385,7 @@ class Pose {
 
   /// Moves every actor of this pose to its place, all at once, in
   /// [duration]. With a zero duration they stand there at once.
-  Choreographer call(
-    Duration duration, {
-    Curve curve = Curves.easeInOutCubic,
-  }) =>
+  Script call(Duration duration, {Curve curve = Curves.easeInOutCubic}) =>
       [for (final standing in standings) standing.move(duration, curve)].all();
 
   /// This pose with [other] on top: actors of [other] stand where it says,
@@ -409,7 +422,7 @@ class BoxActor extends PlacedActor<Place> {
     this.fit,
     this.opaque = false,
     this.clocks = const [],
-    AnimationGenerator? behaviour,
+    ScriptGenerator? behaviour,
   }) : _behaviour = behaviour,
        super(
          name,
@@ -420,10 +433,10 @@ class BoxActor extends PlacedActor<Place> {
   @override
   final List<ClockSignal> clocks;
 
-  final AnimationGenerator? _behaviour;
+  final ScriptGenerator? _behaviour;
 
   @override
-  Iterable<Performer>? behaviour(AnimationRef ref) => _behaviour?.call(ref);
+  Iterable<Script>? behaviour(AnimationRef ref) => _behaviour?.call(ref);
 
   /// Moves it to [place] in [duration], from where it stands when the move
   /// starts. A place that names no parent ([Place.inside]) is in the
@@ -431,7 +444,7 @@ class BoxActor extends PlacedActor<Place> {
   /// middle swings along a quarter circle instead of going straight
   /// ([Place.lerp]).
   @override
-  SignalTweenChoreographer<Place> to(
+  Script to(
     Place place,
     Duration duration, {
     Curve curve = Curves.easeInOutCubic,
@@ -439,8 +452,8 @@ class BoxActor extends PlacedActor<Place> {
   }) => _MoveKeepingParent(
     signal: this.place,
     place: place,
-    duration: duration,
-    builder: arc ? (begin, end) => Place.tween(begin, end, arc: true) : tween!,
+    travel: duration,
+    tween: arc ? (begin, end) => Place.tween(begin, end, arc: true) : tween!,
     curve: curve,
   );
 
@@ -457,7 +470,7 @@ class BoxActor extends PlacedActor<Place> {
   /// A box enters on the page of the slide that enters it, when its place
   /// names a page ([Place.onPage]).
   @override
-  Choreographer get arrival => _OnPlayingPage(place);
+  Script get arrival => _OnPlayingPage(place);
 
   /// Builds what the box shows.
   final WidgetBuilder builder;
@@ -502,9 +515,9 @@ class BoxActor extends PlacedActor<Place> {
   /// there from [offset] away, as [Place.shift] counts it.
   ///
   /// ```dart
-  /// yield* ref(anne.slideIn(byNetwork, 280.ms, offset: Edge.left.offset(18)));
+  /// yield anne.slideIn(byNetwork, 280.ms, offset: Edge.left.offset(18));
   /// ```
-  Choreographer slideIn(
+  Script slideIn(
     Place place,
     Duration duration, {
     required Offset offset,
@@ -523,9 +536,9 @@ class BoxActor extends PlacedActor<Place> {
   /// again, so a later [enter] brings it back there.
   ///
   /// ```dart
-  /// yield* ref(anne.slideOut(280.ms, offset: Edge.left.offset(18)));
+  /// yield anne.slideOut(280.ms, offset: Edge.left.offset(18));
   /// ```
-  Choreographer slideOut(
+  Script slideOut(
     Duration duration, {
     required Offset offset,
     Curve curve = Curves.easeInOutCubic,
@@ -534,25 +547,25 @@ class BoxActor extends PlacedActor<Place> {
 
 /// [BoxActor.slideOut]: the place it slides away from is read when the
 /// move starts, so it slides from wherever the actor stands.
-class _SlideOut extends Choreographer {
-  const _SlideOut(this.actor, this.duration, this.offset, this.curve);
+class _SlideOut extends ContextScript {
+  const _SlideOut(this.actor, this.travel, this.offset, this.curve);
 
   final BoxActor actor;
-  final Duration duration;
+  final Duration travel;
   final Offset offset;
   final Curve curve;
 
   @override
-  Performer generate(AnimationRef ref) => LazyPerformerFactory(() {
+  Script resolve(AnimationRef ref) {
     final from = ref.read(actor.place);
     return [
       [
-        actor.to(from.shift(offset), duration, curve: curve),
-        actor.leave(duration: duration, curve: curve),
+        actor.to(from.shift(offset), travel, curve: curve),
+        actor.leave(duration: travel, curve: curve),
       ].all(),
       actor.to(from, Duration.zero),
-    ].sequence().generate(ref);
-  });
+    ].sequence();
+  }
 }
 
 /// An actor without a place of its own: it fills the slide, or the actor it
@@ -564,8 +577,8 @@ class _SlideOut extends Choreographer {
 /// final sky = LayerActor("sky", (context) => const Sky(), order: -1);
 /// final marks = LayerActor("marks", (context) => const Marks(), parent: card);
 ///
-/// // animation()
-/// yield* ref(sky.enter());
+/// // script()
+/// yield sky.enter();
 /// ```
 ///
 /// Guarantees:
@@ -588,7 +601,7 @@ class LayerActor extends Actor {
     super.order,
     super.clip,
     this.clocks = const [],
-    AnimationGenerator? behaviour,
+    ScriptGenerator? behaviour,
   }) : _place = Place.fill.inside(parent),
        _behaviour = behaviour;
 
@@ -603,10 +616,10 @@ class LayerActor extends Actor {
   @override
   final List<ClockSignal> clocks;
 
-  final AnimationGenerator? _behaviour;
+  final ScriptGenerator? _behaviour;
 
   @override
-  Iterable<Performer>? behaviour(AnimationRef ref) => _behaviour?.call(ref);
+  Iterable<Script>? behaviour(AnimationRef ref) => _behaviour?.call(ref);
 
   @override
   String? get partName => null;
@@ -671,13 +684,13 @@ class Cast {
 
 /// Makes every actor leave that a scene does not name, so a scene can clear
 /// what earlier scenes left on stage without knowing them.
-class LeaveOthersChoreographer extends Choreographer {
+class LeaveOthersScript extends ContextScript {
   /// Creates a move that makes every actor leave but those in [keep].
-  const LeaveOthersChoreographer({
+  const LeaveOthersScript({
     required this.keep,
-    this.duration = const Duration(milliseconds: 600),
+    Duration duration = _castFade,
     this.curve = Curves.easeInOutCubic,
-  });
+  }) : each = duration;
 
   /// The actors that stay, together with the actors they stand in. What
   /// the page of the slide that plays the move keeps ([Actor.keptWith])
@@ -685,15 +698,15 @@ class LeaveOthersChoreographer extends Choreographer {
   final List<Actor> keep;
 
   /// How long each leaving actor takes.
-  final Duration duration;
+  final Duration each;
 
   /// The easing of each actor's leave.
   final Curve curve;
 
-  /// Who leaves is read from the cast when the move starts, not when it is
-  /// generated, so it sees actors that entered in between.
+  /// Who leaves is read from the cast when the move starts, so it sees every
+  /// actor that entered before.
   @override
-  Performer generate(AnimationRef ref) => LazyPerformerFactory(() {
+  Script resolve(AnimationRef ref) {
     final cast = ref.read(Cast.onStage);
     final page = ref.animator.page;
     return [
@@ -701,9 +714,9 @@ class LeaveOthersChoreographer extends Choreographer {
         ...keep,
         if (page != null) ...cast.actors.where((it) => it.keptWith(page)),
       ], DerivedSignals(signals: ref.signals)))
-        actor.leave(duration: duration, curve: curve),
-    ].all().generate(ref);
-  });
+        actor.leave(duration: each, curve: curve),
+    ].all();
+  }
 }
 
 /// Lets a group of actors enter together.
@@ -714,9 +727,9 @@ extension ActorsEnterExtension on List<Actor> {
   /// pops and a large card settles calmly.
   ///
   /// ```dart
-  /// yield* ref([switches.enter(Entrance.pop), cables.draw(...)].inTurn());
+  /// yield [switches.enter(Entrance.pop), cables.draw(...)].inTurn();
   /// ```
-  EntranceChoreographer enter(Entrance entrance) => _CastEntrance(
+  EntranceScript enter(Entrance entrance) => _CastEntrance(
     this,
     entrance: entrance,
     transitions: [for (final actor in this) actor.transition],
@@ -725,7 +738,7 @@ extension ActorsEnterExtension on List<Actor> {
 }
 
 /// An entrance that first puts its actors on stage.
-class _CastEntrance extends EntranceChoreographer {
+class _CastEntrance extends EntranceScript {
   const _CastEntrance(
     this.actors, {
     required super.entrance,
@@ -736,21 +749,11 @@ class _CastEntrance extends EntranceChoreographer {
   final List<Actor> actors;
 
   @override
-  Performer generate(AnimationRef ref) => [
-    _CastChange((cast) => actors.fold(cast, (cast, a) => a._entered(cast))),
+  Script resolve(AnimationRef ref) => [
+    _castChange((cast) => actors.fold(cast, (cast, a) => a._entered(cast))),
     for (final actor in actors) ?actor.arrival,
-    _Generated(super.generate),
-  ].sequence().generate(ref);
-}
-
-/// A choreographer made of a generate function.
-class _Generated extends Choreographer {
-  const _Generated(this.generator);
-
-  final Performer Function(AnimationRef ref) generator;
-
-  @override
-  Performer generate(AnimationRef ref) => generator(ref);
+    contextual(super.resolve),
+  ].sequence();
 }
 
 /// Clears the stage of every actor but these.
@@ -759,110 +762,44 @@ extension LeaveOthersExtension on Iterable<Actor> {
   /// none of these stands in. Children of these actors that are not named
   /// leave too.
   ///
-  /// Who is on stage is read when the move starts. In an animation script,
+  /// Who is on stage is read when the move starts. In a slide's script,
   /// use `ref.leaveOthers` instead.
-  LeaveOthersChoreographer leaveOthers({
-    Duration duration = const Duration(milliseconds: 600),
+  LeaveOthersScript leaveOthers({
+    Duration duration = _castFade,
     Curve curve = Curves.easeInOutCubic,
-  }) => LeaveOthersChoreographer(
-    keep: toList(),
-    duration: duration,
-    curve: curve,
-  );
+  }) => LeaveOthersScript(keep: toList(), duration: duration, curve: curve);
 }
 
-/// Clears the stage from an animation script.
-extension LeaveOthersPerformerExtension on AnimationRef {
+/// Clears the stage from a slide's script.
+extension LeaveOthersScriptExtension on AnimationRef {
   /// Makes every actor on stage leave, each its own way, that is not in
   /// [keep] and that no actor in [keep] stands in. Children of a kept actor
   /// that are not named leave too.
   ///
   /// ```dart
-  /// yield* ref.leaveOthers([card, queue]);
+  /// yield ref.leaveOthers([card, queue]);
   /// ```
-  PerformerFactory leaveOthers(
+  Script leaveOthers(
     Iterable<Actor> keep, {
-    Duration duration = const Duration(milliseconds: 600),
+    Duration duration = _castFade,
     Curve curve = Curves.easeInOutCubic,
-  }) => this(keep.leaveOthers(duration: duration, curve: curve));
+  }) => keep.leaveOthers(duration: duration, curve: curve);
 }
 
-/// Changes who is on stage the moment it plays, without taking time.
-class _CastChange extends Choreographer {
-  const _CastChange(this.change, {this.stops = const []});
-
-  final Cast Function(Cast cast) change;
-
-  /// The clocks that stand still from this change on.
-  final List<ClockSignal> stops;
-
-  @override
-  Performer generate(AnimationRef ref) =>
-      _CastChangeFactory(ref.animator.animatorTime, change, stops);
-}
-
-class _CastChangeFactory extends PerformerFactory {
-  const _CastChangeFactory(this.animatorTime, this.change, this.stops);
-
-  final AnimatorTime animatorTime;
-  final Cast Function(Cast cast) change;
-  final List<ClockSignal> stops;
-
-  @override
-  Iterator<Performer> get iterator =>
-      _CastChangePerformer(animatorTime, change, stops);
-}
-
-/// Plays one [_CastFrame] and ends at the moment it started, so the step
-/// after it starts without losing a frame.
-class _CastChangePerformer implements TimedPerformer {
-  _CastChangePerformer(this.animatorTime, this.change, this.stops);
-
-  final AnimatorTime animatorTime;
-  final Cast Function(Cast cast) change;
-  final List<ClockSignal> stops;
-
-  Duration? _start;
-  Duration? _finishedAt;
-
-  @override
-  Duration? get finishedAt => _finishedAt;
-
-  @override
-  void startAt(Duration start) => _start ??= start;
-
-  @override
-  Performer get current => _CastFrame(change, stops, _finishedAt);
-
-  @override
-  bool moveNext() {
-    if (_finishedAt != null) return false;
-    final start = _start ??= animatorTime.nextStart;
-    _finishedAt = animatorTime.endedAt(start);
-    return true;
+/// Changes who is on stage the moment it plays, without taking time, and
+/// makes the clocks in [stops] stand still from then on.
+///
+/// The change is applied to the cast as it is at that moment, so several
+/// actors that enter or leave at once all count.
+Script _castChange(
+  Cast Function(Cast cast) change, {
+  List<ClockSignal> stops = const [],
+}) => act((tx) {
+  final cast = tx.read(Cast.onStage);
+  final changed = change(cast);
+  if (changed != cast) tx.set(Cast.onStage, changed);
+  for (final clock in stops) {
+    tx.set(clock.speed, 0.0);
   }
-}
-
-/// Applies a change to the cast as it is when the frame is applied, so
-/// several actors that enter or leave in the same frame all count.
-class _CastFrame extends FramePerformer {
-  const _CastFrame(this.change, this.stops, this.at);
-
-  final Cast Function(Cast cast) change;
-  final List<ClockSignal> stops;
-
-  /// The moment of the change, from which the behaviour of an actor that
-  /// comes on stage plays.
-  @override
-  final Duration? at;
-
-  @override
-  void apply(AnimationRef ref) {
-    final cast = ref.read(Cast.onStage);
-    final changed = change(cast);
-    if (changed != cast) ref.set(Cast.onStage, changed);
-    for (final clock in stops) {
-      ref.set(clock.speed, 0.0);
-    }
-  }
-}
+  return nothing;
+});

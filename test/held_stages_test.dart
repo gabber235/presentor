@@ -1,21 +1,7 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final AnimationGenerator generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _clock = ClockSignal(debugLabel: "clock");
 final _rounds = Signal.constant(0, debugLabel: "rounds");
@@ -23,28 +9,33 @@ final _rounds = Signal.constant(0, debugLabel: "rounds");
 /// Starts the clock and a loop that counts a round every 100 ms, which both
 /// keep running through every stage after it; the second stage waits until
 /// the clock shows 2 seconds.
-Iterable<Performer> _runs(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
+Iterable<Script> _runs(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
     ref.set(_clock.speed, 1.0);
-    yield ref.loopScript("round", (ref) sync* {
-      yield* ref.waitFor(100.ms);
-      ref.update(_rounds, (rounds) => rounds + 1);
-    });
-    yield* ref.waitFor(500.ms);
+    yield fork(
+      ref.loop("round", (ref) sync* {
+        yield wait(100.ms);
+        ref.update(_rounds, (rounds) => rounds + 1);
+      }),
+    );
+    yield wait(500.ms);
   });
-  yield* ref.stage("two", (ref) sync* {
-    yield* ref.waitUntil(() => ref.read(_clock) >= 2);
+  yield ref.stage("two", (ref) sync* {
+    yield waitUntil((_) => ref.read(_clock) >= 2);
   });
-  yield* ref.stage("three", (ref) sync* {
-    yield* ref.waitFor(300.ms);
+  yield ref.stage("three", (ref) sync* {
+    yield wait(300.ms);
   });
 }
 
-Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {});
+Iterable<Script> _rests(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {});
 }
 
-const _slides = [_Chapter(_runs, id: "runs"), _Chapter(_rests, id: "rests")];
+const _slides = [
+  ScriptedSlide(_runs, id: "runs"),
+  ScriptedSlide(_rests, id: "rests"),
+];
 
 /// How long the presenter talks past the rest of every stage.
 const _hold = Duration(seconds: 1);
@@ -53,7 +44,7 @@ const _hold = Duration(seconds: 1);
 /// second on the frame grid, to [_hold] past [end].
 List<Duration> _filmed(Duration end) => [
   for (var time = Duration.zero; time <= end + _hold; time += 33.ms)
-    Animator.onFrame(time),
+    time.onFrame,
 ];
 
 void main() {
@@ -151,7 +142,7 @@ void main() {
     for (var stage = 1; stage < steps.length; stage++) {
       final pressAt = live.elapsed - live.stageTime + steps[stage - 1].length;
       while (live.elapsed < pressAt) {
-        final next = Animator.frameAfter(live.elapsed);
+        final next = live.elapsed.frameAfter;
         live.tick(next < pressAt ? next : pressAt);
       }
       live.nextStage();

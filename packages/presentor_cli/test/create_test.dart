@@ -1,17 +1,24 @@
+import "dart:convert";
 import "dart:io";
 
+import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create/runner_files.dart";
 import "package:presentor_cli/src/create/runner_icons.dart";
+import "package:presentor_cli/src/create/space_runner_files.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
-import "package:presentor_cli/src/setup/setup_sync.dart";
+import "package:presentor_cli/src/setup/runner_sync.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
 import "package:test/test.dart";
 import "package:yaml/yaml.dart";
+
+/// Where [PathFramework] finds the checkout at `/src/presentor`, which
+/// starts with a drive on Windows.
+final _checkout = p.normalize(p.absolute("/src/presentor"));
 
 void main() {
   group("CreateRequest", () {
@@ -39,7 +46,7 @@ void main() {
       expect(request.talk, "intro_talk", reason: "--talk names the first talk");
       expect(
         request.framework,
-        isA<PathFramework>().having((it) => it.root, "root", "/src/presentor"),
+        isA<PathFramework>().having((it) => it.root, "root", _checkout),
         reason: "--framework depends on a checkout by path",
       );
     });
@@ -210,12 +217,24 @@ void main() {
       );
       for (final template in [
         "SplashScreenSlide",
-        "SectionSlide",
         "ContentSlide",
         "ClosingSlide",
       ]) {
-        expect(library, contains("$template("), reason: "uses $template");
+        expect(
+          library,
+          contains("extends $template "),
+          reason: "uses $template",
+        );
       }
+      final slides = RegExp(r"extends \w*Slide ").allMatches(library).length;
+      expect(
+        (
+          "ref.say(".allMatches(library).length,
+          "ref.plan(".allMatches(library).length,
+        ),
+        (slides, slides),
+        reason: "every slide should say something and plan its time",
+      );
       expect(
         library,
         contains("tokens.numbers"),
@@ -234,6 +253,17 @@ void main() {
           files["launcher/$path"],
           contains("Managed by Presentor"),
           reason: "$path says Presentor manages it",
+        );
+      }
+    });
+
+    test("gets no trace of 3D before a talk draws in it", () {
+      for (final MapEntry(key: path, value: text) in files.entries) {
+        if (!path.startsWith("launcher/") || path.endsWith(".md")) continue;
+        expect(
+          text,
+          isNot(contains(RegExp("flutter_?gpu|amd_", caseSensitive: false))),
+          reason: "$path is what a folder with flat talks needs",
         );
       }
     });
@@ -273,12 +303,12 @@ void main() {
       final source = PathFramework("/src/presentor/");
       expect(
         source.dependency("presentor"),
-        contains("path: /src/presentor\n"),
+        contains("path: $_checkout\n"),
         reason: "presentor is the checkout's root",
       );
       expect(
         source.dependency("presentor_test"),
-        contains("path: /src/presentor/packages/presentor_test\n"),
+        contains("path: ${p.join(_checkout, "packages", "presentor_test")}\n"),
         reason: "the other packages live under packages/",
       );
     });
@@ -314,13 +344,14 @@ void main() {
           "presentor_cli",
           "presentor_studio",
           "presentor_timing",
+          "presentor_video",
         ]),
         reason:
             "the packages depend on each other by version, so each must "
             "come from the checkout too",
       );
       expect(overrides["presentor_cli"], {
-        "path": "/src/presentor/packages/presentor_cli",
+        "path": p.join(_checkout, "packages", "presentor_cli"),
       }, reason: "presentor_test's own dependency points into the checkout");
       expect(
         const HostedFramework().overrides,
@@ -395,7 +426,7 @@ void main() {
   });
 
   test("the launcher gets Presentor's icon, not Flutter's", () {
-    final files = managedRunnerFiles;
+    final files = managedRunnerFiles(withSpace: false);
     for (final MapEntry(key: path, value: stock) in runnerIcons.entries) {
       final icon = files["${FolderTemplate.launcherFolder}/$path"];
       expect(icon, isNotNull, reason: "Presentor manages $path");
@@ -433,11 +464,41 @@ void main() {
     final change = planRunnerFiles(
       root.path,
       ManagedState(),
+      withSpace: false,
     ).firstWhere((change) => change.path == path);
     expect(
       change.outcome,
       ManagedOutcome.replaced,
       reason: "the Info.plist flutter create makes is replaced on an upgrade",
+    );
+  });
+
+  test("3D is switched on in every desktop runner, and not in a plain one", () {
+    for (final (path, line) in const [
+      (
+        "linux/runner/my_application.cc",
+        "fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+      ),
+      ("macos/Runner/Info.plist", "<key>FLTEnableFlutterGPU</key>"),
+      ("windows/runner/main.cpp", "project.set_enable_flutter_gpu(true);"),
+    ]) {
+      final text = spaceRunnerFiles[path]!;
+      expect(text, contains(line), reason: "$path lets the launcher draw 3D");
+      expect(
+        (text.isAsWritten(path), text.switchesOnGpu(path)),
+        (true, true),
+        reason: "$path is known again",
+      );
+      expect(
+        plainRunners[path]!.switchesOnGpu(path),
+        isFalse,
+        reason: "$path of a plain launcher has no 3D",
+      );
+    }
+    expect(
+      hashOf(utf8.encode(plainLinuxRunner)),
+      stockRunnerFiles[linuxRunner],
+      reason: "the plain Linux runner is the one flutter create makes",
     );
   });
 
@@ -447,7 +508,7 @@ void main() {
       markTestSkipped("not inside the Presentor repository");
       return;
     }
-    for (final MapEntry(key: path, value: text) in runnerFiles.entries) {
+    for (final MapEntry(key: path, value: text) in spaceRunnerFiles.entries) {
       final original = File("${launcher.path}/$path").readAsStringSync();
       final withoutNote = text
           .split("\n")
@@ -463,7 +524,7 @@ void main() {
 }
 
 final _noteLines = RegExp(
-  "^(// (Managed by Presentor|view can open|talks folder)|<!-- Managed by Presentor)",
+  "^(// (Managed by Presentor|view can open|talks folder|draw in 3D)|<!-- Managed by Presentor)",
 );
 
 bool _isNote(String line) => _noteLines.hasMatch(line);

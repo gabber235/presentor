@@ -3,6 +3,7 @@ import "dart:async";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/sound_search.dart";
 import "package:presentor_launcher/src/studio/studio_audio_files.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
@@ -16,7 +17,7 @@ const _panel = Color(0xFF191C23);
 const _well = Color(0xFF14161D);
 const _field = Color(0xFF262A33);
 const _soft = Color(0xFFAAB1C1);
-const _iris = Color(0xFFC4B8FF);
+const _iris = StudioColors.accent;
 
 /// Lets the presenter choose what plays at [key], where a beat of the code
 /// asks for a sound of a kind: listen first, then take the automatic one,
@@ -31,9 +32,7 @@ Future<void> showSoundChooser(
 ) async {
   final kind = studio.timeline.kinds[key];
   if (kind == null || studio.recording) return;
-  final placed = studio.timeline.clips
-      .where((p) => p.kind != null && p.key == key)
-      .firstOrNull;
+  final placed = studio.timeline.clips.where((p) => p.picks(key)).firstOrNull;
   if (placed != null) studio.selectPlacement(placed);
   final tries = studio.triesSounds;
   if (studio.playing) studio.togglePlay();
@@ -51,9 +50,7 @@ Future<void> showSoundChooser(
     ..choosing = null
     ..triesSounds = tries;
   if (edits != true) return;
-  final chosen = studio.timeline.clips
-      .where((p) => p.kind != null && p.key == key)
-      .firstOrNull;
+  final chosen = studio.timeline.clips.where((p) => p.picks(key)).firstOrNull;
   if (chosen == null) return;
   studio
     ..selectPlacement(chosen)
@@ -130,6 +127,7 @@ class _SoundChooserState extends State<SoundChooser> {
 
   final _query = TextEditingController();
   final _focus = FocusNode(debugLabel: "sound chooser search");
+  final _askFocus = FocusNode(debugLabel: "sound chooser Freesound");
   final _scroll = ScrollController();
   final _chosenRow = GlobalKey(debugLabel: "sound chooser chosen");
   late final StudioFreesound? _finder = StudioFreesound.of(
@@ -146,6 +144,8 @@ class _SoundChooserState extends State<SoundChooser> {
   void initState() {
     super.initState();
     _studio.addListener(_changed);
+    _studio.sounds.addListener(_changed);
+    unawaited(_studio.sounds.readLabels());
     _finder?.addListener(_changed);
     _query.addListener(_typed);
     WidgetsBinding.instance.addPostFrameCallback((_) => _reveal());
@@ -154,9 +154,11 @@ class _SoundChooserState extends State<SoundChooser> {
   @override
   void dispose() {
     _studio.removeListener(_changed);
+    _studio.sounds.removeListener(_changed);
     _finder?.dispose();
     _query.dispose();
     _focus.dispose();
+    _askFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -187,14 +189,11 @@ class _SoundChooserState extends State<SoundChooser> {
   }
 
   List<({String title, List<StudioSound> sounds})> get _sections {
-    final terms = _words.toLowerCase().split(RegExp(r"\s+"));
     final listed = <String>{};
-    List<StudioSound> of(String title, Iterable<StudioSound> sounds) => [
-      for (final sound in sounds)
-        if (terms.every("$title ${sound.name}".toLowerCase().contains) &&
-            listed.add(sound.hash))
-          sound,
-    ]..sort((a, b) => a.name.compareTo(b.name));
+    List<StudioSound> found(Iterable<StudioSound> sounds) => [
+      for (final sound in _studio.sounds.find(_words, sounds))
+        if (listed.add(sound.hash)) sound,
+    ].byName;
     final names = _library.groups.keys.where((name) => name != _kind).toList()
       ..sort();
     return [
@@ -204,8 +203,8 @@ class _SoundChooserState extends State<SoundChooser> {
         for (final name in names) (name, _library.groupOf(name)),
         ("Other", _library.sounds.values),
       ])
-        if (of(title, sounds) case final found when found.isNotEmpty)
-          (title: title, sounds: found),
+        if (found(sounds) case final sounds when sounds.isNotEmpty)
+          (title: title, sounds: sounds),
     ];
   }
 
@@ -214,17 +213,13 @@ class _SoundChooserState extends State<SoundChooser> {
     (clip) => clip.sound.hash == sound.hash && !clip.track.levelled,
   );
 
-  StudioSound? _soundOf(FreesoundHit hit) => _library.sounds.values
-      .where((sound) => sound.source == hit.source)
-      .firstOrNull;
-
   List<_Choice> get _choices => [
     if (_words.isEmpty) ...const [_Automatic(), _Silence()],
     for (final section in _sections)
       for (final sound in section.sounds) _Sound(sound),
     if (_words.isNotEmpty)
       for (final hit in _finder?.hits ?? const <FreesoundHit>[])
-        if (_soundOf(hit) == null) _Hit(hit),
+        if (_studio.sounds.savedFrom(hit) == null) _Hit(hit),
   ];
 
   void _choose(_Choice choice) {
@@ -247,7 +242,10 @@ class _SoundChooserState extends State<SoundChooser> {
 
   void _step(int by) {
     final choices = _choices;
-    if (choices.isEmpty) return;
+    if (choices.isEmpty) {
+      if (_finder?.awaits(_words) ?? false) _askFocus.requestFocus();
+      return;
+    }
     final at = choices.indexOf(_chosen);
     final next = at < 0 ? 0 : (at + by).clamp(0, choices.length - 1);
     if (next == at) return;
@@ -444,7 +442,12 @@ class _SoundChooserState extends State<SoundChooser> {
               child: FreesoundResults(
                 finder: finder,
                 query: _words,
-                onSearch: (words) => _query.text = words,
+                searchFocus: _askFocus,
+                onSearch: (words) {
+                  _query.text = words;
+                  _focus.requestFocus();
+                  unawaited(finder.search(words));
+                },
                 onListen: (hit) => _choose(_Hit(hit)),
                 onJump: (hit, from) {
                   setState(() => _chosen = _Hit(hit));
@@ -456,8 +459,9 @@ class _SoundChooserState extends State<SoundChooser> {
                     setState(() => _chosen = _Sound(sound));
                   }
                 },
-                added: (hit) =>
-                    _soundOf(hit) == null ? null : const SizedBox.shrink(),
+                added: (hit) => _studio.sounds.savedFrom(hit) == null
+                    ? null
+                    : const SizedBox.shrink(),
                 active: switch (_chosen) {
                   _Hit(:final hit) => hit,
                   _ => null,
@@ -515,9 +519,7 @@ class _SoundChooserState extends State<SoundChooser> {
               isDense: true,
               filled: true,
               fillColor: _field,
-              hintText: _finder == null
-                  ? "Search sounds"
-                  : "Search sounds and Freesound",
+              hintText: "Search sounds",
               hintStyle: 13.0.chrome(color: _soft, weight: 450),
               prefixIcon: const Icon(
                 Icons.search_rounded,

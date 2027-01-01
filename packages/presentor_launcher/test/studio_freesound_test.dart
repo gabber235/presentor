@@ -9,6 +9,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/freesound_finder.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_preview.dart";
 import "package:presentor_launcher/src/studio/studio_freesound_results.dart";
@@ -287,7 +288,7 @@ void main() {
     );
   });
 
-  group("words that find little", () {
+  group("the sounds that words call for", () {
     FreesoundFinder finderWith(SoundIdeas? ideas) {
       final finder = FreesoundFinder(
         freesound,
@@ -304,51 +305,56 @@ void main() {
 
     setUp(() {
       transport.answers.addAll({
-        "queue fills up": [],
-        "bubble": [_result(id: 1), _result(id: 2)],
+        "queue fills up": [_result(id: 8)],
         "riser": [_result(id: 3), _result(id: 1)],
-        "gravity": [],
         "like 3": [_result(id: 3), _result(id: 9)],
       });
     });
 
-    test("are searched for as the sounds they call for", () async {
-      final finder = finderWith((_) async => ["bubble", "riser", "gravity"]);
+    test("are offered, and searched for only when chosen", () async {
+      final finder = finderWith((_) async => ["bubble", "riser"]);
       await finder.search("queue fills up");
-      expect(ids(finder), [
-        1,
-        3,
-        2,
-      ], reason: "each idea should give its best before its second best");
-      expect(finder.ideas, [
-        "bubble",
-        "riser",
-      ], reason: "an idea that finds nothing should not be offered");
-      final asks = transport.asked.length;
-      await finder.choose("riser");
-      expect(ids(finder), [
-        3,
-        1,
-      ], reason: "a chosen idea should show only what it found");
-      await finder.choose(null);
       expect(
-        (ids(finder).length, transport.asked.length),
-        (3, asks),
-        reason: "narrowing should ask Freesound nothing again",
+        [transport.searched, finder.ideas],
+        [
+          ["queue fills up"],
+          ["bubble", "riser"],
+        ],
+        reason: "only what was typed should be sent, however little it finds",
+      );
+      await finder.choose("riser");
+      expect(
+        [transport.searched.last, ids(finder)],
+        [
+          "riser",
+          unorderedEquals([3, 1]),
+        ],
+        reason: "a chosen idea should be searched for",
+      );
+      final asks = transport.asked.length;
+      await finder.choose(null);
+      await finder.choose("riser");
+      expect(
+        transport.asked,
+        hasLength(asks),
+        reason: "going back and forth should ask Freesound nothing again",
       );
     });
 
-    test("are searched for word by word where nothing names sounds", () async {
+    test("are the words alone where nothing names sounds", () async {
       final finder = finderWith(null);
       await finder.search("queue fills up");
-      expect(transport.searched, [
-        "queue fills up",
-        "queue",
-        "fills",
-      ], reason: "a machine without a language model should still find sounds");
+      expect(
+        [transport.searched.length, finder.ideas],
+        [
+          1,
+          ["queue", "fills"],
+        ],
+        reason: "a machine without a language model should still offer a start",
+      );
     });
 
-    test("stop at the words that were typed last", () async {
+    test("stop at the words that were searched for last", () async {
       final slow = Completer<List<String>>();
       final finder = finderWith(
         (words) => words == "door" ? Future.value([]) : slow.future,
@@ -358,48 +364,32 @@ void main() {
       slow.complete(["bubble"]);
       await first;
       expect(
-        (finder.words, transport.searched.contains("bubble")),
-        ("door", false),
-        reason: "late ideas should not take over a newer search",
+        [finder.words, finder.ideas],
+        ["door", isEmpty],
+        reason: "late ideas should not stand below a newer search",
       );
     });
 
     test("a result leads to the sounds like it, and back", () async {
-      final finder = finderWith((_) async => ["bubble", "riser"]);
-      await finder.search("queue fills up");
-      await finder.like(finder.hits[1]);
+      final finder = finderWith((_) async => ["riser"]);
+      await finder.search("riser");
+      final found = ids(finder);
+      await finder.like(finder.hits.firstWhere((hit) => hit.id == 3));
       expect(
         [transport.searched.last, ids(finder)],
-        ["like 3", isNot(contains(3))],
+        [
+          "like 3",
+          [9],
+        ],
         reason: "the sounds like it should show without itself",
       );
-      expect(ids(finder), [9], reason: "Freesound names what is alike");
       await finder.like(null);
-      expect(ids(finder), [
-        1,
-        3,
-        2,
-      ], reason: "closing it should show the search again");
+      expect(
+        ids(finder),
+        found,
+        reason: "closing it should show the search again",
+      );
     });
-  });
-
-  test("a search with plenty of results only offers its ideas", () async {
-    transport.results = [for (var id = 1; id < 20; id++) _result(id: id)];
-    final finder = FreesoundFinder(
-      freesound,
-      onAdd: (_, _) async {},
-      ideas: (_) async => ["whoosh", "swish"],
-    );
-    addTearDown(finder.dispose);
-    await finder.search("whoosh");
-    expect(
-      [transport.searched.length, finder.ideas],
-      [
-        1,
-        ["swish"],
-      ],
-      reason: "a good word should be searched for alone",
-    );
   });
 
   test("a search without a key fails before asking anything", () async {

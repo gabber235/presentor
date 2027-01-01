@@ -1,36 +1,19 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Launch extends Slide {
-  const _Launch(this.script);
-
-  final AnimationGenerator script;
-
-  @override
-  String get id => "Launch";
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
 /// Stage `fall` bounces three times, each round a beat `drop` of 200 ms
 /// with a mark `hit` halfway.
-Iterable<Performer> _bounces(AnimationRef ref) sync* {
-  yield* ref.stage("fall", (ref) sync* {
-    yield* ref.loop(
+Iterable<Script> _bounces(AnimationRef ref) sync* {
+  yield ref.stage("fall", (ref) sync* {
+    yield ref.loop(
       "bounce",
-      () => Beat(
-        "drop",
-        200.ms,
-        (time) => _height(1.0, time),
-        marks: {"hit": 0.5},
-      ),
+      (_) => [
+        Beat("drop", 200.ms, (time) => _height(1.0, time), marks: {"hit": 0.5}),
+      ],
       times: 3,
     );
   });
@@ -38,18 +21,22 @@ Iterable<Performer> _bounces(AnimationRef ref) sync* {
 
 /// Stage `pulse` that pulses forever beside its script, a beat `beat` of
 /// 100 ms per round, for as long as the stage is up.
-Iterable<Performer> _forever(AnimationRef ref) sync* {
-  yield* ref.stage("pulse", (ref) sync* {
-    yield ref.loop(
-      "glow",
-      () => Beat("beat", 100.ms, (time) => _height(1.0, time)),
+Iterable<Script> _forever(AnimationRef ref) sync* {
+  yield ref.stage("pulse", (ref) sync* {
+    yield fork(
+      ref.loop(
+        "glow",
+        (_) => [Beat("beat", 100.ms, (time) => _height(1.0, time))],
+      ),
     );
-    yield* ref.waitFor(1.seconds);
+    yield wait(1.seconds);
   });
 }
 
-List<ScriptBeat> _beatsOf(AnimationGenerator script, Overrides overrides) =>
-    Playthrough([_Launch(script)], overrides: overrides).steps(0).single.beats;
+List<ScriptBeat> _beatsOf(ScriptGenerator script, Overrides overrides) =>
+    Playthrough([
+      ScriptedSlide(script, id: "Launch"),
+    ], overrides: overrides).steps(0).single.beats;
 
 void main() {
   setUp(Playthrough.forgetShared);

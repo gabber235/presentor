@@ -17,6 +17,13 @@ typedef NoteSpot = ({
   List<PlacedClip> sounds,
 });
 
+/// A note to write: the note the file [held] for it by now, if any, and what
+/// it then says, with the number to give a new one.
+typedef _NoteWork = ({
+  StudioNote? Function() held,
+  StudioNote Function(StudioNote? held, String id) next,
+});
+
 /// The colours of a note, by whose turn it is.
 extension NoteLook on NoteState {
   /// A note that waits for an answer.
@@ -42,21 +49,11 @@ extension StudioNoting on StudioController {
     }
     _notesRows = _shown;
     _notesTimeline = _timeline;
-    final starts = {
-      for (final stage in timeline.stages) ...{
-        stage.key: stage.start,
-        for (final beat in stage.beats) ...{
-          beat.key: beat.start,
-          ScriptKey.end(beat.key): beat.end,
-          for (final mark in beat.marks) mark.key: beat.start + mark.at,
-        },
-      },
-    };
-    return _notes = [for (final note in _shown.notes) _placeNote(note, starts)]
+    return _notes = [for (final note in _shown.notes) _placeNote(note)]
       ..sort((a, b) => a.start.compareTo(b.start));
   }
 
-  PlacedNote _placeNote(StudioNote note, Map<String, Duration> starts) {
+  PlacedNote _placeNote(StudioNote note) {
     final about = timeline.clips.where(note.isAbout);
     final sound =
         about.where((p) => p.key == note.key).firstOrNull ?? about.firstOrNull;
@@ -64,7 +61,7 @@ extension StudioNoting on StudioController {
     if (sound != null && length == null) {
       return (note: note, start: sound.start, end: sound.end, sound: sound);
     }
-    final start = _bounded(note.startIn(starts));
+    final start = _bounded(note.startIn(_starts));
     return (
       note: note,
       start: start,
@@ -154,8 +151,11 @@ extension StudioNoting on StudioController {
   /// A second remark on a sound goes on in its note ([noteOn]): it takes the
   /// place of the words that were shared ([saidOn]), comes after others, and
   /// sends an answered note back.
-  void leaveNote(NoteSpot spot, String text) {
-    if (_closed) return;
+  ///
+  /// Returns whether it is in the file, which [toast] then says with the
+  /// number it got there ([_writeNotes]).
+  Future<bool> leaveNote(NoteSpot spot, String text) async {
+    if (_closed) return false;
     final sounds = spot.sounds;
     final whole = spot.range == null;
     if (sounds.singleOrNull case final sound? when whole) {
@@ -163,34 +163,81 @@ extension StudioNoting on StudioController {
       if (note?.state == NoteState.check) return sendBack(note!.id, text);
     }
     final known = saidOn(spot).words;
-    var id = int.parse(_shown.nextNoteId);
-    final written = <StudioNote>[];
-    if (sounds.isEmpty) written.add(_newNote("$id", spot, null, text));
-    for (final sound in sounds) {
-      if (written.any((note) => note.isAbout(sound))) continue;
-      final note = whole ? noteOn(sound) : null;
-      written.add(switch (note) {
-        null => _newNote("${id++}", spot, sound, text),
-        StudioNote(state: NoteState.check) => _sentBack(note, text),
-        _ when (note.text ?? "") == known => note.copyWith(text: () => text),
-        _ => _withRemark(note, text),
-      });
+    final about = <PlacedClip?>[];
+    for (final sound in sounds.isEmpty ? const [null] : sounds) {
+      final id = sound == null ? null : _rowIdOf(sound);
+      if (about.every((other) => other == null || _rowIdOf(other) != id)) {
+        about.add(sound);
+      }
     }
-    final edits = [
-      for (final note in written)
-        ?switch (_shown.note(note.id)) {
-          null => RowEdit(StudioTable.notes, [note.id], note.toRow()),
-          final held when held != note => RowEdit.noteChange(held, note),
-          _ => null,
-        },
-    ];
-    if (edits.isEmpty) return;
-    unawaited(_edit(StudioChange(edits)));
+    final written = await _writeNotes([
+      for (final sound in about)
+        (
+          held: () => whole && sound != null ? noteOn(sound) : null,
+          next: (note, id) => switch (note) {
+            null => _newNote(id, spot, sound, text),
+            StudioNote(state: NoteState.check) => _sentBack(note, text),
+            _ when (note.text ?? "") == known => note.copyWith(
+              text: () => text,
+            ),
+            _ => _withRemark(note, text),
+          },
+        ),
+    ]);
+    if (written == null) return false;
+    if (written.isEmpty) return true;
     _say(
       written.length == 1
-          ? "Note ${written.single.id} saved"
+          ? "Note ${written.single} saved"
           : "Note on ${written.length} sounds saved",
     );
+    _notify();
+    return true;
+  }
+
+  /// Writes what each of [works] makes of the note it finds, or of none, and
+  /// returns the numbers of the notes it wrote, or null when the file could
+  /// not be written, which [error] says. Where another process took the
+  /// number or changed the words meanwhile, it is worked out again from what
+  /// the file holds then, so neither loses what they wrote.
+  Future<List<String>?> _writeNotes(List<_NoteWork> works) async {
+    final written = <String>[];
+    var left = works;
+    while (left.isNotEmpty) {
+      look(null);
+      var id = int.parse(_shown.nextNoteId);
+      final edits = <RowEdit, _NoteWork>{};
+      for (final work in left) {
+        final held = work.held();
+        final next = work.next(held, "$id");
+        if (held == next) continue;
+        if (held != null) {
+          edits[RowEdit.noteChange(held, next)] = work;
+          continue;
+        }
+        id++;
+        edits[RowEdit(
+              StudioTable.notes,
+              [next.id],
+              next.toRow(),
+              were: (row: null),
+            )] =
+            work;
+      }
+      if (edits.isEmpty) return written;
+      final applied = await _send(StudioChange([...edits.keys]), _Kind.edit);
+      if (applied == null) return null;
+      final skipped = applied.skipped.edits.toSet();
+      written.addAll([
+        for (final edit in edits.keys)
+          if (!skipped.contains(edit)) "${edit.key.single}",
+      ]);
+      left = [
+        for (final MapEntry(key: edit, value: work) in edits.entries)
+          if (skipped.contains(edit)) work,
+      ];
+    }
+    return written;
   }
 
   StudioNote _newNote(
@@ -320,16 +367,22 @@ extension StudioNoting on StudioController {
     );
   }
 
-  void _changeNote(StudioNote from, StudioNote to) =>
-      unawaited(_edit(StudioChange([RowEdit.noteChange(from, to)])));
-
-  /// Has the note [id] say [text].
-  void setNoteText(String id, String text) {
-    final note = _shown.note(id);
-    if (note == null) return;
-    final next = note.copyWith(text: () => text);
-    if (next == note) return;
-    _changeNote(note, next);
+  /// Has [note], as the presenter saw it, say [text]. Words another process
+  /// wrote in it since stay before them, and a note that is gone comes back
+  /// with them. Returns whether they are in the file.
+  Future<bool> setNoteText(StudioNote note, String text) async {
+    if ((note.text ?? "") == text) return true;
+    final written = await _writeNotes([
+      (
+        held: () => _shown.note(note.id),
+        next: (held, id) => switch (held) {
+          null => note.copyWith(id: id, text: () => text),
+          _ when held.text == note.text => held.copyWith(text: () => text),
+          _ => _withRemark(held, text),
+        },
+      ),
+    ]);
+    return written != null;
   }
 
   /// Takes the note [id] away once it is done, keeping what plays there now,
@@ -338,6 +391,7 @@ extension StudioNoting on StudioController {
     final note = _noteOf(id)?.note;
     if (note == null) return;
     final next = _nextToCheck(id);
+    look(null);
     unawaited(
       _edit(
         StudioChange([
@@ -351,12 +405,19 @@ extension StudioNoting on StudioController {
 
   /// Asks for another answer to the note [id], adding [comment] to what it
   /// says. The sounds offered before stay in it, so nobody offers them twice.
-  void sendBack(String id, String comment) {
+  /// Returns whether that is in the file.
+  Future<bool> sendBack(String id, String comment) async {
     final note = _noteOf(id)?.note;
-    if (note == null) return;
+    if (note == null) return false;
     final next = _nextToCheck(id);
-    _changeNote(note, _sentBack(note, comment));
+    final writing = _writeNotes([
+      (
+        held: () => _shown.note(id),
+        next: (held, id) => _sentBack(held ?? note.copyWith(id: id), comment),
+      ),
+    ]);
     _goOn(next);
+    return await writing != null;
   }
 
   String? _nextToCheck(String id) {
@@ -409,6 +470,7 @@ extension StudioNoting on StudioController {
   /// Puts [sound], one of those offered for the note [id], in place, or what
   /// was there before where it is null, and plays it with the slide.
   Future<void> chooseForNote(String id, StudioSound? sound) async {
+    look(null);
     final placed = _noteOf(id);
     if (placed == null) return;
     if (chosenFor(placed) == sound) return playNote(id);
@@ -450,9 +512,7 @@ extension StudioNoting on StudioController {
         : length;
     final played = heard < _momentLength ? _momentLength : heard;
     final (:from, :lead, :tail) = _beginTry(played, at: placed.start);
-    unawaited(
-      _sound(_monitored.mixFrom(from, until: from + lead + played + tail)),
-    );
+    unawaited(_sound(_mixFrom(from, until: from + lead + played + tail)));
     _notify();
   }
 

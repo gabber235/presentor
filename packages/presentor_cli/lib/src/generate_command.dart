@@ -1,8 +1,12 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/create/folder_template.dart";
+import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_timing/host.dart";
 
 /// The launcher's generated list of talks, relative to its folder.
 const talksFile = "lib/talks.g.dart";
@@ -11,16 +15,22 @@ const talksFile = "lib/talks.g.dart";
 /// each talk it does not depend on yet, and writes [talksFile]. Writes each
 /// talk's [TalkStyle.file] when the folder or the talk has a style.
 ///
-/// Returns the launcher, or `null` (after saying why) when there is none.
-Future<WorkspacePackage?> generate(TalksFolder folder) async {
+/// Returns the launcher. Throws a [CommandException] when there is none, or
+/// when it is not whole.
+Future<WorkspacePackage> generate(TalksFolder folder) async {
   final launcher = folder.launcher;
   if (launcher == null) {
-    stderr.writeln(
+    throw const CommandException.usage(
       "This talks folder has no launcher: give one app package "
       "presentor: {launcher: true} in its pubspec.",
     );
-    exitCode = 64;
-    return null;
+  }
+  final main = p.join(launcher.path, "lib", "main.dart");
+  if (!File(main).existsSync()) {
+    throw CommandException(
+      "The launcher has no $main. Bring it back from git, or write it anew:\n\n"
+      "${FolderTemplate.launcherMain(launcher.name)}",
+    );
   }
 
   final missing = [
@@ -28,23 +38,12 @@ Future<WorkspacePackage?> generate(TalksFolder folder) async {
       if (!launcher.dependencies.contains(talk.id)) talk,
   ];
   if (missing.isNotEmpty) {
-    final dart = resolveDartExecutable();
-    final result = await Process.run(
-      dart.executable,
-      [
-        "pub",
-        "add",
-        for (final talk in missing)
-          "${talk.id}:{path: ${p.relative(talk.package.path, from: launcher.path)}}",
-      ],
-      workingDirectory: launcher.path,
-      runInShell: dart.runInShell,
-    );
-    if (result.exitCode != 0) {
-      stderr.writeln("Adding talks to the launcher failed:\n${result.stderr}");
-      exitCode = 1;
-      return null;
-    }
+    await HostProgram.dart().output([
+      "pub",
+      "add",
+      for (final talk in missing)
+        "${talk.id}:{path: ${p.posix.joinAll(p.split(p.relative(talk.package.path, from: launcher.path)))}}",
+    ], launcher.path);
   }
 
   await _write(
@@ -53,9 +52,7 @@ Future<WorkspacePackage?> generate(TalksFolder folder) async {
   );
   for (final talk in folder.talks) {
     final file = File(p.join(talk.package.path, TalkStyle.file));
-    // A talk whose folder says nothing about style gets no file, unless an
-    // earlier style left one that its deck may import.
-    if (!folder.hasStyle(talk) && !file.existsSync()) continue;
+    if (!folder.keepsStyleFile(talk)) continue;
     await _write(file, folder.styleOf(talk).source);
   }
   for (final warning in styleWarnings(folder)) {
@@ -84,16 +81,28 @@ List<String> styleWarnings(TalksFolder folder) {
   ];
 }
 
-/// Writes [text] to [file] when it holds something else.
-Future<void> _write(File file, String text) async {
-  if (file.existsSync() && file.readAsStringSync() == text) return;
-  file.writeAsStringSync(text);
-  // Formatted like the rest of the code, so format checks pass.
-  final dart = resolveDartExecutable();
-  await Process.run(dart.executable, [
-    "format",
-    file.path,
-  ], runInShell: dart.runInShell);
+/// Writes the Dart code [source] to [file], formatted like the rest of the
+/// code, when it holds something else.
+Future<void> _write(File file, String source) async {
+  if (file.holdsCode(source)) return;
+  final part = file.partBeside()..writeAsStringSync(source);
+  try {
+    await HostProgram.dart().output(["format", part.path], file.parent.path);
+    part.renameSync(file.path);
+  } finally {
+    if (part.existsSync()) part.deleteSync();
+  }
+}
+
+/// Code in a file.
+extension HoldsCode on File {
+  /// Whether it is there and holds [source], whatever `dart format` made of
+  /// its white space and commas.
+  bool holdsCode(String source) {
+    if (!existsSync()) return false;
+    String squeeze(String text) => text.replaceAll(RegExp(r"[\s,]"), "");
+    return squeeze(readAsStringSync()) == squeeze(source);
+  }
 }
 
 /// The Dart source of [talksFile] for [talks].

@@ -1,0 +1,55 @@
+import "package:flutter_test/flutter_test.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_3d/presentor_3d.dart";
+import "package:presentor_3d/src/render/pace.dart";
+import "package:scene3d/src/render/frame_transients.dart";
+
+import "busy_card.dart";
+import "room.dart";
+import "support.dart";
+
+void main() {
+  testWidgets("a card that is behind gets no more to do while it gets ready", (
+    tester,
+  ) async {
+    addTearDown(() => CardWatch.patience = 20.seconds);
+    CardWatch.patience = 1.seconds;
+    final stage = Stage(
+      tester,
+      room("slow", const Light(sun: 0, power: 2), things: [ball]),
+      use: DrawnFor.audience,
+    );
+    await stage.start();
+    final finish = tester.makeCardBusy();
+    await tester.goOn();
+    expect(stage.space.isWarm, isFalse, reason: "The card is still busy");
+    final given = rendererSubmissions.latestSubmission;
+    await tester.goOn();
+    expect(
+      rendererSubmissions.latestSubmission,
+      given,
+      reason: "More work would keep a slow card behind for ever",
+    );
+
+    for (var round = 0; round < 20 && stage.space.error == null; round++) {
+      await tester.goOn();
+    }
+    expect(
+      stage.space.error,
+      isA<StuckCard>(),
+      reason: "The slide should say why nothing comes",
+    );
+    expect(
+      rendererSubmissions.latestSubmission,
+      given,
+      reason: "A card that is stuck should get no more work either",
+    );
+
+    CardWatch.patience = roomTime.duration!;
+    finish();
+    await tester.pump(16.ms);
+    expect(stage.space.error, isNull, reason: "The card goes on");
+    await stage.settle();
+    expect(stage.space.isWarm, isTrue, reason: "The card has caught up");
+  }, timeout: roomTime);
+}

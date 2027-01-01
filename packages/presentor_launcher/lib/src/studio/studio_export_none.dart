@@ -1,4 +1,8 @@
 import "package:presentor_launcher/src/studio/studio_export_types.dart";
+import "package:presentor_launcher/src/studio/take_store.dart";
+
+/// The local directory the film workers can open for this take.
+String? takeExportFolder(TakeStore store, String id) => null;
 
 /// Whether local Studio video export is available on this platform: never on
 /// the web, which cannot spawn the local `presentor` CLI or write video files.

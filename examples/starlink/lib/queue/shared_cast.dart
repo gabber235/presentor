@@ -11,7 +11,7 @@
 /// ref
 ///   ..set(reconfigQueue.colours, sharedDownColours)
 ///   ..set(reconfigQueue.traffic, const Flooding(flows: [bigFlow, callFlow]));
-/// yield* ref(reconfigQueue.recolour(PacketColours.numbered, 900.ms));
+/// yield reconfigQueue.recolour(PacketColours.numbered, 900.ms);
 /// ```
 library;
 
@@ -263,9 +263,9 @@ final sharedPlane = BoxActor(
 /// it off; it follows the card, the queue and the plane by itself:
 ///
 /// ```dart
-/// yield* ref(sharedSeatStreams.fadeIn(duration: 900.ms));
-/// yield* ref(sharedPlane.to(somewhereElse, 1200.ms)); // the streams follow
-/// yield* ref(sharedSeatStreams.leave(duration: 300.ms));
+/// yield sharedSeatStreams.fadeIn(duration: 900.ms);
+/// yield sharedPlane.to(somewhereElse, 1200.ms); // the streams follow
+/// yield sharedSeatStreams.leave(duration: 300.ms);
 /// ```
 ///
 /// Guarantees:
@@ -293,14 +293,14 @@ class SeatStreams extends Actor {
   List<ClockSignal> get clocks => [sharedSeatFlow];
 
   @override
-  Iterable<Performer> behaviour(AnimationRef ref) sync* {
+  Iterable<Script> behaviour(AnimationRef ref) sync* {
     while (true) {
       final feed = ref.read(sharedSeatFeed);
       bool changed() => ref.read(sharedSeatFeed) != feed;
       switch (feed) {
         case Streaming():
           ref.set(sharedSeatFlow.speed, 1.0);
-          yield* ref.waitUntil(changed);
+          yield waitUntil((_) => changed());
         case Delivered(:final full):
           while (!changed()) {
             final at = ref.read(reconfigTime);
@@ -308,7 +308,7 @@ class SeatStreams extends Actor {
               sharedSeatFlow.speed,
               reconfiguredLink.received(at - 1, at).valueAt(at) / full,
             );
-            yield* ref.waitFor(_feedStep, unless: changed);
+            yield waitUntil((_) => changed(), timeout: _feedStep);
           }
       }
     }
@@ -458,7 +458,7 @@ final _upGroup = <Actor>[sharedUpQueue, uploadLabel, sharedUpNames];
 
 /// The upload queue, its name and its flows' names come in from a little
 /// below their places in [duration].
-Choreographer sharedUploadIn(Duration duration) => [
+Script sharedUploadIn(Duration duration) => [
   _upBelow(Duration.zero),
   [
     for (final actor in _upGroup) actor.fadeIn(duration: duration),
@@ -468,7 +468,7 @@ Choreographer sharedUploadIn(Duration duration) => [
 
 /// The upload queue, its name and its flows' names leave to a little below
 /// their places in [duration].
-Choreographer sharedUploadOut(Duration duration) => [
+Script sharedUploadOut(Duration duration) => [
   for (final actor in _upGroup) actor.leave(duration: duration),
   _upBelow(duration),
 ].all();

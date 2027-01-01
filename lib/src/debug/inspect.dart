@@ -55,6 +55,25 @@ abstract interface class ShapePainting implements RenderBox {
   void paintShapes(Canvas canvas);
 }
 
+/// A render object that can draw a stand-in in place of what is below it,
+/// such as neutral words for an answer or a blur for a photo ([Secret]).
+///
+/// While it [covers], what is below it is not on the slide. The tools that
+/// describe a slide in words (layout reports, lints) see the stand-in and
+/// never read what is below it, so a report holds no more than the picture
+/// shows.
+abstract interface class RenderCover implements RenderBox {
+  /// Whether the stand-in is drawn in place of what is below.
+  bool get covers;
+
+  /// The words the stand-in draws and the paragraph whose place they take,
+  /// or `null` when it draws no words.
+  ({RenderParagraph paragraph, String words})? get standInWords;
+
+  /// Whether the stand-in is a picture that fills this box, such as a blur.
+  bool get standInFills;
+}
+
 /// Names for what a [CustomPainter] draws, for layout checks.
 extension InspectCanvas on Canvas {
   /// Names the next thing drawn, such as one packet of a queue, so layout

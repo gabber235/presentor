@@ -1,8 +1,9 @@
 // The files of the launcher's native runner that differ from what
 // `flutter create` makes, copied from apps/launcher of the Presentor
 // repository: the engine starts without a window so Dart opens every
-// window, the macOS app may write rehearsals and handouts, and it may
-// record a voice take with the microphone.
+// window, the macOS app may write rehearsals and handouts, it may record a
+// voice take with the microphone, and the web page shows how far it is with
+// opening the talk.
 
 /// The runner files `presentor create` writes over the ones `flutter
 /// create` made, by their path in the launcher.
@@ -76,12 +77,54 @@ class AppDelegate: FlutterAppDelegate {
     controller is FlutterViewController || controller.children.contains(where: containsFlutter)
   }
 
+  private let closed = NSHashTable<NSWindow>.weakObjects()
+
+  @objc private func windowClosing(_ notification: Notification) {
+    guard let window = notification.object as? NSWindow else { return }
+    closed.add(window)
+    if mainFlutterWindow === window { mainFlutterWindow = nil }
+  }
+
+  private func presentationWindow(in app: NSApplication) -> NSWindow? {
+    let windows = app.windows.filter { window in
+      !closed.contains(window) && window.styleMask.contains(.titled)
+        && window.contentViewController.map(containsFlutter) == true
+    }
+    return windows.first(where: { window in window === mainFlutterWindow })
+      ?? windows.first(where: { window in window.isKeyWindow })
+      ?? windows.first
+  }
+
+  @objc private func showInitialWindow(_ notification: Notification) {
+    guard let window = presentationWindow(in: NSApp) else { return }
+    NotificationCenter.default.removeObserver(self,
+      name: NSApplication.didUpdateNotification, object: NSApp)
+    mainFlutterWindow = window
+    if !window.isVisible && !window.isMiniaturized && !NSApp.isHidden {
+      window.makeKeyAndOrderFront(nil)
+    }
+  }
+
+  override func applicationShouldHandleReopen(
+    _ sender: NSApplication, hasVisibleWindows visible: Bool
+  ) -> Bool {
+    guard !visible, let window = presentationWindow(in: sender) else { return true }
+    mainFlutterWindow = window
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+    return false
+  }
+
   override func applicationDidFinishLaunching(_ notification: Notification) {
     let engine = FlutterEngine(name: "project", project: nil)
     RegisterGeneratedPlugins(registry: engine)
     self.engine = engine
     NotificationCenter.default.addObserver(self, selector: #selector(windowReady),
       name: NSWindow.didBecomeKeyNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(windowClosing),
+      name: NSWindow.willCloseNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(showInitialWindow),
+      name: NSApplication.didUpdateNotification, object: NSApp)
     engine.run(withEntrypoint: nil)
   }
 
@@ -553,6 +596,162 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 </dict>
 </plist>
 ''',
+  "web/index.html": r'''
+<!DOCTYPE html>
+<!-- Managed by Presentor: the page that opens a talk on the web. -->
+<html>
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Presentor</title>
+  <meta name="description" content="Talks made with Presentor.">
+  <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#11151c" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Presentor">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+  <style id="colors">
+    :root { --paper: #f7f9fc; --ink: #1c2430; --accent: #2f6fde; }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #11151c; --ink: #e8edf5; --accent: #7fb0ff; }
+    }
+  </style>
+  <style>
+    html, body { height: 100%; margin: 0; background: var(--paper); }
+    #opening {
+      position: fixed; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 28px; padding: 32px;
+      box-sizing: border-box; text-align: center; color: var(--ink);
+      font: 400 16px/1.5 system-ui, sans-serif; transition: opacity 250ms;
+    }
+    #opening[hidden] { display: none; }
+    #opening h1 {
+      margin: 0; max-width: 24em; font-weight: 600; line-height: 1.2;
+      font-size: clamp(22px, 4vw, 40px); text-wrap: balance;
+    }
+    #opening .bar {
+      width: min(280px, 70vw); height: 4px; border-radius: 2px;
+      overflow: hidden; position: relative;
+    }
+    #opening .bar::before {
+      content: ""; position: absolute; inset: 0; background: var(--ink);
+      opacity: 0.15;
+    }
+    #opening .bar div {
+      position: absolute; inset: 0; border-radius: 2px;
+      background: var(--accent); transform-origin: left;
+      transform: scaleX(0); transition: transform 400ms ease-out;
+    }
+    #opening p { margin: 0; max-width: 28em; }
+    #opening button {
+      font: inherit; font-weight: 600; min-height: 48px; padding: 0 24px;
+      border: 0; border-radius: 24px; cursor: pointer;
+      background: var(--accent); color: var(--paper);
+    }
+    #opening button:focus-visible {
+      outline: 3px solid var(--ink); outline-offset: 3px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #opening, #opening .bar div { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="opening">
+    <h1></h1>
+    <div class="bar" role="progressbar" aria-label="Opening" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+    <p role="status" hidden></p>
+    <button type="button" hidden>Try again</button>
+  </div>
+  <noscript>This talk needs JavaScript. Turn it on and reload the page.</noscript>
+  <script>
+    (() => {
+      const opening = document.getElementById("opening");
+      const bar = opening.querySelector(".bar");
+      const message = opening.querySelector("p");
+      const again = opening.querySelector("button");
+      const load = window.fetch;
+      const slow = 20000;
+      let shown = 0;
+      let waiting;
+
+      opening.querySelector("h1").textContent = document.title;
+      again.addEventListener("click", () => location.reload());
+
+      const tell = (text) => {
+        message.textContent = text;
+        message.hidden = again.hidden = false;
+      };
+      const show = (share) => {
+        if (share <= shown) return;
+        shown = Math.min(share, 1);
+        bar.firstElementChild.style.transform = `scaleX(${shown})`;
+        bar.setAttribute("aria-valuenow", Math.round(shown * 100));
+        message.hidden = again.hidden = true;
+        clearTimeout(waiting);
+        waiting = setTimeout(
+          () => tell("This takes longer than usual. The connection may be slow."),
+          slow,
+        );
+      };
+      const fail = () => {
+        clearTimeout(waiting);
+        bar.hidden = true;
+        tell("This talk could not be opened. Check the connection and try again.");
+      };
+      const onError = (event) => {
+        const target = event.target;
+        if (target === window || target.tagName === "SCRIPT") fail();
+      };
+
+      window.fetch = async (input, options) => {
+        const response = await load(input, options);
+        const address = new URL(input.url ?? input, document.baseURI).pathname;
+        if (!response.ok || !address.endsWith(".wasm")) return response;
+        const size = Number(response.headers.get("content-length"));
+        if (!size || !response.body || !window.TransformStream) return response;
+        const packed = response.headers.has("content-encoding");
+        const total = packed ? size * 2.6 : size;
+        let read = 0;
+        const counted = response.body.pipeThrough(new TransformStream({
+          transform(chunk, controller) {
+            read += chunk.byteLength;
+            show(0.35 + 0.5 * Math.min(read / total, 1));
+            controller.enqueue(chunk);
+          },
+        }));
+        return new Response(counted, response);
+      };
+      new PerformanceObserver((list) => {
+        for (const { name } of list.getEntries()) {
+          if (name.endsWith("/main.dart.js")) show(0.35);
+        }
+      }).observe({ type: "resource", buffered: true });
+
+      window.addEventListener("error", onError, true);
+      window.addEventListener("unhandledrejection", fail);
+      window.addEventListener("flutter-first-frame", () => {
+        show(1);
+        clearTimeout(waiting);
+        window.fetch = load;
+        window.removeEventListener("error", onError, true);
+        window.removeEventListener("unhandledrejection", fail);
+        opening.style.opacity = 0;
+        opening.style.pointerEvents = "none";
+        setTimeout(() => opening.remove(), 300);
+      }, { once: true });
+      show(0.08);
+    })();
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
+''',
 };
 
 /// The sha256 of the runner files `flutter create` makes, by their path in
@@ -560,6 +759,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 /// later: a file that still holds Flutter's own counts as untouched, so an
 /// upgrade replaces it instead of asking for a merge.
 const stockRunnerFiles = <String, String>{
+  "linux/runner/my_application.cc":
+      "4d971a9534ae3e81128f4130b44cede1876f297699b5c9f8e5183b0f804b6a49",
   "macos/Runner/Info.plist":
       "f253e89c512b3a9a81bc5cdd7a14bf932470f835f261654a808ea4549cd94aad",
+  "web/index.html":
+      "e16981e75e105408a8af1c10dd6098bd3a4362cad37075e7a08bfff3f5dd7065",
 };

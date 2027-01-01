@@ -6,6 +6,7 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/deck/deck_report.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -15,6 +16,8 @@ import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
+
+import "studio_test_files.dart";
 
 const _timeline = <String, Object?>{
   "slides": [
@@ -53,6 +56,7 @@ const _timeline = <String, Object?>{
     "Launch/fall/drop": {"name": "whoosh", "importance": "low"},
   },
   "unreached": <String, Object?>{},
+  "namedSounds": <Object?>[],
   "unreachedClips": <Object?>[],
 };
 
@@ -77,29 +81,23 @@ void main() {
     );
     folder = TalksFolder.read(root.path);
     talk = folder.talks.single;
-    exitCode = 0;
+    failedWith = 0;
   });
   tearDown(() {
-    exitCode = 0;
+    failedWith = 0;
     root.deleteSync(recursive: true);
   });
 
   Future<String> studio(List<String> arguments) async {
     final out = <String>[];
     await IOOverrides.runZoned(
-      () => runStudio(
+      (() => runStudio(
         arguments,
         folder: folder,
-        timeline: (_) async {
-          final out = Directory(p.join(root.path, "timeline"))..createSync();
-          File(
-            p.join(out.path, "report.json"),
-          ).writeAsStringSync(jsonEncode(_timeline));
-          return out;
-        },
-      ),
-      stdout: () => _Lines(out),
-      stderr: () => _Lines(out),
+        timeline: (_) async => const DeckReport(json: _timeline),
+      )).coded,
+      stdout: () => CapturedStdout(out),
+      stderr: () => CapturedStdout(out),
     );
     return out.join();
   }
@@ -108,11 +106,11 @@ void main() {
     final file = File(p.join(root.path, "$name.wav"))
       ..writeAsBytesSync(_tone(hertz));
     await IOOverrides.runZoned(
-      () => runSounds([
+      (() => runSounds([
         ...["add", "-", file.path],
         ...["source=own", "license=CC0-1.0", "author=A"],
-      ], folder: folder),
-      stdout: () => _Lines([]),
+      ], folder: folder)).coded,
+      stdout: () => CapturedStdout([]),
     );
   }
 
@@ -167,7 +165,7 @@ void main() {
     await studio(["note", "offer", "intro", "1", "soft", "dry", "reply=Lower"]);
     await studio(["note", "offer", "intro", "2", "dry"]);
 
-    expect(exitCode, 0, reason: "both answers should be written");
+    expect(failedWith, 0, reason: "both answers should be written");
     final library = folder.readLibrary((store) => store.library);
     expect(
       library.groups,
@@ -192,8 +190,8 @@ void main() {
     );
 
     await IOOverrides.runZoned(
-      () => runSounds(["prune"], folder: folder),
-      stdout: () => _Lines([]),
+      (() => runSounds(["prune"], folder: folder)).coded,
+      stdout: () => CapturedStdout([]),
     );
     expect(
       folder.readLibrary((store) => store.library.sounds),
@@ -245,16 +243,16 @@ void main() {
     );
 
     await IOOverrides.runZoned(
-      () => runSounds(["prune"], folder: folder),
-      stdout: () => _Lines([]),
-      stderr: () => _Lines([]),
+      (() => runSounds(["prune"], folder: folder)).coded,
+      stdout: () => CapturedStdout([]),
+      stderr: () => CapturedStdout([]),
     );
     expect(
       folder.readLibrary((store) => store.library.sounds),
       hasLength(1),
       reason: "the other side of the note could offer the sound",
     );
-    expect(exitCode, 64, reason: "the prune should say it did not run");
+    expect(failedWith, 64, reason: "the prune should say it did not run");
   });
 
   test("a note or sound that is not there is refused", () async {
@@ -265,7 +263,7 @@ void main() {
       contains("no note 7; its notes are 1"),
       reason: "it should name the notes there are",
     );
-    expect(exitCode, 64, reason: "nothing should be written");
+    expect(failedWith, 64, reason: "nothing should be written");
     expect(
       await studio(["note", "offer", "intro", "1", "missing"]),
       contains("no sound missing"),
@@ -277,19 +275,4 @@ void main() {
       reason: "an unknown field should be named",
     );
   });
-}
-
-class _Lines implements Stdout {
-  _Lines(this.lines);
-
-  final List<String> lines;
-
-  @override
-  void write(Object? object) => lines.add("$object");
-
-  @override
-  void writeln([Object? object = ""]) => lines.add("$object\n");
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart" show internal;
 import "package:flutter/rendering.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -143,10 +144,41 @@ class TransitionProperties {
   }
 
   /// Makes the element invisible at once, leaving its transform as it is.
-  Choreographer hide() => opacity.set(0.0);
+  Script hide() => opacity.set(0.0);
 
   /// Makes the element fully visible at once, leaving its transform as it is.
-  Choreographer show() => opacity.set(1.0);
+  Script show() => opacity.set(1.0);
+
+  /// Brings the element forward for a spotlight: in the last 80% of [time] it
+  /// shows in full, loses its wash and grows to [scale].
+  @internal
+  Script comeForward(Duration time, [double scale = 1.1]) {
+    final duration = time * 0.8;
+    return [
+      opacity(1.0, duration),
+      wash(0.0, duration),
+      transform.scale(scale, duration, curve: Entrance.bump),
+    ].all().delayed(time - duration);
+  }
+
+  /// Dims the element for a spotlight on others: in the first 70% of [time] it
+  /// is washed to [dimmedWash] and shrinks to [scale].
+  @internal
+  Script stepBack(Duration time, [double scale = 0.9]) {
+    final duration = time * 0.7;
+    return [
+      wash(dimmedWash, duration),
+      transform.scale(scale, duration, curve: Curves.fastEaseInToSlowEaseOut),
+    ].all();
+  }
+
+  /// Brings the element back from a spotlight, to how it looks without one.
+  @internal
+  Script backToRest(Duration time) => [
+    opacity(1.0, time),
+    wash(0.0, time),
+    transform.scale(1.0, time, curve: Curves.fastEaseInToSlowEaseOut),
+  ].all();
 
   /// Fades in while sliding into place from [from], [distance] away, or
   /// from [offset] when given.
@@ -154,7 +186,7 @@ class TransitionProperties {
   /// ```dart
   /// card.slideIn(600.ms, from: Edge.top, distance: 40);
   /// ```
-  SimultaneousChoreographer slideIn(
+  Script slideIn(
     Duration duration, {
     Edge? from,
     double distance = 16.0,
@@ -184,7 +216,7 @@ class TransitionProperties {
   /// ```dart
   /// card.slideOut(400.ms, to: Edge.left);
   /// ```
-  SimultaneousChoreographer slideOut(
+  Script slideOut(
     Duration duration, {
     Edge? to,
     double distance = 16.0,
@@ -211,20 +243,20 @@ class TransitionProperties {
   /// Plays [entrance] for this element alone.
   ///
   /// ```dart
-  /// yield* ref(heading.enter(Entrance.block));
+  /// yield heading.enter(Entrance.block);
   /// ```
-  EntranceChoreographer enter(Entrance entrance) => [this].enter(entrance);
+  EntranceScript enter(Entrance entrance) => [this].enter(entrance);
 
   /// Grows the element in where it stands over [duration], as
   /// [Entrance.pop] does: a small element starts small and swings a little
   /// past its size, a large one starts barely smaller and settles calmly.
   ///
   /// The element ends at [toScale] and [toOpacity].
-  EntranceChoreographer popIn(
+  EntranceScript popIn(
     Duration duration, {
     double toScale = 1.0,
     double toOpacity = 1.0,
-  }) => EntranceChoreographer(
+  }) => EntranceScript(
     entrance: Entrance.pop.over(duration),
     transitions: [this],
     slots: const [0],
@@ -233,7 +265,7 @@ class TransitionProperties {
   );
 
   /// Shrinks the element to [toScale] while it fades to [toOpacity], over [duration].
-  SimultaneousChoreographer popOut(
+  Script popOut(
     Duration duration, {
     double? fromScale,
     double toScale = 0.8,
@@ -248,7 +280,7 @@ class TransitionProperties {
   }
 
   /// Fades the element in to [toOpacity] over [duration].
-  SimultaneousChoreographer fadeIn(
+  Script fadeIn(
     Duration duration, {
     double? fromOpacity,
     double toOpacity = 1.0,
@@ -260,7 +292,7 @@ class TransitionProperties {
   }
 
   /// Fades the element out to [toOpacity] over [duration].
-  SimultaneousChoreographer fadeOut(
+  Script fadeOut(
     Duration duration, {
     double? fromOpacity,
     double toOpacity = 0.0,

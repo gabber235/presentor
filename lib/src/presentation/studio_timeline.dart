@@ -87,7 +87,7 @@ class StudioTimeline {
       final steps = play.expectedSteps(chapter);
       final slideFrame = nextFrame;
       if (steps.isNotEmpty) nextFrame += steps.last.endFrame;
-      final slideStart = Animator.timeOf(slideFrame);
+      final slideStart = slideFrame.frames;
       shapes.add((
         chapter: chapter,
         frame: slideFrame,
@@ -95,7 +95,7 @@ class StudioTimeline {
         steps: steps,
       ));
       for (final step in steps) {
-        final stageStart = Animator.timeOf(slideFrame + step.startFrame);
+        final stageStart = (slideFrame + step.startFrame).frames;
         if (step.key case final key?) {
           cues.add((key: key, kind: StudioKind.stage, at: stageStart));
           (keys[StudioKind.stage] ??= {}).add(key);
@@ -116,7 +116,7 @@ class StudioTimeline {
       kinds: kinds,
       library: studio.library,
       includeMuted: includeMuted,
-      length: Animator.timeOf(nextFrame),
+      length: nextFrame.frames,
     );
     final byKey = <String, List<PlacedClip>>{};
     for (final clip in placed) {
@@ -136,10 +136,10 @@ class StudioTimeline {
                 slide: chapter,
                 index: index,
                 key: step.key ?? "",
-                start: Animator.timeOf(frame + step.startFrame),
+                start: (frame + step.startFrame).frames,
                 length:
-                    Animator.timeOf(frame + step.endFrame) -
-                    Animator.timeOf(frame + step.startFrame),
+                    (frame + step.endFrame).frames -
+                    (frame + step.startFrame).frames,
                 hold: step.hold,
                 rests: step.duration,
                 speed: step.speed,
@@ -149,8 +149,7 @@ class StudioTimeline {
                   for (final beat in step.beats)
                     TimelineBeat._(
                       key: beat.key,
-                      start:
-                          Animator.timeOf(frame + step.startFrame) + beat.start,
+                      start: (frame + step.startFrame).frames + beat.start,
                       length: beat.length,
                       sounds: beat.sounds,
                       speed: beat.speed,
@@ -297,15 +296,15 @@ class StudioTimeline {
     int fps, {
     ({Duration start, Duration end})? range,
   }) {
-    if (fps <= 0 || Animator.framesPerSecond % fps != 0) {
+    if (fps <= 0 || framesPerSecond % fps != 0) {
       throw ArgumentError.value(
         fps,
         "fps",
-        "Choose a divisor of ${Animator.framesPerSecond}",
+        "Choose a divisor of $framesPerSecond",
       );
     }
-    final stride = Animator.framesPerSecond ~/ fps;
-    final frames = Animator.frameOf(length);
+    final stride = framesPerSecond ~/ fps;
+    final frames = length.inFrames;
     final last = frames == 0 ? 1 : (frames + stride - 1) ~/ stride;
     if (range == null) return (skip: 0, stop: last);
     if (range.start.isNegative ||

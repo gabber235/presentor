@@ -12,10 +12,3 @@ String? readTextSync(String path) => null;
 
 /// Writes nothing: there are no files on the web.
 void writeTextSync(String path, String text) {}
-
-/// Reads nothing: there are no files on the web.
-Future<String?> readText(String path) async => null;
-
-/// Fails: there are no files on the web.
-Future<void> writeText(String path, String text) =>
-    Future.error(UnsupportedError("There are no files to write on the web"));

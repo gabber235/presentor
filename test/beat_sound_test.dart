@@ -20,23 +20,23 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.waitFor(100.ms);
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield wait(100.ms);
+      yield ref.beat(
         "rise",
         400.ms,
         (time) => _height(1.0, time),
         sounds: const [_Sounds.whoosh],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "land",
         400.ms,
         (time) => _height(0.0, time),
         marks: const {"touch": 0.25},
         sounds: [_Sounds.pop.at("touch"), _Sounds.impact.atEnd],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "settle",
         200.ms,
         (time) => _height(0.5, time),
@@ -56,9 +56,9 @@ class _Leaves extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) => ref(_height(1.0, 100.ms)));
-    yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) => [_height(1.0, 100.ms)]);
+    yield ref.beat(
       "leave",
       300.ms,
       (time) => _height(0, time),
@@ -77,15 +77,15 @@ class _Clash extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat(
         "a",
         200.ms,
         (time) => _height(1.0, time),
         sounds: const [_Sounds.whoosh],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "b",
         200.ms,
         (time) => _height(0.0, time),
@@ -127,7 +127,9 @@ void main() {
     final presentor = Presentor(signals: Signals(), slides: const [_Launch()]);
     addTearDown(presentor.dispose);
     final cues = <StudioCue>[];
-    presentor.addCueListener(cues.add);
+    presentor.listen((event) {
+      if (event case PresentationCue(:final cue)) cues.add(cue);
+    });
 
     for (var time = Duration.zero; time <= 1500.ms; time += 50.ms) {
       presentor.tick(time);

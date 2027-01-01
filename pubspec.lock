@@ -10,13 +10,21 @@ packages:
     source: hosted
     version: "111.0.0"
   analyzer:
-    dependency: transitive
+    dependency: "direct dev"
     description:
       name: analyzer
       sha256: "6c39bd5486a310e56217bed7cb1691377959f31be4227e41750107db7e6dd55c"
       url: "https://pub.dev"
     source: hosted
     version: "14.7.0"
+  archive:
+    dependency: transitive
+    description:
+      name: archive
+      sha256: "391f231752160a87b9952569cbc03a4001a7bd8782fa9429ea6c4bde077af9b9"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.8.3"
   args:
     dependency: transitive
     description:
@@ -41,6 +49,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  brotli_fast:
+    dependency: transitive
+    description:
+      name: brotli_fast
+      sha256: "1acc8f2170c4582bd7dc475f2ff5a19971866915e26e5bb2f1318833897dd8fc"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.0"
   characters:
     dependency: transitive
     description:
@@ -114,13 +130,21 @@ packages:
     source: hosted
     version: "0.3.5+5"
   crypto:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: crypto
       sha256: e3626ae6270383c9e3a549f34c9e4cd26c09ae6a9adaab2bf4737a00340efdc4
       url: "https://pub.dev"
     source: hosted
     version: "3.0.8"
+  csslib:
+    dependency: transitive
+    description:
+      name: csslib
+      sha256: "09bad715f418841f976c77db72d5398dc1253c21fb9c0c7f0b0b985860b2d58e"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.2"
   cupertino_ui:
     dependency: transitive
     description:
@@ -129,14 +153,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.8"
-  dart_casing:
-    dependency: "direct main"
+  data_assets:
+    dependency: transitive
     description:
-      name: dart_casing
-      sha256: "653573035e25d8dd414056bee16a7d10bedc32dbb8f519199450f552218881a0"
+      name: data_assets
+      sha256: "8bfdbf25ec8a0f4b5a3c993042c4ab9996ba354f0b03d40f4e360f3730d71cae"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.1"
+    version: "0.20.0"
   desktop_drop:
     dependency: transitive
     description:
@@ -249,11 +273,32 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.9.3+6"
+  flat_buffers:
+    dependency: transitive
+    description:
+      name: flat_buffers
+      sha256: "7c1de2d6eb5f3e61e5c50040841109f509deaaf2b12ec0d57b92456d9ea50345"
+      url: "https://pub.dev"
+    source: hosted
+    version: "25.9.23"
   flutter:
     dependency: "direct main"
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_gpu:
+    dependency: transitive
+    description: flutter
+    source: sdk
+    version: "0.0.0"
+  flutter_gpu_shaders:
+    dependency: transitive
+    description:
+      name: flutter_gpu_shaders
+      sha256: "7f01082ae88cd5eda3e3aa65335129c8c8838513d35788c229289e87e452c0c1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.3"
   flutter_hooks:
     dependency: "direct main"
     description:
@@ -275,14 +320,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
-  flutter_secure_storage:
+  flutter_scene:
     dependency: transitive
     description:
-      name: flutter_secure_storage
-      sha256: fe638107c5f69119156ada2db5a57734385fac3f64430bd7252a00d3ead2ca4b
+      name: flutter_scene
+      sha256: "193e49cd4e1b0c253813f52cf0f26e017c8a5b68b2f9b3c11dc6c3b92266010e"
       url: "https://pub.dev"
     source: hosted
-    version: "10.3.4"
+    version: "0.25.1"
   flutter_secure_storage_darwin:
     dependency: transitive
     description:
@@ -291,27 +336,11 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.3.2"
-  flutter_secure_storage_linux:
-    dependency: transitive
-    description:
-      name: flutter_secure_storage_linux
-      sha256: caa75bd78f017422912e3a904933113b2428eb79f981ac37acd2dd2a700458ea
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.0.3"
   flutter_secure_storage_platform_interface:
     dependency: transitive
     description:
       name: flutter_secure_storage_platform_interface
       sha256: "64951127f001f546891c86f414972bf49ef2c4c8a4c92c65f5790cc0c9100045"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.1.1"
-  flutter_secure_storage_web:
-    dependency: transitive
-    description:
-      name: flutter_secure_storage_web
-      sha256: "073a62b3aeb866ab4ce795f960413948e51e5a42a9b0c8333b6daf5bb3208a1c"
       url: "https://pub.dev"
     source: hosted
     version: "2.1.1"
@@ -365,6 +394,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.2.0"
+  html:
+    dependency: transitive
+    description:
+      name: html
+      sha256: "14b94413ed6af755e3df5780fb148bb3280e2062fbe68864a9b7ca5f88bc89c8"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.15.8"
   http:
     dependency: transitive
     description:
@@ -389,6 +426,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.3"
+  image:
+    dependency: transitive
+    description:
+      name: image
+      sha256: c2ea4b4c72d9d54359278cc843848c9b622fb82d0e596043b7ab6018490d56e5
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.15.1"
   intl:
     dependency: transitive
     description:
@@ -645,6 +690,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.5.3"
+  posix:
+    dependency: transitive
+    description:
+      name: posix
+      sha256: "613646d076944f3acc125830af935b48d4b8a57a388691547bbfd25b434f4d63"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.5.4"
   process:
     dependency: transitive
     description:
@@ -725,6 +778,37 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.0"
+  scene:
+    dependency: transitive
+    description:
+      name: scene
+      sha256: d32dcaf08e6f37043cf18176a139fe8f19c02fe288747d04caaf5e1ba43acf74
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.0"
+  scene3d:
+    dependency: "direct overridden"
+    description:
+      path: "third_party/scene3d"
+      relative: true
+    source: path
+    version: "0.25.0"
+  scene_core:
+    dependency: transitive
+    description:
+      name: scene_core
+      sha256: "87c2e93cd1c5ec522740299d813172992e2d3c7c350bc0e8313e429be7583b4a"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.25.0"
+  scene_text:
+    dependency: transitive
+    description:
+      name: scene_text
+      sha256: "78e1b5233c3a2621c4b2bf945d303f10cd13ee359733b6a6744251d46ad650e5"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   shelf:
     dependency: transitive
     description:
@@ -874,6 +958,54 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.4"
+  video_player:
+    dependency: transitive
+    description:
+      name: video_player
+      sha256: "07ae1e03f2d4c8e2e9a75ee678f90acbc4506d4458a9c628512d119a1eee5754"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.14.1"
+  video_player_android:
+    dependency: transitive
+    description:
+      name: video_player_android
+      sha256: dbae03b7d74b30f2265f0d0c97849b26d2763811bbe6440b93ccd2281041c03a
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.13.0"
+  video_player_avfoundation:
+    dependency: transitive
+    description:
+      name: video_player_avfoundation
+      sha256: "0cfda676a6be169159cae63be46786d5cc1b13fbd69866246a254ce1349e444f"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.12.6"
+  video_player_linux:
+    dependency: transitive
+    description:
+      name: video_player_linux
+      sha256: a120197b6b6d757e5b8f5e5dc7e2f6e6b5994d5332ee31b111ac55a892a386d4
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.1"
+  video_player_platform_interface:
+    dependency: transitive
+    description:
+      name: video_player_platform_interface
+      sha256: "92c0fbabe20c788e71fd10d26cea998d0d253282e65d145aed0818731cf593ce"
+      url: "https://pub.dev"
+    source: hosted
+    version: "6.9.0"
+  video_player_web:
+    dependency: transitive
+    description:
+      name: video_player_web
+      sha256: "9f3c00be2ef9b76a95d94ac5119fb843dca6f2c69e6c9968f6f2b6c9e7afbdeb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.4.0"
   vm_service:
     dependency: transitive
     description:
@@ -891,7 +1023,7 @@ packages:
     source: hosted
     version: "1.2.1"
   web:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: web
       sha256: e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b
@@ -955,5 +1087,5 @@ packages:
     source: hosted
     version: "2.2.4"
 sdks:
-  dart: ">=3.13.0 <4.0.0"
-  flutter: ">=3.50.0"
+  dart: ">=3.13.5 <4.0.0"
+  flutter: ">=3.50.0 <3.51.0"

@@ -6,7 +6,7 @@ import "package:presentor/presentor.dart";
 @immutable
 class ScriptNote {
   /// Creates a note of [text] said [at] into its stage.
-  const ScriptNote(this.text, {this.at = Duration.zero});
+  const ScriptNote(this.text, {this.at = Duration.zero, this.secret = false});
 
   /// What the presenter says.
   final String text;
@@ -14,12 +14,26 @@ class ScriptNote {
   /// How long after the press that started the stage the note is said.
   final Duration at;
 
-  @override
-  bool operator ==(Object other) =>
-      other is ScriptNote && other.text == text && other.at == at;
+  /// Whether the note gives an answer away, as a [Secret] on the slide does.
+  final bool secret;
+
+  /// This note as it may be read while the secrets are hidden: a [secret]
+  /// one says only that there is a note.
+  ScriptNote get covered =>
+      secret ? ScriptNote("A secret note", at: at, secret: true) : this;
+
+  /// This note said [at] into its stage instead.
+  ScriptNote movedTo(Duration at) => ScriptNote(text, at: at, secret: secret);
 
   @override
-  int get hashCode => Object.hash(text, at);
+  bool operator ==(Object other) =>
+      other is ScriptNote &&
+      other.text == text &&
+      other.at == at &&
+      other.secret == secret;
+
+  @override
+  int get hashCode => Object.hash(text, at, secret);
 
   @override
   String toString() => "ScriptNote($text, $at)";
@@ -39,6 +53,7 @@ class ScriptBeat {
     this.marks = const {},
     this.sounds = const {},
     this.speed = 1,
+    this.cut = false,
   });
 
   /// The key of the beat, such as `Launch/liftoff/climb`, by which a
@@ -69,6 +84,9 @@ class ScriptBeat {
   /// them, so a length in the [Overrides] is [length] times this.
   final double speed;
 
+  /// Whether a cancellation prevented the end cue.
+  final bool cut;
+
   /// The cues the beat sends ([StudioCue]): its start, each of its marks
   /// and its end ([ScriptKey.end]), each with the time it comes from the
   /// beat's start, in that order. The one list of what a beat cues, for
@@ -77,7 +95,7 @@ class ScriptBeat {
     (key: key, kind: StudioKind.beat, at: Duration.zero),
     for (final MapEntry(key: mark, value: at) in marks.entries)
       (key: mark, kind: StudioKind.mark, at: at),
-    (key: ScriptKey.end(key), kind: StudioKind.mark, at: length),
+    if (!cut) (key: ScriptKey.end(key), kind: StudioKind.mark, at: length),
   ];
 
   /// How long after the press that started its stage the beat ended.
@@ -91,6 +109,7 @@ class ScriptBeat {
       other.length == length &&
       other.wait == wait &&
       other.speed == speed &&
+      other.cut == cut &&
       mapEquals(other.sounds, sounds) &&
       mapEquals(other.marks, marks);
 
@@ -101,6 +120,7 @@ class ScriptBeat {
     length,
     wait,
     speed,
+    cut,
     Object.hashAllUnordered(sounds.entries.map((e) => (e.key, e.value))),
     Object.hashAllUnordered(marks.entries.map((e) => (e.key, e.value))),
   );
@@ -175,8 +195,8 @@ class ScriptExit {
 /// long the stage animates before it waits for the next press.
 ///
 /// Its press, rest and length are whole frames of the talk
-/// ([Animator.framesPerSecond]), counted from the frame its chapter starts
-/// on ([origin]); they become time only through [Animator.timeOf], so every
+/// ([framesPerSecond]), counted from the frame its chapter starts
+/// on ([origin]); they become time only through [FrameCount.frames], so every
 /// reader presses next on the frame a presentation and a film press it.
 @immutable
 class ScriptStep {
@@ -186,8 +206,6 @@ class ScriptStep {
     required this.restFrames,
     this.planned,
     this.moves = const [],
-    this.plants = const [],
-    this.payoffs = const [],
     this.key,
     this.origin = 0,
     this.startFrame = 0,
@@ -195,6 +213,7 @@ class ScriptStep {
     this.hold,
     this.speed = 1,
     this.beats = const [],
+    this.sounds = const [],
     this.exit,
   }) : lengthFrames = lengthFrames ?? restFrames;
 
@@ -261,12 +280,16 @@ class ScriptStep {
   /// The time from frame [from] to frame [to] of the chapter, on the talk's
   /// frame grid.
   Duration _between(int from, int to) =>
-      Animator.timeOf(origin + to) - Animator.timeOf(origin + from);
+      (origin + to).frames - (origin + from).frames;
 
   /// Every beat that started in this stage, in the order they started,
   /// with beats in rounds of named loops and threads beside the script,
   /// and for the last stage those of the slide's [exit].
   final List<ScriptBeat> beats;
+
+  /// The sounds this stage cues by name, such as `cue(SoundTrack("bell"))`,
+  /// each once, with those of the slide's [exit] for the last stage.
+  final List<SoundTrack> sounds;
 
   /// The slide's exit, on the last stage of a slide with stage blocks,
   /// or null for any other stage and for a slide without a script.
@@ -281,12 +304,6 @@ class ScriptStep {
   /// moves while the presenter says [notes].
   final List<String> moves;
 
-  /// The threads this stage sets up, from [AnimationRef.plant].
-  final List<String> plants;
-
-  /// The threads this stage pays off, from [AnimationRef.payOff].
-  final List<String> payoffs;
-
   @override
   bool operator ==(Object other) =>
       other is ScriptStep &&
@@ -294,8 +311,6 @@ class ScriptStep {
       other.restFrames == restFrames &&
       other.planned == planned &&
       listEquals(other.moves, moves) &&
-      listEquals(other.plants, plants) &&
-      listEquals(other.payoffs, payoffs) &&
       other.key == key &&
       other.origin == origin &&
       other.startFrame == startFrame &&
@@ -303,6 +318,7 @@ class ScriptStep {
       other.hold == hold &&
       other.speed == speed &&
       listEquals(other.beats, beats) &&
+      listEquals(other.sounds, sounds) &&
       other.exit == exit;
 
   @override
@@ -311,8 +327,6 @@ class ScriptStep {
     restFrames,
     planned,
     Object.hashAll(moves),
-    Object.hashAll(plants),
-    Object.hashAll(payoffs),
     key,
     origin,
     startFrame,
@@ -320,15 +334,16 @@ class ScriptStep {
     hold,
     speed,
     Object.hashAll(beats),
+    Object.hashAll(sounds),
     exit,
   );
 
   @override
   String toString() =>
       "ScriptStep($notes, $restFrames frames, planned: $planned, "
-      "plants: $plants, payoffs: $payoffs, key: $key, origin: $origin, "
+      "key: $key, origin: $origin, "
       "start: frame $startFrame, length: $lengthFrames frames, hold: $hold, speed: $speed, "
-      "beats: $beats, exit: $exit)";
+      "beats: $beats, sounds: $sounds, exit: $exit)";
 }
 
 /// Reads the script of a slide: the notes its animation writes with
@@ -342,116 +357,6 @@ extension SlideScript on Slide {
   /// what the slides before it left behind. The slide is not built, so
   /// notes and plans must not depend on measured sizes. Every knob, stage,
   /// beat and mark that [overrides] names has the value it gives.
-  List<ScriptStep> script({Overrides overrides = Overrides.none}) =>
+  List<ScriptStep> scriptSteps({Overrides overrides = Overrides.none}) =>
       Playthrough([this], overrides: overrides).steps(0);
-}
-
-/// A stage of a slide in a deck.
-@immutable
-class ScriptPlace implements Comparable<ScriptPlace> {
-  /// Creates the place of [stage] of [slide].
-  const ScriptPlace({required this.slide, required this.stage});
-
-  /// The index of the slide in its deck, from 0.
-  final int slide;
-
-  /// The stage of the slide, from 0.
-  final int stage;
-
-  @override
-  int compareTo(ScriptPlace other) => slide != other.slide
-      ? slide.compareTo(other.slide)
-      : stage.compareTo(other.stage);
-
-  @override
-  bool operator ==(Object other) =>
-      other is ScriptPlace && other.slide == slide && other.stage == stage;
-
-  @override
-  int get hashCode => Object.hash(slide, stage);
-
-  @override
-  String toString() => "${slide + 1}.${stage + 1}";
-}
-
-/// What is wrong with a [ScriptThread].
-enum ThreadProblem {
-  /// It is set up, but no later stage pays it off.
-  neverPaidOff,
-
-  /// It is paid off, but no stage sets it up.
-  neverPlanted,
-
-  /// It is paid off before it is first set up.
-  paidOffFirst,
-}
-
-/// Something a deck sets up for the audience to remember and pays off later,
-/// followed through every slide: where it is planted with
-/// [AnimationRef.plant] and where it is paid off with [AnimationRef.payOff].
-@immutable
-class ScriptThread {
-  /// Creates the thread [name] with where it is planted and paid off.
-  const ScriptThread({
-    required this.name,
-    required this.plants,
-    required this.payoffs,
-  });
-
-  /// The name the deck plants and pays the thread off by.
-  final String name;
-
-  /// Where the thread is set up, in deck order.
-  final List<ScriptPlace> plants;
-
-  /// Where the thread is paid off, in deck order.
-  final List<ScriptPlace> payoffs;
-
-  /// What is wrong with how the deck tells this thread, or `null` when it is
-  /// set up before it is paid off.
-  ThreadProblem? get problem {
-    if (plants.isEmpty) return ThreadProblem.neverPlanted;
-    if (payoffs.isEmpty) return ThreadProblem.neverPaidOff;
-    if (payoffs.first.compareTo(plants.first) < 0) {
-      return ThreadProblem.paidOffFirst;
-    }
-    return null;
-  }
-}
-
-/// Reads the script of a whole deck.
-extension DeckScript on Deck {
-  /// Every thread the deck's slides plant or pay off, in the order they
-  /// first come up.
-  ///
-  /// Reads them from [playthrough], the play of this deck, or from its
-  /// shared play ([Playthrough.shared]).
-  List<ScriptThread> threads({Playthrough? playthrough}) {
-    final play = playthrough ?? Playthrough.shared(slides);
-    final plants = <String, List<ScriptPlace>>{};
-    final payoffs = <String, List<ScriptPlace>>{};
-    final order = <String>{};
-    for (var index = 0; index < slides.length; index++) {
-      final steps = play.steps(index);
-      for (final (stage, step) in steps.indexed) {
-        final place = ScriptPlace(slide: index, stage: stage);
-        for (final thread in step.plants) {
-          order.add(thread);
-          plants.putIfAbsent(thread, () => []).add(place);
-        }
-        for (final thread in step.payoffs) {
-          order.add(thread);
-          payoffs.putIfAbsent(thread, () => []).add(place);
-        }
-      }
-    }
-    return [
-      for (final name in order)
-        ScriptThread(
-          name: name,
-          plants: plants[name] ?? const [],
-          payoffs: payoffs[name] ?? const [],
-        ),
-    ];
-  }
 }

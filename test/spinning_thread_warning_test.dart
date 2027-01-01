@@ -1,20 +1,20 @@
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 final _gauge = Signal.constant(0.0, debugLabel: "gauge");
 
-/// Sets the gauge every frame, but ends a wait that is always met in the
-/// same step, so the step takes no time and repeats up to the cap.
+/// Sets the gauge after a wait that is always met and never takes a frame,
+/// so its rounds take no time and repeat up to the cap.
 final _spinning = BoxActor(
   "spinning gauge",
   const Place.rect(Rect.fromLTWH(0, 0, 100, 100)),
   (context) => const SizedBox(),
   behaviour: (ref) sync* {
     while (true) {
-      yield* ref.waitUntil(() => true);
+      yield waitUntil((_) => true);
       ref.set(_gauge, ref.read(_gauge) + 1);
-      yield const EmptyPerformer();
     }
   },
 );
@@ -26,10 +26,10 @@ final _steady = BoxActor(
   const Place.rect(Rect.fromLTWH(0, 0, 100, 100)),
   (context) => const SizedBox(),
   behaviour: (ref) sync* {
-    yield* ref.waitUntil(() => true);
+    yield waitUntil((_) => true);
     while (true) {
       ref.set(_gauge, ref.read(_gauge) + 1);
-      yield const EmptyPerformer();
+      yield nextFrame;
     }
   },
 );
@@ -43,10 +43,10 @@ class _Enters extends Slide {
   final Actor actor;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(actor.fadeIn(duration: Duration.zero));
-      yield* ref.waitFor(1.seconds);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield actor.fadeIn(duration: Duration.zero);
+      yield wait(1.seconds);
     });
   }
 }
@@ -79,7 +79,7 @@ void _play(Actor actor, {int slides = 1}) {
   for (var slide = 0; slide < slides; slide++) {
     if (slide > 0) presentor.nextStage();
     for (final end = frame + 90; frame <= end; frame++) {
-      presentor.tick(Animator.timeOf(frame));
+      presentor.tick(frame.frames);
     }
   }
   presentor.dispose();

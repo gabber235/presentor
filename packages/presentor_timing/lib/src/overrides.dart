@@ -40,7 +40,11 @@ class Overrides {
   ///
   /// Throws an [ArgumentError] for a value that is not of its setting's
   /// kind ([StudioValue.plays]), such as milliseconds for a hold.
-  Overrides(Map<StudioCell, Object> cells) : cells = Map.unmodifiable(cells) {
+  Overrides(Map<StudioCell, Object> cells)
+    : cells = Map.unmodifiable({
+        for (final MapEntry(:key, :value) in cells.entries)
+          key: key.setting.value.held(value),
+      }) {
     for (final MapEntry(key: (:key, :setting), :value) in cells.entries) {
       if (setting.value.plays(value)) continue;
       throw ArgumentError.value(
@@ -103,6 +107,14 @@ class Overrides {
         if (key.setting != setting) key: value,
     });
   }
+
+  /// These overrides with the cells of [setting] that [other] has in place
+  /// of their own.
+  Overrides replacing(StudioSetting setting, Overrides other) => Overrides({
+    ...without(setting).cells,
+    for (final MapEntry(:key, :value) in other.cells.entries)
+      if (key.setting == setting) key: value,
+  });
 
   /// These overrides as JSON: per key, each setting's name with its value
   /// as the studio file stores it ([StudioValue.store]). What a build

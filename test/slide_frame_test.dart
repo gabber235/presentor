@@ -149,9 +149,9 @@ class _Titled extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(runningHeading.play());
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield runningHeading.play();
     });
   }
 }

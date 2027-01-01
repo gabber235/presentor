@@ -49,29 +49,29 @@ class PacketPathSlide extends Slide {
   @override
   bool get hasFooter => false;
 
-  LoopPerformerFactory _follow(AnimationRef ref, {required bool downloading}) {
+  Script _follow(AnimationRef ref, {required bool downloading}) {
     final id = ref.read(_traveller);
     final traffic = PathTraffic(ticks: const [], now: ref.read(pathFlow) + 10);
     final stay = (downloading
         ? traffic.downloadQueue
         : traffic.uploadQueue)[id];
     final trip = (downloading ? traffic.downloads : traffic.uploads)[id];
-    return ref.loopScript("journey", (ref) sync* {
+    return ref.loop("journey", (ref) sync* {
       for (final (name, at, sound) in [
         ("leave", trip.legs.first.start, Sounds.dispatch),
         ("queue", stay.joined + .25, Sounds.packet),
         ("send", stay.sent, Sounds.dispatch),
       ]) {
-        yield* ref.waitUntil(() => ref.read(pathFlow) >= at);
+        yield waitUntil((_) => ref.read(pathFlow) >= at);
         if (ref.read(_traveller) != id) return;
-        yield* ref.beat(name, 100.ms, Choreographer.wait, sounds: [sound]);
+        yield ref.beat(name, 100.ms, wait, sounds: [sound]);
       }
     }, times: 1);
   }
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("follow_packet", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("follow_packet", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say("So let's follow a packet from that house.");
       // The view pulls back from exactly where scene 2's drift left it.
@@ -83,7 +83,7 @@ class PacketPathSlide extends Slide {
         ..set(pathTime.speed, 1.0)
         ..set(pathFlow.speed, 1.0);
 
-      yield* ref.beat(
+      yield ref.beat(
         "open_path",
         2400.ms,
         (time) => pathOpen(1, time, curve: Curves.easeInOutCubic),
@@ -92,7 +92,7 @@ class PacketPathSlide extends Slide {
       );
     });
 
-    yield* ref.stage("upload", (ref) sync* {
+    yield ref.stage("upload", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "When you upload something, your packet leaves the laptop and first waits in a queue inside the dish. Only then does it go up.",
@@ -102,8 +102,8 @@ class PacketPathSlide extends Slide {
         _traveller,
         ((ref.read(pathFlow) - trafficStart) / uploadSpacing).ceil(),
       );
-      yield _follow(ref, downloading: false);
-      yield* ref.beat(
+      yield fork(_follow(ref, downloading: false));
+      yield ref.beat(
         "trace_upload",
         900.ms,
         (time) => [
@@ -115,7 +115,7 @@ class PacketPathSlide extends Slide {
       );
     });
 
-    yield* ref.stage("download", (ref) sync* {
+    yield ref.stage("download", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "And when you download, it's the other way round. The packet leaves the server, waits in a queue on the satellite, and then comes down to you.",
@@ -125,8 +125,8 @@ class PacketPathSlide extends Slide {
         _traveller,
         ((ref.read(pathFlow) - trafficStart) / downloadSpacing).ceil(),
       );
-      yield _follow(ref, downloading: true);
-      yield* ref.beat(
+      yield fork(_follow(ref, downloading: true));
+      yield ref.beat(
         "trace_download",
         900.ms,
         (time) => pathDownload(1, time, curve: Curves.easeOut),
@@ -135,14 +135,14 @@ class PacketPathSlide extends Slide {
       );
     });
 
-    yield* ref.stage("two_queues", (ref) sync* {
+    yield ref.stage("two_queues", (ref) sync* {
       ref.plan(const Duration(seconds: 14));
       ref.say(
         "So there are two places where your packets wait. And that's where this whole talk happens.",
       );
 
       ref.set(_traveller, -1);
-      yield* ref.beat(
+      yield ref.beat(
         "highlight_queues",
         800.ms,
         (time) => [

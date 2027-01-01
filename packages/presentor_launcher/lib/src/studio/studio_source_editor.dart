@@ -9,7 +9,7 @@ class _SourceEditor extends StatefulWidget {
     required this.sound,
     required this.onChanged,
     required this.onFocus,
-    this.waveHeight = 42,
+    this.waveHeight = _compactHeight,
     this.dock,
     super.key,
   });
@@ -18,6 +18,8 @@ class _SourceEditor extends StatefulWidget {
   final VoidCallback onChanged;
   final VoidCallback onFocus;
   final double waveHeight;
+
+  static const _compactHeight = 42.0;
 
   /// Where it stands away from the sound's row and names the sound itself,
   /// or null under that row.
@@ -33,6 +35,7 @@ class _SourceEditorState extends State<_SourceEditor> {
   bool? _edge;
   ({int start, int end})? _draft;
   int get _length => widget.sound.length.inMilliseconds;
+  bool get _compact => widget.waveHeight == _SourceEditor._compactHeight;
   ({int start, int end}) get _bounds {
     final marks = widget.studio.sourceRange(widget.sound);
     return _draft ??
@@ -217,9 +220,9 @@ class _SourceEditorState extends State<_SourceEditor> {
                             top: 0,
                             bottom: 0,
                             child: ColoredBox(
-                              color: widget.waveHeight > 42
-                                  ? const Color(0x62101318)
-                                  : const Color(0xAA101318),
+                              color: _compact
+                                  ? const Color(0xAA101318)
+                                  : const Color(0x62101318),
                             ),
                           ),
                           Positioned(
@@ -228,9 +231,9 @@ class _SourceEditorState extends State<_SourceEditor> {
                             top: 0,
                             bottom: 0,
                             child: ColoredBox(
-                              color: widget.waveHeight > 42
-                                  ? const Color(0x62101318)
-                                  : const Color(0xAA101318),
+                              color: _compact
+                                  ? const Color(0xAA101318)
+                                  : const Color(0x62101318),
                             ),
                           ),
                           Positioned(
@@ -276,13 +279,13 @@ class _SourceEditorState extends State<_SourceEditor> {
             );
           },
         ),
-        if (widget.waveHeight == 42) SoundRuler(widget.sound.length),
+        if (_compact) SoundRuler(widget.sound.length),
         const SizedBox(height: 8),
         Row(
           spacing: 8,
           children: [
             for (final start in [true, false]) ...[
-              if (!start && widget.waveHeight > 42)
+              if (!start && !_compact)
                 Text(
                   (b.end - b.start).ms.browserLabel,
                   style: 13.0.chrome(color: _iris, weight: 600),
@@ -290,7 +293,7 @@ class _SourceEditorState extends State<_SourceEditor> {
               Expanded(
                 child: _SourceTime(
                   key: ValueKey("${sound.hash}:$start"),
-                  wide: widget.waveHeight > 42,
+                  wide: !_compact,
                   start: start,
                   value: start ? b.start : b.end,
                   onSet: (ms) {
@@ -306,7 +309,7 @@ class _SourceEditorState extends State<_SourceEditor> {
                 ),
               ),
             ],
-            if (widget.waveHeight > 42 && marked)
+            if (!_compact && marked)
               Padding(
                 padding: const EdgeInsets.only(left: 12),
                 child: Tooltip(
@@ -323,7 +326,7 @@ class _SourceEditorState extends State<_SourceEditor> {
                   ),
                 ),
               )
-            else if (widget.waveHeight == 42 && marked && widget.dock == null)
+            else if (_compact && marked && widget.dock == null)
               _reset(),
           ],
         ),
@@ -462,15 +465,8 @@ class _SourceTimeState extends State<_SourceTime> {
 
   void _submit(String raw) {
     try {
-      final text = raw.trim();
-      final time = StudioValue.duration.parse(
-        RegExp(r"^\d+(?:\.\d+)?$").hasMatch(text)
-            ? "${text}s"
-            : studioTimeInput(text),
-      );
-      if (time is Duration && widget.onSet(time.inMilliseconds)) {
-        return _finish();
-      }
+      final time = studioSecondsInput(raw);
+      if (widget.onSet(time.inMilliseconds)) return _finish();
     } on FormatException {
       setState(() => _invalid = true);
       return;

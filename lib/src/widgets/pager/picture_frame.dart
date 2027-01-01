@@ -71,7 +71,7 @@ class PictureFrameProperties {
   final List<Matrix4Signal> interactiveViewers;
 
   /// Goes to [targetPage] over [duration]: the frame lifts, slides to the page and settles again.
-  SequenceChoreographer call(
+  Script call(
     int targetPage,
     Duration duration, {
     double maxOuterRadius = 24.0,
@@ -104,9 +104,9 @@ class PictureFrameProperties {
           curve: curve,
         ),
       ].all(),
-      Choreographer.wait(segmentDurations[1]),
+      wait(segmentDurations[1]),
       page(targetPage.toDouble(), segmentDurations[2], curve: curve),
-      Choreographer.wait(segmentDurations[3]),
+      wait(segmentDurations[3]),
       [
         outerBorderRadius(0.0, segmentDurations[4], curve: curve),
         innerBorderRadius(0.0, segmentDurations[4], curve: curve),

@@ -6,7 +6,17 @@ import "package:file_selector/file_selector.dart";
 import "package:flutter/foundation.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/file_manager.dart";
 import "package:presentor_launcher/src/studio/studio_export_types.dart";
+import "package:presentor_launcher/src/studio/take_store.dart";
+import "package:presentor_launcher/src/studio/take_store_io.dart";
+import "package:presentor_timing/host.dart";
+
+part "studio_export_job_io.dart";
+
+/// The local directory the film workers can open for this take.
+String? takeExportFolder(TakeStore store, String id) =>
+    store is FileTakeStore ? p.join(store.folder, id) : null;
 
 /// Whether local Studio video export is available on this platform: desktop
 /// operating systems only.
@@ -54,10 +64,6 @@ class ResolvedExportCommand {
 typedef ExportProcessStarter =
     Future<Process> Function(ResolvedExportCommand command);
 
-/// Runs a one-shot helper process (such as `open`, `explorer`, or `xdg-open`).
-typedef ExportProcessRunner =
-    Future<ProcessResult> Function(String executable, List<String> arguments);
-
 /// Desktop [StudioExportRunner] that invokes `presentor deck film` from the
 /// talks folder root, writes into a sibling temporary file, and atomically
 /// replaces the destination only on success.
@@ -65,7 +71,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
   /// Creates a desktop export runner.
   DesktopStudioExportRunner({
     ExportProcessStarter? startProcess,
-    ExportProcessRunner? runProcess,
+    FileManagerRunner? runProcess,
     Map<String, String>? environment,
     Duration pollInterval = const Duration(milliseconds: 400),
     bool? platformSupported,
@@ -78,7 +84,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
        _operatingSystem = operatingSystem ?? Platform.operatingSystem;
 
   final ExportProcessStarter _startProcess;
-  final ExportProcessRunner _runProcess;
+  final FileManagerRunner _runProcess;
   final Map<String, String> _environment;
   final Duration _pollInterval;
   final bool? _platformSupported;
@@ -99,11 +105,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
             "macOS, Linux, and Windows.";
 
   @override
-  String get revealActionLabel => switch (_operatingSystem) {
-    "macos" => "Show in Finder",
-    "windows" => "Show in Explorer",
-    _ => "Open folder",
-  };
+  String get revealActionLabel => _operatingSystem.revealLabel;
 
   String? get _home => _environment["HOME"] ?? _environment["USERPROFILE"];
 
@@ -158,7 +160,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
   /// Uses a local `presentor_cli` checkout alongside a `package_config.json`
   /// that resolves `presentor_cli` when present so the CLI matches the
   /// workspace's framework version; otherwise invokes `presentor` from `PATH`
-  /// or pub cache.
+  /// or where `dart install` puts it.
   ResolvedExportCommand resolveCommand(StudioExportRequest request) {
     final root = p.normalize(Directory(request.workspacePath).absolute.path);
     final cliArgs = request.cliArguments;
@@ -187,9 +189,12 @@ class DesktopStudioExportRunner implements StudioExportRunner {
 
     final localCli = _resolveLocalCli(root);
     if (localCli != null) {
-      final dartBin = _resolveDartExecutable(devenvFlutterBin, effectivePath);
+      final pinned = File(p.join(devenvFlutterBin.path, "dart"));
+      final dart = _dart(devenvFlutterBin, effectivePath);
       return ResolvedExportCommand(
-        executable: dartBin,
+        executable: !_isWindows && pinned.existsSync()
+            ? pinned.path
+            : dart.executable,
         arguments: [
           "run",
           "--packages=${localCli.packageConfig}",
@@ -198,7 +203,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
         ],
         workingDirectory: root,
         environment: env,
-        runInShell: _isWindows && _needsWindowsShell(dartBin),
+        runInShell: dart.runInShell,
       );
     }
 
@@ -250,37 +255,21 @@ class DesktopStudioExportRunner implements StudioExportRunner {
     return null;
   }
 
-  String _resolveDartExecutable(
-    Directory devenvFlutterBin,
-    String effectivePath,
-  ) {
-    if (!_isWindows) {
-      final pinnedDart = File(p.join(devenvFlutterBin.path, "dart"));
-      return pinnedDart.existsSync() ? pinnedDart.path : "dart";
-    }
-    final flutterSdkDart = File(
-      p.join(devenvFlutterBin.path, "cache", "dart-sdk", "bin", "dart.exe"),
-    );
-    if (flutterSdkDart.existsSync()) return flutterSdkDart.path;
-    final pinnedExe = File(p.join(devenvFlutterBin.path, "dart.exe"));
-    if (pinnedExe.existsSync()) return pinnedExe.path;
-    for (final dir in effectivePath.split(";")) {
-      if (dir.isEmpty) continue;
-      final direct = File(p.join(dir, "dart.exe"));
-      if (direct.existsSync()) return direct.path;
-      final bundled = File(p.join(dir, "cache", "dart-sdk", "bin", "dart.exe"));
-      if (bundled.existsSync()) return bundled.path;
-    }
-    final pinnedBat = File(p.join(devenvFlutterBin.path, "dart.bat"));
-    return pinnedBat.existsSync() ? pinnedBat.path : "dart";
-  }
+  /// The `dart` of the workspace's own Flutter, or else the one on the path.
+  HostProgram _dart(Directory devenvFlutterBin, String effectivePath) =>
+      HostProgram.dart(
+        ProgramHost(
+          operatingSystem: _operatingSystem,
+          environment: {"PATH": "${devenvFlutterBin.path};$effectivePath"},
+          resolvedExecutable: "",
+        ),
+      );
 
   String _resolvePresentorExecutable(String effectivePath) {
     final sep = _isWindows ? ";" : ":";
     final searchDirs = <String>[
       for (final dir in effectivePath.split(sep))
         if (dir.isNotEmpty) dir,
-      ..._pubCacheBinDirs(),
     ];
     final names = _isWindows
         ? const ["presentor.exe", "presentor.bat"]
@@ -291,26 +280,14 @@ class DesktopStudioExportRunner implements StudioExportRunner {
         if (candidate.existsSync()) return candidate.path;
       }
     }
-    return "presentor";
-  }
-
-  List<String> _pubCacheBinDirs() {
-    final dirs = <String>[];
-    final pubCache = _environment["PUB_CACHE"]?.trim();
-    if (pubCache != null && pubCache.isNotEmpty) {
-      dirs.add(p.join(pubCache, "bin"));
-    }
-    if (_isWindows) {
-      final localAppData = _environment["LOCALAPPDATA"]?.trim();
-      if (localAppData != null && localAppData.isNotEmpty) {
-        dirs.add(p.join(localAppData, "Pub", "Cache", "bin"));
-      }
-    }
-    final home = _home?.trim();
-    if (home != null && home.isNotEmpty) {
-      dirs.add(p.join(home, ".pub-cache", "bin"));
-    }
-    return dirs;
+    return HostProgram.installed(
+          "presentor",
+          ProgramHost(
+            operatingSystem: _operatingSystem,
+            environment: _environment,
+          ),
+        )?.executable ??
+        "presentor";
   }
 
   static bool _needsWindowsShell(String executable) =>
@@ -375,7 +352,15 @@ class DesktopStudioExportRunner implements StudioExportRunner {
       workspacePath: workspaceRoot,
       outputPath: resolvedOutput,
     );
-    final tempOutputPath = _siblingTempPath(resolvedOutput);
+    final job = FilmJob(
+      pid,
+      DateTime.now().microsecondsSinceEpoch,
+      _tempSerial++,
+    );
+    final tempOutputPath = p.join(
+      p.dirname(resolvedOutput),
+      "${job.name}${p.extension(resolvedOutput)}",
+    );
     final command = resolveCommand(
       normalized.copyWith(outputPath: tempOutputPath),
     );
@@ -392,14 +377,11 @@ class DesktopStudioExportRunner implements StudioExportRunner {
         ),
       );
     }
-    final jobName = p.basenameWithoutExtension(tempOutputPath);
-    command.environment["PRESENTOR_STUDIO_JOB"] = jobName;
+    command.environment[FilmJob.variable] = job.name;
     return _DesktopExportJob(
       request: normalized,
       tempOutputPath: tempOutputPath,
-      jobFolder: Directory(
-        p.join(workspaceRoot, "build", "studio_exports", jobName),
-      ),
+      jobFolder: Directory(job.folderIn(workspaceRoot)),
       command: command,
       startProcess: _startProcess,
       pollInterval: _pollInterval,
@@ -427,25 +409,8 @@ class DesktopStudioExportRunner implements StudioExportRunner {
   }
 
   @override
-  Future<void> revealInFileManager(String path) async {
-    try {
-      final file = File(path);
-      final folder = file.parent.path;
-      final (String executable, List<String> arguments) = _isMacOS
-          ? ("open", file.existsSync() ? ["-R", file.path] : [folder])
-          : _isWindows
-          ? (
-              "explorer",
-              file.existsSync() ? ["/select,${file.path}"] : [folder],
-            )
-          : ("xdg-open", [folder]);
-      await _runProcess(executable, arguments);
-    } on ProcessException {
-      return;
-    } on FileSystemException {
-      return;
-    }
-  }
+  Future<void> revealInFileManager(String path) =>
+      File(path).reveal(run: _runProcess, operatingSystem: _operatingSystem);
 
   String _expandTilde(String path) {
     final home = _home;
@@ -469,15 +434,6 @@ class DesktopStudioExportRunner implements StudioExportRunner {
 
 int _tempSerial = 0;
 
-String _siblingTempPath(String targetPath) {
-  final ext = p.extension(targetPath);
-  final stamp = DateTime.now().microsecondsSinceEpoch;
-  return p.join(
-    p.dirname(targetPath),
-    ".presentor-export-$pid-$stamp-${_tempSerial++}$ext",
-  );
-}
-
 class _ImmediateJob implements StudioExportJob {
   _ImmediateJob(StudioExportEvent event)
     : _controller = StreamController<StudioExportEvent>() {
@@ -494,399 +450,15 @@ class _ImmediateJob implements StudioExportJob {
   Future<void> cancel() async {}
 }
 
-class _DesktopExportJob implements StudioExportJob {
-  _DesktopExportJob({
-    required this.request,
-    required this.tempOutputPath,
-    required this.jobFolder,
-    required this.command,
-    required this.startProcess,
-    required this.pollInterval,
-    required this.displayPath,
-  }) {
-    _running = _run();
-  }
-
-  final StudioExportRequest request;
-  final String tempOutputPath;
-  final Directory jobFolder;
-  final ResolvedExportCommand command;
-  final ExportProcessStarter startProcess;
-  final Duration pollInterval;
-  final String Function(String path) displayPath;
-
-  final _events = StreamController<StudioExportEvent>();
-  late final Future<void> _running;
-  Process? _process;
-  Timer? _poller;
-  Future<void>? _cancelling;
-  bool _cancelled = false;
-  bool _finished = false;
-  FilmProgress? _film;
-  final _pace = StudioExportPace();
-  final _clock = Stopwatch()..start();
-
-  File get _progressFile => File(p.join(jobFolder.path, FilmProgress.file));
-
-  File get _tempFile => File(tempOutputPath);
-
-  File get _mixFile =>
-      File("$tempOutputPath.mix${p.extension(tempOutputPath)}");
-
-  @override
-  Stream<StudioExportEvent> get events => _events.stream;
-
-  Future<void> _run() async {
-    final targetFile = File(request.outputPath);
-
-    _emit(StudioExportProgress.ofFilm(null));
-
-    final Process process;
-    try {
-      process = await startProcess(command);
-    } on ProcessException catch (error) {
-      _cleanupTempFiles();
-      if (_cancelled) return _finish(const StudioExportCancelled());
-      _finish(
-        StudioExportFailed(
-          message:
-              'Could not start "${command.executable}": ${error.message}. '
-              "Make sure Presentor and Dart are installed and on PATH.",
-          details: "$error",
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
-        ),
-      );
-      return;
-    } on Object catch (error) {
-      _cleanupTempFiles();
-      if (_cancelled) return _finish(const StudioExportCancelled());
-      _finish(
-        StudioExportFailed(
-          message: "Could not start the export process: $error",
-          details: "$error",
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
-        ),
-      );
-      return;
-    }
-
-    if (_cancelled) {
-      await _terminateProcessTree(process);
-      _cleanupTempFiles();
-      _finish(const StudioExportCancelled());
-      return;
-    }
-    _process = process;
-
-    final stdoutBuffer = StringBuffer();
-    final stderrLines = <String>[];
-    final stdoutLines = <String>[];
-
-    final stdoutDone = process.stdout
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter())
-        .listen((line) {
-          stdoutBuffer.writeln(line);
-          _recordLine(stdoutLines, line);
-        })
-        .asFuture<void>();
-
-    final stderrDone = process.stderr
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter())
-        .listen((line) => _recordLine(stderrLines, line))
-        .asFuture<void>();
-
-    _poller = Timer.periodic(pollInterval, (_) {
-      if (_finished || _cancelled) return;
-      _readProgress();
-    });
-
-    final code = await process.exitCode;
-    _poller?.cancel();
-    _poller = null;
-    await Future.wait([
-      stdoutDone.catchError((Object _) {}),
-      stderrDone.catchError((Object _) {}),
-    ]);
-
-    if (_cancelled) {
-      await _cancelling;
-      _cleanupTempFiles();
-      _finish(const StudioExportCancelled());
-      return;
-    }
-
-    if (code != 0) {
-      _cleanupTempFiles();
-      final combined = [
-        if (stderrLines.isNotEmpty) stderrLines.join("\n"),
-        if (stdoutLines.isNotEmpty) stdoutLines.join("\n"),
-      ].join("\n\n").trim();
-      _finish(
-        StudioExportFailed(
-          message: _summarizeFailure(code, stderrLines, stdoutLines),
-          details: combined.isEmpty ? null : combined,
-          exitCode: code,
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
-        ),
-      );
-      return;
-    }
-
-    final int bytes;
-    try {
-      bytes = _tempFile.lengthSync();
-    } on FileSystemException {
-      _cleanupTempFiles();
-      _finish(
-        StudioExportFailed(
-          message: "The renderer did not produce a readable video.",
-          details: stdoutBuffer.toString().trim(),
-          exitCode: code,
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
-        ),
-      );
-      return;
-    }
-    if (bytes == 0) {
-      _cleanupTempFiles();
-      _finish(
-        StudioExportFailed(
-          message:
-              "The renderer produced an empty video. The destination was left unchanged.",
-          details: stdoutBuffer.toString().trim(),
-          exitCode: code,
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
-        ),
-      );
-      return;
-    }
-
-    if (!request.overwriteConfirmed && targetFile.existsSync()) {
-      _cleanupTempFiles();
-      _finish(
-        StudioExportFailed(
-          message: "A file already exists at ${displayPath(targetFile.path)}.",
-          requiresOverwriteConsent: true,
-        ),
-      );
-      return;
-    }
-
-    try {
-      _tempFile.renameSync(targetFile.path);
-    } on FileSystemException catch (error) {
-      _cleanupTempFiles();
-      _finish(
-        StudioExportFailed(
-          message:
-              "Could not save the video to ${displayPath(targetFile.path)}: "
-              "${error.message}",
-          details: "$error",
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
-        ),
-      );
-      return;
-    } finally {
-      _deleteIfExists(_mixFile);
-    }
-
-    final parsed = parseStudioExportReport(
-      stdoutBuffer.toString(),
-      fallbackOutputPath: targetFile.path,
-      fallbackFps: request.fps,
-      fallbackTheme: request.theme,
-    );
-    _finish(
-      StudioExportSucceeded(
-        outputPath: targetFile.path,
-        fps: parsed.fps,
-        theme: parsed.theme,
-        frames: parsed.frames,
-        seconds: parsed.seconds,
-        fileSizeBytes: bytes,
-        audioClipCount: parsed.audioClipCount,
-        audioCuts: parsed.audioCuts,
-      ),
-    );
-  }
-
-  /// Tells how far the renderer is once it wrote something new.
-  void _readProgress() {
-    final FilmProgress? film;
-    try {
-      film = FilmProgress.of(jsonDecode(_progressFile.readAsStringSync()));
-    } on FileSystemException {
-      return;
-    } on FormatException {
-      return;
-    }
-    if (film == null || film == _film) return;
-    _film = film;
-    _emit(
-      StudioExportProgress.ofFilm(
-        film,
-        left: film.step == FilmStep.drawing
-            ? _pace.leftAt(_clock.elapsed, film.frame, film.total)
-            : null,
-      ),
-    );
-  }
-
-  void _emit(StudioExportEvent event) {
-    if (_events.isClosed || _finished) return;
-    _events.add(event);
-  }
-
-  void _finish(StudioExportEvent event) {
-    if (_finished) return;
-    _finished = true;
-    _poller?.cancel();
-    for (final name in [
-      "request.json",
-      FilmProgress.file,
-      "report.json",
-      "report.txt",
-    ]) {
-      _deleteIfExists(File(p.join(jobFolder.path, name)));
-    }
-    try {
-      if (jobFolder.existsSync()) jobFolder.deleteSync();
-    } on FileSystemException {
-      debugPrint("Studio could not remove the export folder ${jobFolder.path}");
-    }
-    _poller = null;
-    if (!_events.isClosed) {
-      _events.add(event);
-      unawaited(_events.close());
-    }
-  }
-
-  void _cleanupTempFiles() {
-    _deleteIfExists(_tempFile);
-    _deleteIfExists(_mixFile);
-  }
-
-  @override
-  Future<void> cancel() {
-    if (_finished) return Future<void>.value();
-    return _cancelling ??= _cancelNow();
-  }
-
-  Future<void> _cancelNow() async {
-    _cancelled = true;
-    _poller?.cancel();
-    _poller = null;
-    final process = _process;
-    if (process == null) return _running;
-    await _terminateProcessTree(process);
-    _cleanupTempFiles();
-    _finish(const StudioExportCancelled());
-  }
-
-  static void _recordLine(List<String> lines, String line) {
-    if (lines.length >= 200) lines.removeAt(0);
-    lines.add(line);
-  }
-}
-
-Future<void> _terminateProcessTree(Process process) async {
-  final rootPid = process.pid;
-  if (Platform.isWindows) {
-    try {
-      await Process.run("taskkill", ["/PID", "$rootPid", "/T", "/F"]);
-    } on ProcessException {
-      process.kill(ProcessSignal.sigkill);
-    }
-    await process.exitCode.timeout(2.seconds, onTimeout: () => -1);
-    return;
-  }
-
-  final tracked = <int>{
-    ...await _descendantPids({rootPid}),
-  };
-  for (final childPid in tracked.toList().reversed) {
-    Process.killPid(childPid);
-  }
-  for (final childPid in (await _descendantPids({
-    rootPid,
-    ...tracked,
-  })).reversed) {
-    if (tracked.add(childPid)) Process.killPid(childPid);
-  }
-  Process.killPid(rootPid);
-
-  final exited = await process.exitCode
-      .then((_) => true)
-      .timeout(1.seconds, onTimeout: () => false);
-
-  tracked.addAll(await _descendantPids({rootPid, ...tracked}));
-  for (final childPid in tracked.toList().reversed) {
-    Process.killPid(childPid, ProcessSignal.sigkill);
-  }
-  if (!exited) {
-    Process.killPid(rootPid, ProcessSignal.sigkill);
-    await process.exitCode.timeout(2.seconds, onTimeout: () => -1);
-  }
-}
-
-/// The processes started by [parents], and by those in turn. A child of a
-/// process that is gone is found only by naming every parent it could have.
-Future<List<int>> _descendantPids(Set<int> parents) async {
-  final ProcessResult result;
-  try {
-    result = await Process.run("ps", ["-e", "-o", "pid=,ppid="]);
-  } on ProcessException {
-    return const [];
-  }
-  if (result.exitCode != 0) return const [];
-  final childrenByParent = <int, List<int>>{};
-  for (final line in LineSplitter.split("${result.stdout}")) {
-    final parts = line.trim().split(RegExp(r"\s+"));
-    if (parts.length != 2) continue;
-    final child = int.tryParse(parts[0]);
-    final parent = int.tryParse(parts[1]);
-    if (child == null || parent == null) continue;
-    (childrenByParent[parent] ??= []).add(child);
-  }
-  final ordered = <int>[];
-  final seen = {...parents};
-  final queue = [...parents];
-  while (queue.isNotEmpty) {
-    final current = queue.removeAt(0);
-    for (final child in childrenByParent[current] ?? const <int>[]) {
-      if (!seen.add(child)) continue;
-      ordered.add(child);
-      queue.add(child);
-    }
-  }
-  return ordered;
-}
-
-void _deleteIfExists(File file) {
-  try {
-    if (file.existsSync()) file.deleteSync();
-  } on FileSystemException {
-    return;
-  }
-}
-
-/// Parses the JSON report printed by `presentor deck film --json`, falling back
-/// to the requested values when stdout contains extra lines or no JSON object.
+/// Parses the `report.json` that `presentor deck film` writes, falling back to
+/// the requested values for one that is missing or does not read.
 StudioExportSucceeded parseStudioExportReport(
-  String stdoutText, {
+  String report, {
   required String fallbackOutputPath,
   required int fallbackFps,
   required StudioExportTheme fallbackTheme,
 }) {
-  final map = _extractJsonObject(stdoutText);
+  final map = _tryDecodeMap(report);
   if (map == null) {
     return StudioExportSucceeded(
       outputPath: fallbackOutputPath,
@@ -912,6 +484,7 @@ StudioExportSucceeded parseStudioExportReport(
   int? audioClipCount;
   final audioCuts = <StudioExportAudioCut>[];
   if (map["audio"] case final Map<Object?, Object?> audio) {
+    if (audio["count"] case final int count) audioClipCount = count;
     if (audio["events"] case final List<Object?> events) {
       audioClipCount = events.length;
     }
@@ -947,17 +520,6 @@ StudioExportSucceeded parseStudioExportReport(
     audioClipCount: audioClipCount,
     audioCuts: audioCuts,
   );
-}
-
-Map<String, Object?>? _extractJsonObject(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return null;
-  final direct = _tryDecodeMap(trimmed);
-  if (direct != null) return direct;
-  final start = trimmed.indexOf("{");
-  final end = trimmed.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  return _tryDecodeMap(trimmed.substring(start, end + 1));
 }
 
 Map<String, Object?>? _tryDecodeMap(String text) {

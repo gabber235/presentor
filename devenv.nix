@@ -26,14 +26,13 @@ let
   flutter =
     inputs.flutter-overlay.legacyPackages.${pkgs.stdenv.hostPlatform.system}.versions.${flutterVersion}
       or (throw "flutter-overlay has no Flutter ${flutterVersion}; update it with `devenv update flutter-overlay`.");
-  dartFiles = "$(git ls-files '*.dart')";
 in
 {
   packages = [
     flutter
     pkgs.git
     pkgs.gh # `goldens`
-    pkgs.jq # `tests` lists the workspace with it
+    pkgs.jq # the scripts of CI, which their test runs
     pkgs.libwebp # the README banner's looping webp files
     pkgs.ffmpeg # the studio's voice and sound clips, and a film's audio
     pkgs.git-lfs # the setup of a talks folder's audio, which the command line tests
@@ -50,7 +49,6 @@ in
     pkgs.ninja
     pkgs.pkg-config
     pkgs.gtk3
-    pkgs.libsecret
   ];
 
   # On macOS, Xcode builds everything native: its SDK, compiler and linker.
@@ -91,39 +89,18 @@ in
       '';
     };
     check = {
-      description = "Locked dependencies, formatting, analysis, every test";
+      description = "Formatting, analysis and every test, side by side: check changed for what you changed";
       exec = ''
-        set -e
-        cd "$DEVENV_ROOT"
-        flutter pub get --enforce-lockfile
-        dart format --output=none --set-exit-if-changed ${dartFiles}
-        flutter analyze
-        tests
-      '';
-    };
-    # Not named `test`: that would shadow the command of the same name for
-    # everything started from this shell.
-    tests = {
-      description = "Run the tests of every workspace package";
-      exec = ''
-        set -euo pipefail
-        cd "$DEVENV_ROOT"
-        for dir in $(dart pub workspace list --json | jq -r '.packages[].path'); do
-          [[ -d $dir/test ]] || continue
-          # Plain Dart packages, such as the presentor command line, test with dart.
-          if grep -q "sdk: flutter" "$dir/pubspec.yaml"; then runner=flutter; else runner=dart; fi
-          echo "$runner test ''${dir#"$DEVENV_ROOT"/}"
-          (cd "$dir" && $runner test "$@")
-        done
+        exec "$DEVENV_ROOT/tool/check.sh" "$@"
       '';
     };
     # The presentor command line of packages/presentor_cli, run from source.
     # It runs where it is called from, so a relative --sketch path means what
-    # the caller sees; PRESENTOR_FOLDER points it at this folder's talks.
+    # the caller sees; the script points it at this folder's talks.
     presentor = {
       description = "Run, check and build the talks: presentor help";
       exec = ''
-        PRESENTOR_FOLDER="$DEVENV_ROOT" dart run "$DEVENV_ROOT/packages/presentor_cli/bin/presentor.dart" "$@"
+        exec "$DEVENV_ROOT/tool/presentor.sh" "$DEVENV_ROOT" "$@"
       '';
     };
     run = {

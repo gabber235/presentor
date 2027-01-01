@@ -60,7 +60,7 @@ class TwoColumnSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     yield* reveal.play(ref, [
       (Entrance.block, [_leftTransition]),
       (Entrance.block, [_rightTransition]),

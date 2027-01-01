@@ -12,7 +12,7 @@ import "package:presentor/presentor.dart";
 /// ]);
 ///
 /// // build: SlotBox(pillarsSlot, depth: SlotDepth.inPage)
-/// yield* ref(pillars.visibility([0], 600.ms));
+/// yield pillars.visibility([0], 600.ms);
 /// ```
 ///
 /// Every item is an actor that stands in the list. The list comes on stage
@@ -93,14 +93,14 @@ class ItemList extends BoxActor {
   /// the items. When no shown item has to move (nothing was shown, or the
   /// new items already had their room), the room takes no time and the new
   /// items arrive straight away.
-  ArrivingChoreographer visibility(List<int> visible, Duration duration) =>
+  ArrivingScript visibility(List<int> visible, Duration duration) =>
       _ListShow(this, visible: visible, duration: duration);
 
   /// Shows exactly the items in [visible], as [visibility] does, and brings
   /// those in [spotlight] forward while the other shown items dim, or
   /// brings every shown item back to normal when [spotlight] is empty.
   /// Every item in [spotlight] must be in [visible].
-  ArrivingChoreographer show({
+  ArrivingScript show({
     required List<int> visible,
     required List<int> spotlight,
     required Duration duration,
@@ -114,7 +114,7 @@ class ItemList extends BoxActor {
   /// Brings the shown items at [focus] forward and dims the other shown
   /// ones, or brings every item back to normal when [focus] is empty, as
   /// [SpotlightExtension.spotlight] does.
-  Choreographer spotlight(List<int> focus, Duration duration) =>
+  Script spotlight(List<int> focus, Duration duration) =>
       [for (final item in items) item.transition].spotlight(focus, duration);
 }
 
@@ -156,18 +156,18 @@ class ListItem extends Actor {
 /// See [ItemList.visibility] and [ItemList.show]. Without a [spotlight] it
 /// only shows and hides; with one, the items in it end brought forward and
 /// the others dimmed.
-class _ListShow extends ArrivingChoreographer {
+class _ListShow extends ArrivingScript {
   const _ListShow(
     this.list, {
     required this.visible,
-    required this.duration,
+    required Duration duration,
     this.spotlight,
-  });
+  }) : _time = duration;
 
   final ItemList list;
   final List<int> visible;
   final List<int>? spotlight;
-  final Duration duration;
+  final Duration _time;
 
   /// The change from the items shown now to [visible]: the items that
   /// arrive, in list order, and the rooms of every item going to their
@@ -188,12 +188,12 @@ class _ListShow extends ArrivingChoreographer {
           for (final (index, item) in list.items.indexed)
             item.room: visible.contains(index) ? 1.0 : 0.0,
         },
-        duration: shown.isEmpty ? Duration.zero : duration,
+        duration: shown.isEmpty ? Duration.zero : _time,
         arriving: _arrivals(adding),
         leaving: [
           for (final index in shown)
             if (!visible.contains(index))
-              list.items[index].transition.popOut(duration),
+              list.items[index].transition.popOut(_time),
         ],
       ),
     );
@@ -203,7 +203,7 @@ class _ListShow extends ArrivingChoreographer {
   /// ending at [toScale], under a wash of [wash] from the start
   /// ([TransitionProperties.wash]).
   _Arriving _arrive(List<int> indices, {double toScale = 1, double wash = 0}) {
-    final entrance = EntranceChoreographer(
+    final entrance = EntranceScript(
       entrance: list.entrance,
       transitions: [for (final index in indices) list.items[index].transition],
       slots: indices,
@@ -245,12 +245,12 @@ class _ListShow extends ArrivingChoreographer {
   @override
   Duration arrival(AnimationRef ref) {
     final change = _change(ref);
-    if (change.adding.isEmpty) return duration;
+    if (change.adding.isEmpty) return _time;
     return change.rooms.arrival(ref);
   }
 
   @override
-  Performer generate(AnimationRef ref) {
+  Script resolve(AnimationRef ref) {
     assert(
       visible.every((index) => index >= 0 && index < list.length),
       "Every item to show must be an item of ${list.name}",
@@ -261,27 +261,19 @@ class _ListShow extends ArrivingChoreographer {
       "Every item in the spotlight $spotlight must be shown, of $visible",
     );
     final change = _change(ref);
-    return SimultaneousPerformerFactory(
-      animatorTime: ref.animator.animatorTime,
-      performers: [
-        // The list and its items come on stage at their presence, so the
-        // room of an item can open before it arrives.
-        list.fadeIn(duration: Duration.zero).generate(ref),
-        change.rooms.generate(ref),
-        if (spotlight != null)
-          ..._spotlightShown(ref, spotlight, change.adding),
-      ],
-    );
+    return [
+      // The list and its items come on stage at their presence, so the
+      // room of an item can open before it arrives.
+      list.fadeIn(duration: Duration.zero),
+      change.rooms,
+      if (spotlight != null) ..._spotlightShown(spotlight, change.adding),
+    ].all();
   }
 
   /// The items shown before that stay: those in [spotlight] come forward,
   /// one after another, the others dim, or every one comes back to normal
   /// when [spotlight] is empty.
-  List<Performer> _spotlightShown(
-    AnimationRef ref,
-    List<int> spotlight,
-    List<int> adding,
-  ) {
+  List<Script> _spotlightShown(List<int> spotlight, List<int> adding) {
     final staying = [
       for (final index in visible)
         if (!adding.contains(index)) list.items[index].transition,
@@ -295,43 +287,15 @@ class _ListShow extends ArrivingChoreographer {
         if (!spotlight.contains(index) && !adding.contains(index))
           list.items[index].transition,
     ];
-    final focusDuration = duration * 0.8;
-    final dimDuration = duration * 0.7;
     return [
       if (focused.isNotEmpty)
-        ref.stagger([
-          for (final transition in focused)
-            [
-              transition.opacity(1.0, focusDuration),
-              transition.wash(0.0, focusDuration),
-              transition.transform.scale(
-                1.1,
-                focusDuration,
-                curve: Entrance.bump,
-              ),
-            ].all().delayed(duration - focusDuration),
-        ]),
+        [
+          for (final transition in focused) transition.comeForward(_time),
+        ].stagger(),
       if (spotlight.isNotEmpty)
-        for (final transition in dimmed)
-          ref.all([
-            transition.wash(dimmedWash, dimDuration),
-            transition.transform.scale(
-              0.9,
-              dimDuration,
-              curve: Curves.fastEaseInToSlowEaseOut,
-            ),
-          ]),
+        for (final transition in dimmed) transition.stepBack(_time),
       if (spotlight.isEmpty)
-        for (final transition in staying)
-          ref.all([
-            transition.opacity(1.0, duration),
-            transition.wash(0.0, duration),
-            transition.transform.scale(
-              1.0,
-              duration,
-              curve: Curves.fastEaseInToSlowEaseOut,
-            ),
-          ]),
+        for (final transition in staying) transition.backToRest(_time),
     ];
   }
 }
@@ -354,32 +318,30 @@ extension RevealEachExtension on AnimationRef {
   /// yield* ref.revealEach(
   ///   pillars,
   ///   order: [0, 2, 1],
-  ///   then: (ref, index) => ref.stagger([icons[index].popIn(400.ms)]),
+  ///   then: (ref, index) => [icons[index].popIn(400.ms)],
   /// );
   /// ```
-  Iterable<Performer> revealEach(
+  Iterable<Script> revealEach(
     ItemList list, {
     List<int>? order,
     Duration duration = const Duration(milliseconds: 600),
-    Iterable<Performer> Function(AnimationRef ref, int index)? then,
+    Iterable<Script> Function(AnimationRef ref, int index)? then,
     String? heading,
     String name = "item",
   }) sync* {
     final indices =
         order ?? [for (var index = 0; index < list.length; index++) index];
-    Iterable<Performer> reveal(AnimationRef ref, int step, int index) sync* {
-      yield* ref(
-        list.show(
-          visible: indices.sublist(0, step + 1),
-          spotlight: [index],
-          duration: duration,
-        ),
+    Iterable<Script> reveal(AnimationRef ref, int step, int index) sync* {
+      yield list.show(
+        visible: indices.sublist(0, step + 1),
+        spotlight: [index],
+        duration: duration,
       );
       if (then != null) yield* then(ref, index);
     }
 
     for (final (step, index) in indices.indexed) {
-      yield* stage(
+      yield stage(
         "${name}_${index + 1}",
         (ref) => step == 0
             ? runningHeading.introduce(
@@ -395,15 +357,15 @@ extension RevealEachExtension on AnimationRef {
 
 /// A group of items arriving: their entrance, which says when they have
 /// arrived, played with the wash they arrive under.
-class _Arriving extends ArrivingChoreographer {
+class _Arriving extends ArrivingScript {
   const _Arriving(this.entrance, this.parts);
 
-  final EntranceChoreographer entrance;
-  final List<Choreographer> parts;
+  final EntranceScript entrance;
+  final List<Script> parts;
 
   @override
   Duration arrival(AnimationRef ref) => entrance.arrival(ref);
 
   @override
-  Performer generate(AnimationRef ref) => parts.all().generate(ref);
+  Script resolve(AnimationRef ref) => parts.all();
 }

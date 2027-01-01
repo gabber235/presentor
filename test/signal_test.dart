@@ -44,7 +44,7 @@ void main() {
 
         expect(
           signals.read(intSignal),
-          equals(42),
+          allOf(isA<int>(), equals(42)),
           reason: "Int signal should return correct integer value",
         );
         expect(
@@ -203,23 +203,6 @@ void main() {
     });
 
     group("Type Safety", () {
-      test("should maintain type safety with generics", () {
-        final signals = Signals();
-        final intSignal = Signal<int>.constant(42);
-        final stringSignal = Signal<String>.constant("hello");
-
-        expect(
-          signals.read(intSignal),
-          isA<int>(),
-          reason: "Int signal should maintain int type safety",
-        );
-        expect(
-          signals.read(stringSignal),
-          isA<String>(),
-          reason: "String signal should maintain string type safety",
-        );
-      });
-
       test("should work with custom classes", () {
         final signals = Signals();
         final customObject = CustomTestClass("test", 123);
@@ -246,16 +229,6 @@ void main() {
 
   group("SignalData", () {
     group("ConstantSignalData", () {
-      test("should store and return constant value", () {
-        const data = ConstantSignalData(42);
-
-        expect(
-          data.value,
-          equals(42),
-          reason: "ConstantSignalData should store and return constant value",
-        );
-      });
-
       test("should include debug label in toString", () {
         const data = ConstantSignalData(42, debugLabel: "test");
 

@@ -60,19 +60,8 @@ class StyleChoice {
 
   /// [deck] shown in this style, for a preview. A theme the deck gives
   /// directly still wins over the colours, as it does in the talk.
-  Deck applyTo(Deck deck) => Deck(
-    title: deck.title,
-    slides: deck.slides,
-    theme: deck.theme,
-    darkTheme: deck.darkTheme,
-    colors: slideColors,
-    background: slideBackground,
-    designSize: deck.designSize,
-    group: deck.group,
-    builder: deck.builder,
-    plannedDuration: deck.plannedDuration,
-    credit: deck.credit,
-  );
+  Deck applyTo(Deck deck) =>
+      deck.withStyle(colors: slideColors, background: slideBackground);
 
   /// The section to paste into the root pubspec of a talks folder. Own
   /// colours are left out: they are in the pubspec already.

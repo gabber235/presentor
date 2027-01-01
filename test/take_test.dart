@@ -25,12 +25,12 @@ class _TweenSlide extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(_progress(1.0, 1.seconds, curve: Curves.linear));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _progress(1.0, 1.seconds, curve: Curves.linear);
     });
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_progress(2.0, 1.seconds, curve: Curves.linear));
+    yield ref.stage("two", (ref) sync* {
+      yield _progress(2.0, 1.seconds, curve: Curves.linear);
     });
   }
 }
@@ -56,17 +56,19 @@ class _LoopingSlide extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
       _scriptStarts++;
-      yield ref.loopScript("glow", (ref) sync* {
-        yield* ref(_glow(1.0, 300.ms));
-        ref.set(_seed, random.nextDouble());
-        yield* ref(_glow(0.0, 170.ms));
-      });
+      yield fork(
+        ref.loop("glow", (ref) sync* {
+          yield _glow(1.0, 300.ms);
+          ref.set(_seed, random.nextDouble());
+          yield _glow(0.0, 170.ms);
+        }),
+      );
     });
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_progress(1.0 + random.nextDouble(), 1.seconds));
+    yield ref.stage("two", (ref) sync* {
+      yield _progress(1.0 + random.nextDouble(), 1.seconds);
     });
   }
 }
@@ -88,9 +90,9 @@ class _BeatSlide extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("climb", (ref) sync* {
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("climb", (ref) sync* {
+      yield ref.beat(
         "rise",
         1.seconds,
         (time) => _progress(1.0, time, curve: Curves.linear),
@@ -233,7 +235,7 @@ extension on Take {
     Duration step = const Duration(milliseconds: 37),
   }) async {
     for (var time = from; time <= to; time += step) {
-      await seek(stage: stage, time: Animator.onFrame(time));
+      await seek(stage: stage, time: time.onFrame);
     }
   }
 }

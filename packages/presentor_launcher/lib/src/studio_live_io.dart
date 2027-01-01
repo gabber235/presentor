@@ -50,7 +50,8 @@ class StudioFiles {
   /// writing onto the rows of it ([StudioRows.of]), until its file is read,
   /// and the folder's sound [library] file when given, looking every
   /// [every]; in a background isolate unless [background] is false, and
-  /// then only when told to ([look]) with no [every].
+  /// then only when told to ([look]) with no [every]. What cannot be sent to
+  /// another isolate is refused all the same.
   StudioFiles(
     Map<String, String> files, {
     Map<String, StudioLayer> start = const {},
@@ -75,7 +76,15 @@ class StudioFiles {
         library: library,
       );
       _owner = owner;
-      _post = (message) => scheduleMicrotask(() => owner.handle(message));
+      _post = (message) {
+        final trial = RawReceivePort();
+        try {
+          trial.sendPort.send(message);
+        } finally {
+          trial.close();
+        }
+        scheduleMicrotask(() => owner.handle(message));
+      };
       if (every != null) _timer = Timer.periodic(every, (_) => owner.look());
       owner.look();
       return;
@@ -83,12 +92,15 @@ class StudioFiles {
     final port = ReceivePort()..listen(_receive);
     _port = port;
     unawaited(
-      Isolate.spawn(_run, (port.sendPort, files, library, every ?? 16.ms)).then(
-        (isolate) {
-          if (_disposed) return isolate.kill();
-          _isolate = isolate;
-        },
-      ),
+      Isolate.spawn(
+        _run,
+        (port.sendPort, files, library, every ?? 16.ms),
+        onError: port.sendPort,
+        onExit: port.sendPort,
+      ).then((isolate) {
+        if (_disposed) return isolate.kill();
+        _isolate = isolate;
+      }, onError: (Object error) => _stopped("$error")),
     );
   }
 
@@ -99,6 +111,9 @@ class StudioFiles {
   late final Map<String, ValueNotifier<StudioLayer>> _live;
   final _writers = <int, _Writer>{};
   final _waiting = <_ToOwner>[];
+  final _broken = <String, StudioFileBroken>{};
+  String? _failure;
+  String? _gone;
   void Function(_ToOwner message)? _post;
   _Owner? _owner;
   ReceivePort? _port;
@@ -137,8 +152,9 @@ class StudioFiles {
       number: number,
       send: _send,
       rows: () => _rows[id]!,
+      broken: () => _broken[id],
       closed: () => _writers.remove(number),
-    );
+    )..keep();
   }
 
   AudioFolders _foldersOf(String id) {
@@ -157,9 +173,14 @@ class StudioFiles {
   @visibleForTesting
   void look() => _owner?.look();
 
+  /// Ends the owner of the files as a crash of its isolate would.
+  @visibleForTesting
+  void kill() => _isolate?.kill();
+
   /// Stops following and writing every file, and closes their stores.
   void dispose() {
     _disposed = true;
+    _stopped("the app is closing");
     _timer?.cancel();
     _owner?.close();
     _port?.close();
@@ -170,21 +191,53 @@ class StudioFiles {
   }
 
   void _send(_ToOwner message) {
+    if (_gone case final gone?) {
+      scheduleMicrotask(() => _writers[message.by]?.ownerStopped(gone));
+      return;
+    }
     final post = _post;
     if (post == null) {
       _waiting.add(message);
       return;
     }
-    post(message);
+    try {
+      post(message);
+    } on Object catch (error) {
+      debugPrint("studio: cannot send to the owner of the files: $error");
+      post(_Unsent(message.by, message.failed(_unsendable)));
+    }
+  }
+
+  static const _unsendable =
+      "This edit wasn't saved.\nYou can still edit other settings. Ask the "
+      "person who made the talk to fix this setting.";
+
+  /// The owner is gone, for [reason], so nothing it was asked for comes back
+  /// and nothing sent to it after is done.
+  void _stopped(String reason) {
+    if (_gone != null) return;
+    if (!_disposed) debugPrint("studio: stopped saving: $reason");
+    final gone = _gone =
+        "Studio stopped saving. Close Presentor and open it again before "
+        "making more edits.";
+    _waiting.clear();
+    for (final writer in [..._writers.values]) {
+      writer.ownerStopped(gone);
+    }
   }
 
   void _receive(Object? message) {
     switch (message) {
+      case null:
+        _stopped(_failure ?? "its background process ended");
+      case [final String error, _]:
+        _failure = error;
+        debugPrint("studio: the owner of the files failed: $error");
       case final SendPort port:
         _post = port.send;
-        _waiting
-          ..forEach(port.send)
-          ..clear();
+        final waiting = [..._waiting];
+        _waiting.clear();
+        waiting.forEach(_send);
       case _Happened(:final id, by: null, event: final StudioFileRead read):
         _show(id, read.rows);
         for (final writer in _writersOf(id)) {
@@ -204,8 +257,18 @@ class StudioFiles {
         for (final writer in [..._writers.values]) {
           writer.tell(StudioFileRead(_rows[writer.talk]!));
         }
-      case _Broken(:final id, :final error):
+      case _Broken(:final id, :final error, :final lost):
         debugPrint("studio: $id: $error");
+        if (lost == null) return;
+        _broken[id] = lost;
+        for (final writer in _writersOf(id)) {
+          writer.tell(lost);
+        }
+      case _Kept(:final by, :final asked):
+        _writers[by]?.kept(asked);
+      case _Repaired(:final id, :final by, :final asked, :final failure):
+        if (failure == null) _broken.remove(id);
+        _writers[by]?.repaired(asked, failure);
       case _Measured(:final by, :final asked, :final sound):
         _writers[by]?.measured(asked, sound);
       case _MeasureFailed(
@@ -225,6 +288,7 @@ class StudioFiles {
 
   void _show(String id, StudioRows rows) {
     _rows[id] = rows;
+    _broken.remove(id);
     final layer = rows.layer;
     final notifier = _live[id]!;
     if (notifier.value == layer) return;
@@ -268,7 +332,7 @@ class _Owner {
           ? null
           : StudioStore.open(library, schema: StudioSchema.library) {
     for (final MapEntry(key: id, value: store) in _stores.entries) {
-      if (store.error case final error?) send(_Broken(id, error.message));
+      if (store.error case final error?) send(_Broken.of(id, error));
     }
     if (_library?.error case final error?) {
       send(_Broken(SoundLibrary.file, error.message));
@@ -293,18 +357,46 @@ class _Owner {
       try {
         store.refresh();
       } on StudioFileException catch (error) {
-        send(_Broken(id, error.message));
+        _report(id, error);
       } on Object catch (error) {
         send(_Broken(id, "$error"));
       }
       if (store.error != null) continue;
       final rows = store.rows;
+      if (rows.conflicts.isNotEmpty) _keepAudio(id, rows);
       if (identical(_sent[id], rows) || _sent[id] == rows) continue;
       _sent[id] = rows;
       send(_Happened(id, StudioFileRead(rows)));
     }
     _lookAtLibrary();
   }
+
+  /// Brings back from git the audio of every version in [rows], those of the
+  /// file of [id], that is still open to choose. A merge takes away what one
+  /// branch removed, also where the other branch still plays it.
+  void _keepAudio(String id, StudioRows rows) {
+    if (_heard[id] case (
+      rows: final heard,
+      :final since,
+    ) when identical(heard, rows) && since.elapsed < 1.seconds) {
+      return;
+    }
+    _heard[id] = (rows: rows, since: Stopwatch()..start());
+    final folder = p.dirname(_paths[id]!);
+    for (final hash in {for (final one in rows.conflicts) ...one.sounds}) {
+      final file = rows.sounds[hash]?.file;
+      if (file == null || File(p.join(folder, file)).existsSync()) continue;
+      final tries = _tries[(id, file)] = (_tries[(id, file)] ?? 0) + 1;
+      if (tries <= _mostTries) Directory(folder).bringBack(file);
+    }
+  }
+
+  /// The rows whose audio was looked for last, by talk, and since when.
+  final _heard = <String, ({StudioRows rows, Stopwatch since})>{};
+  final _tries = <(String, String), int>{};
+
+  /// How often a file is asked of git, which is busy while a merge runs.
+  static const _mostTries = 5;
 
   void _lookAtLibrary() {
     final store = _library;
@@ -333,7 +425,49 @@ class _Owner {
         send(_measure(by, asked, path, name));
       case _Share(:final by, :final asked, :final change):
         send(_Shared(by, asked, failure: _share(change)));
+      case _Keep(:final id, :final by, :final asked):
+        _keep(id);
+        send(_Kept(by, asked));
+      case _Repair(:final id, :final by, :final asked):
+        send(_Repaired(id, by, asked, failure: _repair(id)));
+        look();
+      case _Unsent(:final answer):
+        send(answer);
     }
+  }
+
+  /// Keeps a copy of the file of [id], unless it does not read now.
+  void _keep(String id) {
+    if (_stores[id]!.error != null) return;
+    try {
+      StudioBackup(_paths[id]!).keep();
+    } on Object catch (error) {
+      send(_Broken(id, "cannot keep a copy: $error"));
+    }
+  }
+
+  /// Puts the copy of the file of [id] in its place; returns why when it
+  /// could not.
+  String? _repair(String id) {
+    final path = _paths[id]!;
+    _stores[id]!.close();
+    _made.remove(id);
+    _sent.remove(id);
+    try {
+      StudioBackup(path).restore();
+      return null;
+    } on Object catch (error) {
+      return "$error";
+    } finally {
+      _stores[id] = StudioStore.open(path);
+    }
+  }
+
+  /// Tells that the file of [id] does not read, and what it holds once it
+  /// reads again, also when that is what it held before.
+  void _report(String id, StudioFileException error) {
+    _sent.remove(id);
+    send(_Broken.of(id, error));
   }
 
   StudioFileEvent _apply(String id, StudioChange change, String folder) {
@@ -342,6 +476,7 @@ class _Owner {
       _sent[id] = applied.rows;
       return StudioFileWrote(applied);
     } on StudioFileException catch (error) {
+      _report(id, error);
       return StudioFileFailed(error.message);
     } on Object catch (error) {
       return StudioFileFailed("$error");
@@ -415,10 +550,12 @@ class _Writer implements StudioFile {
     required this.number,
     required void Function(_ToOwner message) send,
     required StudioRows Function() rows,
+    required StudioFileBroken? Function() broken,
     required void Function() closed,
   }) : _send = send,
        _library = library,
        _rows = rows,
+       _broken = broken,
        _closed = closed;
 
   @override
@@ -440,11 +577,15 @@ class _Writer implements StudioFile {
 
   final void Function(_ToOwner message) _send;
   final StudioRows Function() _rows;
+  final StudioFileBroken? Function() _broken;
   final void Function() _closed;
   final _events = StreamController<StudioFileEvent>.broadcast(sync: true);
   final _measuring = <int, Completer<StudioSound>>{};
   final _sharing = <int, Completer<void>>{};
+  final _repairing = <int, Completer<void>>{};
+  final _keeping = <int, Completer<void>>{};
   int _asked = 0;
+  int _applying = 0;
 
   @override
   Stream<StudioFileEvent> get events => _events.stream;
@@ -452,11 +593,68 @@ class _Writer implements StudioFile {
   @override
   StudioRows get rows => _rows();
 
+  @override
+  StudioFileBroken? get broken => _broken();
+
   /// Tells the session [event].
   void tell(StudioFileEvent event) {
+    if (event is StudioFileWrote || event is StudioFileFailed) _applying--;
     if (_events.isClosed) return;
     _events.add(event);
   }
+
+  /// The owner of the files is gone and does nothing it was asked for any
+  /// more, for [reason].
+  void ownerStopped(String reason) {
+    while (_applying > 0) {
+      tell(StudioFileFailed(reason));
+    }
+    _letGo(reason);
+  }
+
+  void _letGo(String reason) {
+    final failed = [
+      ..._measuring.values,
+      ..._sharing.values,
+      ..._repairing.values,
+    ];
+    final kept = [..._keeping.values];
+    _measuring.clear();
+    _sharing.clear();
+    _repairing.clear();
+    _keeping.clear();
+    for (final asked in failed) {
+      asked.completeError(StateError(reason));
+    }
+    for (final asked in kept) {
+      asked.complete();
+    }
+  }
+
+  /// Has the owner keep a copy of the file as it now is; completes once it
+  /// did or could not.
+  Future<void> keep() {
+    final asked = _asked++;
+    final keeping = _keeping[asked] = Completer<void>();
+    _send(_Keep(talk, number, asked));
+    return keeping.future;
+  }
+
+  /// The owner did what it was [asked] to keep.
+  void kept(int asked) => _keeping.remove(asked)?.complete();
+
+  @override
+  Future<void> repair() {
+    final asked = _asked++;
+    final repairing = _repairing[asked] = Completer<void>();
+    _send(_Repair(talk, number, asked));
+    return repairing.future;
+  }
+
+  /// The owner did the repair it was [asked] for, or could not, for
+  /// [failure].
+  void repaired(int asked, String? failure) =>
+      _repairing.remove(asked).settle(failure);
 
   /// The owner measured the take it was [asked] for as [sound].
   void measured(int asked, StudioSound sound) =>
@@ -473,16 +671,15 @@ class _Writer implements StudioFile {
           );
 
   @override
-  void apply(StudioChange change) =>
-      _send(_Apply(talk, number, change, folder));
+  void apply(StudioChange change) {
+    _applying++;
+    _send(_Apply(talk, number, change, folder));
+  }
 
   /// The owner wrote the library change it was [asked] for, or could not,
   /// for [failure].
-  void shared(int asked, String? failure) {
-    final sharing = _sharing.remove(asked);
-    if (failure == null) return sharing?.complete();
-    sharing?.completeError(StateError(failure));
-  }
+  void shared(int asked, String? failure) =>
+      _sharing.remove(asked).settle(failure);
 
   @override
   Future<void> addToLibrary(StudioSound sound, String path, {String? group}) {
@@ -523,38 +720,73 @@ class _Writer implements StudioFile {
 
   @override
   String takePath() {
-    Directory(_takes).createSync(recursive: true);
+    try {
+      Directory(_takes).createSync(recursive: true);
+    } on FileSystemException catch (error) {
+      throw StateError(
+        "Recordings cannot be saved in $_takes "
+        "(${error.osError?.message ?? error.message}). Make that folder "
+        "writable and record again.",
+      );
+    }
     return p.join(_takes, "take_${DateTime.now().millisecondsSinceEpoch}.wav");
   }
 
   @override
   Future<void> close() async {
+    await keep();
     _closed();
     unawaited(_events.close());
-    for (final measuring in _measuring.values) {
-      measuring.completeError(StateError("the studio file was closed"));
-    }
-    _measuring.clear();
-    for (final sharing in _sharing.values) {
-      sharing.completeError(StateError("the studio file was closed"));
-    }
-    _sharing.clear();
+    _letGo("the studio file was closed");
+  }
+}
+
+extension on Completer<void>? {
+  /// Completes it, with a [StateError] when there is a [failure].
+  void settle(String? failure) {
+    if (failure == null) return this?.complete();
+    this?.completeError(StateError(failure));
   }
 }
 
 /// What a studio sends to the owner of the files.
 @immutable
 sealed class _ToOwner {
-  const _ToOwner();
+  const _ToOwner(this.by);
+
+  /// The number of the writer that sent it.
+  final int by;
+
+  /// What comes back when it is not done, for [reason].
+  _FromOwner failed(String reason) => switch (this) {
+    _Apply(:final id) => _Happened(id, StudioFileFailed(reason), by: by),
+    _Measure(:final asked) => _MeasureFailed(by, asked, reason, format: false),
+    _Share(:final asked) => _Shared(by, asked, failure: reason),
+    _Keep(:final asked) => _Kept(by, asked),
+    _Repair(:final id, :final asked) => _Repaired(
+      id,
+      by,
+      asked,
+      failure: reason,
+    ),
+    _Unsent(:final answer) => answer,
+  };
+}
+
+/// Stands in for a message that could not be sent, so that its [answer] comes
+/// back in its turn, after what was sent before it.
+final class _Unsent extends _ToOwner {
+  const _Unsent(super.by, this.answer);
+
+  final _FromOwner answer;
 }
 
 /// Writes [change] to the file of [id], for writer [by], with the audio
 /// it adds from [folder].
 final class _Apply extends _ToOwner {
-  const _Apply(this.id, this.by, this.change, this.folder);
+  const _Apply(this.id, super.by, this.change, this.folder);
 
   final String id;
-  final int by;
   final StudioChange change;
   final String folder;
 }
@@ -562,9 +794,8 @@ final class _Apply extends _ToOwner {
 /// Measures the take at [path] as a sound called [name], for the measure
 /// [asked] of writer [by].
 final class _Measure extends _ToOwner {
-  const _Measure(this.by, this.asked, this.path, this.name);
+  const _Measure(super.by, this.asked, this.path, this.name);
 
-  final int by;
   final int asked;
   final String path;
   final String name;
@@ -573,11 +804,27 @@ final class _Measure extends _ToOwner {
 /// Writes [change] to the folder's sound library, for the share [asked] of
 /// writer [by].
 final class _Share extends _ToOwner {
-  const _Share(this.by, this.asked, this.change);
+  const _Share(super.by, this.asked, this.change);
 
-  final int by;
   final int asked;
   final StudioChange change;
+}
+
+/// Keeps a copy of the file of [id], as [asked] by writer [by].
+final class _Keep extends _ToOwner {
+  const _Keep(this.id, super.by, this.asked);
+
+  final String id;
+  final int asked;
+}
+
+/// Puts the copy of the file of [id] in its place, as [asked] by writer
+/// [by].
+final class _Repair extends _ToOwner {
+  const _Repair(this.id, super.by, this.asked);
+
+  final String id;
+  final int asked;
 }
 
 /// What the owner of the files sends back.
@@ -603,12 +850,42 @@ final class _LibraryRead extends _FromOwner {
   final SoundLibrary library;
 }
 
-/// The file of [id] cannot be read, for [error].
+/// Something is wrong with the file of [id], [error], which left nothing of
+/// it to read when it is [lost].
 final class _Broken extends _FromOwner {
-  const _Broken(this.id, this.error);
+  const _Broken(this.id, this.error) : lost = null;
+
+  _Broken.of(this.id, StudioFileException problem)
+    : error = problem.message,
+      lost = problem.problem.isLost && StudioStore.exists(problem.path)
+          ? StudioFileBroken(
+              problem.summary,
+              backup: StudioBackup(problem.path).made,
+            )
+          : null;
 
   final String id;
   final String error;
+  final StudioFileBroken? lost;
+}
+
+/// The copy writer [by] [asked] for was kept, or could not be.
+final class _Kept extends _FromOwner {
+  const _Kept(this.by, this.asked);
+
+  final int by;
+  final int asked;
+}
+
+/// The repair of the file of [id] writer [by] [asked] for was done, or was
+/// not, for [failure].
+final class _Repaired extends _FromOwner {
+  const _Repaired(this.id, this.by, this.asked, {this.failure});
+
+  final String id;
+  final int by;
+  final int asked;
+  final String? failure;
 }
 
 /// The library change writer [by] [asked] for was written, or was not, for

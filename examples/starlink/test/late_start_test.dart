@@ -1,4 +1,5 @@
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 import "package:starlink/queue/aqm_charts.dart";
 import "package:starlink/starlink.dart";
@@ -53,7 +54,7 @@ Map<PresentationPosition, _Rest> _clickThrough(
     final animator = presentor.animationRef.animator;
     for (var frame = 0; !animator.waitsForInput; frame++) {
       expect(frame, lessThan(36000), reason: "Every stage comes to rest");
-      elapsed = Animator.frameAfter(elapsed);
+      elapsed = elapsed.frameAfter;
       presentor.tick(elapsed);
     }
     final position = presentor.position.value;

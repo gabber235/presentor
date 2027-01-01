@@ -7,6 +7,8 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:sqlite3/sqlite3.dart";
 import "package:test/test.dart";
 
+import "windows_files.dart";
+
 void main() {
   late Directory folder;
   late String path;
@@ -59,6 +61,47 @@ void main() {
     );
   });
 
+  test("no other process writes between what a change reads and writes", () {
+    final studio = store();
+    final program = "${folder.path}/program";
+    final built = Process.runSync("dart", [
+      ...["build", "cli", "-t", "test/other_writer.dart", "-o", program],
+    ]);
+    expect(
+      built.exitCode,
+      0,
+      reason: "the other process should build: ${built.stderr}",
+    );
+    bool anotherWrites() {
+      final result = Process.runSync("$program/bundle/bin/other_writer", [
+        path,
+      ]);
+      expect(
+        result.stderr,
+        isEmpty,
+        reason: "the other process should say whether it could write",
+      );
+      return "${result.stdout}".trim() == "wrote";
+    }
+
+    void nothingLetsGo(String what, void Function() look) {
+      studio.update((_) {
+        look();
+        expect(
+          anotherWrites(),
+          isFalse,
+          reason: "$what should leave the lock of a write in place",
+        );
+        return StudioChange.nothing;
+      });
+    }
+
+    expect(anotherWrites(), isTrue, reason: "nothing holds the file yet");
+    nothingLetsGo("a look at the file", () => StudioStore.isWhole(path));
+    nothingLetsGo("another store", () => StudioStore.open(path).close());
+    nothingLetsGo("the backup", () => StudioBackup(path).keep());
+  }, timeout: Timeout(1.minutes));
+
   test("a write waits for another writer instead of failing", () async {
     final studio = store();
     final locked = ReceivePort();
@@ -80,7 +123,7 @@ void main() {
     );
   });
 
-  test("migrates a file of an older schema and refuses a newer one", () {
+  test("makes an empty file whole and refuses one of a newer schema", () {
     sqlite3.open(path)
       ..execute("PRAGMA user_version = 0")
       ..close();
@@ -90,7 +133,7 @@ void main() {
     expect(
       raw.userVersion,
       StudioStore.schemaVersion,
-      reason: "an older file should be brought to the current schema",
+      reason: "a file without tables should become a studio file",
     );
 
     final newer = "${folder.path}/newer.db";
@@ -286,7 +329,8 @@ void main() {
     );
   });
 
-  test("conflicts are read from the file and resolved by a write", () {
+  test("conflicts are read from the file and stay until a write settles "
+      "them", () {
     final studio = store()
       ..put(StudioSetting.hold, "Intro/title", 3.seconds)
       ..put(StudioSetting.length, "Intro/title/rise", 1.seconds);
@@ -320,15 +364,73 @@ void main() {
       expected,
       reason: "the store should list the conflicts the merge stored",
     );
-    studio.put(StudioSetting.hold, "Intro/title", 4.seconds);
+    studio.put(StudioSetting.hold, "Intro/title", 5.seconds);
+    expect(
+      studio.conflicts,
+      expected,
+      reason: "a plain write should keep the other version within reach",
+    );
+    studio.apply(
+      expected.first.taking(expected.first.theirs, rows: studio.rows),
+    );
+    expect(
+      studio.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      4.seconds,
+      reason: "taking their version should write it over the edit",
+    );
     expect(studio.conflicts.map((conflict) => conflict.key.first), [
       "Intro/title/rise",
-    ], reason: "writing the cell should resolve its conflict");
-    studio.apply(StudioChange([RowEdit.unset("Intro/title/rise")]));
+    ], reason: "taking a version should settle its conflict");
+    studio.update(
+      (held) => StudioChange([
+        RowEdit.unset("Intro/title/rise"),
+      ]).settlingIn(held.rows),
+    );
     expect(
       studio.conflicts,
       isEmpty,
       reason: "unsetting the key should resolve its conflict",
+    );
+  });
+
+  test("a conflict that does not read is reported, and the rest plays", () {
+    final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
+    final raw = sqlite3.open(path)
+      ..execute(
+        "INSERT INTO conflicts (table_name, row_key, column_name) "
+        "VALUES ('settings', 'oops', 'value')",
+      );
+    addTearDown(raw.close);
+    final opened = StudioStore.open(path);
+    addTearDown(opened.close);
+
+    expect(opened.error, isNull, reason: "one bad row should not hide a talk");
+    expect(
+      opened.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      3.seconds,
+      reason: "what reads should play",
+    );
+    expect(
+      [for (final row in opened.broken) "$row"],
+      ['conflicts settings oops value: "oops" is no JSON'],
+      reason: "the row should be named with what is wrong",
+    );
+    expect(
+      opened.unsettled,
+      hasLength(1),
+      reason: "a prune cannot know which sound the conflict was on",
+    );
+
+    studio.apply(
+      StudioChange([
+        RowEdit(StudioTable.conflicts, ["settings", "oops", "value"], null),
+      ]),
+    );
+    opened.refresh();
+    expect(
+      opened.broken,
+      isEmpty,
+      reason: "the row should be removable by its own key",
     );
   });
 
@@ -400,6 +502,33 @@ void main() {
       ["Intro/title/rise@top"],
       reason: "a write after the switch should land in the new file",
     );
+  }, skip: replacedWhileOpen);
+
+  test("a file locked for longer than the wait is read once it is free", () {
+    store().put(StudioSetting.hold, "Intro/title", 3.seconds);
+    final other = sqlite3.open(path)..execute("BEGIN EXCLUSIVE");
+    addTearDown(other.close);
+
+    final follower = StudioStore.open(path);
+    open.add(follower);
+    expect(
+      follower.error?.problem,
+      StudioFileProblem.locked,
+      reason: "another program that writes for long is no broken file",
+    );
+    other.execute("COMMIT");
+    follower.refresh();
+
+    expect(
+      (
+        follower.error,
+        follower.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      ),
+      (null, 3.seconds),
+      reason:
+          "a lock says nothing about the file, so the next look should read "
+          "it, also when nothing in it changed",
+    );
   });
 
   test("a write right after a replace lands in the new file", () {
@@ -421,7 +550,56 @@ void main() {
       }),
       reason: "the store should check the file before it writes, not after",
     );
-  });
+  }, skip: replacedWhileOpen);
+
+  test("a save is never reported that git took the file away from", () {
+    void git(List<String> arguments) {
+      final done = Process.runSync(
+        "git",
+        arguments,
+        workingDirectory: folder.path,
+      );
+      if (done.exitCode != 0) throw StateError("${done.stderr}");
+    }
+
+    git(["init", "-q", "-b", "one"]);
+    git(["config", "user.email", "studio@example.com"]);
+    git(["config", "user.name", "studio"]);
+    final studio = store()..put(StudioSetting.hold, "Intro/title", 1.seconds);
+    git(["add", StudioStore.file]);
+    git(["commit", "-qm", "one"]);
+    git(["checkout", "-qb", "two"]);
+    studio.put(StudioSetting.hold, "Intro/title", 2.seconds);
+    git(["commit", "-qam", "two"]);
+
+    final lost = <int>[];
+    for (var round = 0; round < 24; round++) {
+      final written = (round + 10).seconds;
+      var replaced = 0;
+      studio.update((_) {
+        if (replaced++ <= round % 3) {
+          final branch = (round + replaced).isEven ? "one" : "two";
+          git(["checkout", "-qf", branch]);
+        }
+        return StudioChange([
+          RowEdit.cell(StudioSetting.hold.on("Intro/title"), written),
+        ]);
+      });
+      final held = StudioStore.read(path, (store) => store.overrides);
+      if (held.valueOf<Duration>(StudioSetting.hold, "Intro/title") !=
+          written) {
+        lost.add(round);
+      }
+    }
+
+    expect(
+      lost,
+      isEmpty,
+      reason:
+          "what a store says it saved should be in the file that is there, "
+          "however often git puts another one in its place meanwhile",
+    );
+  }, skip: replacedWhileOpen);
 
   group("a non atomic replace, as git checks out a file", () {
     late List<int> branch;
@@ -470,7 +648,7 @@ void main() {
         9.seconds,
         reason: "the store should read the checked out file once it is whole",
       );
-    });
+    }, skip: replacedWhileOpen);
 
     test("a write waits for the file git is writing and lands in it", () async {
       final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
@@ -501,7 +679,7 @@ void main() {
         },
         reason: "the write should land in the checked out file, after git",
       );
-    });
+    }, skip: replacedWhileOpen);
 
     test("a write while no file is there fails and makes none", () {
       final studio = store()..put(StudioSetting.hold, "Intro/title", 3.seconds);
@@ -517,7 +695,7 @@ void main() {
         isFalse,
         reason: "a write should never make a file git is about to check out",
       );
-    });
+    }, skip: replacedWhileOpen);
 
     test("a reader of a missing or empty file makes nothing", () {
       final missing = StudioStore.open(path);
@@ -542,6 +720,117 @@ void main() {
         reason: "opening a file git may still be writing should not write it",
       );
     });
+  });
+
+  group("an empty file", () {
+    setUp(() => File(path).writeAsBytesSync(const []));
+
+    test("is explained once git had the time to write it", () async {
+      final studio = StudioStore.open(path);
+      addTearDown(studio.close);
+      expect(
+        (studio.refresh(), studio.error),
+        (false, null),
+        reason: "git makes a file empty before it writes it",
+      );
+      await Future<void>.delayed(StudioStore.replaceWait + 100.ms);
+      expect(
+        studio.refresh,
+        throwsA(_problem(StudioFileProblem.empty, "delete it")),
+        reason: "a file that stays empty should be told of",
+      );
+      expect(studio.refresh(), isFalse, reason: "it should be told of once");
+    });
+
+    test("is no talk without times to a reader or a writer", () {
+      for (final open in [
+        () => StudioStore.read(path, (store) => store.overrides),
+        () => StudioStore.create(path),
+      ]) {
+        expect(
+          open,
+          throwsA(_problem(StudioFileProblem.empty, "git checkout -- $path")),
+          reason: "a talk that lost its times should say so",
+        );
+      }
+      expect(
+        File(path).lengthSync(),
+        0,
+        reason: "a file git may hold a good copy of should not be made anew",
+      );
+    });
+  });
+
+  group("the backup", () {
+    test("brings back a damaged file and keeps the damaged one", () {
+      store().put(StudioSetting.hold, "Intro/title", 3.seconds);
+      final backup = StudioBackup(path)..keep();
+      final file = File(path);
+      final whole = file.readAsBytesSync();
+      file.writeAsBytesSync(whole.sublist(0, whole.length ~/ 2));
+
+      expect(
+        () => StudioStore.read(path, (store) => store.overrides),
+        throwsA(_problem(StudioFileProblem.notWhole, backup.file.path)),
+        reason: "the message should name the copy",
+      );
+      final aside = backup.restore();
+      expect(
+        StudioStore.read(
+          path,
+          (store) => store.overrides.valueOf<Duration>(
+            StudioSetting.hold,
+            "Intro/title",
+          ),
+        ),
+        3.seconds,
+        reason: "the copy should be the studio file again",
+      );
+      expect(
+        File(aside!).lengthSync(),
+        whole.length ~/ 2,
+        reason: "nothing should be thrown away",
+      );
+    });
+
+    test("clears the way for a new file where there is no copy", () {
+      File(path).writeAsBytesSync(const []);
+      StudioBackup(path).restore();
+      expect(
+        StudioStore.exists(path),
+        isFalse,
+        reason: "the next edit should make a new file",
+      );
+      store().put(StudioSetting.hold, "Intro/title", 3.seconds);
+    });
+  });
+
+  test("the backup makes a new file while another program has it open", () {
+    store().put(StudioSetting.hold, "Intro/title", 3.seconds);
+    final file = File(path);
+    final whole = file.readAsBytesSync();
+    file.writeAsBytesSync(whole.sublist(0, whole.length ~/ 2));
+
+    final aside = StudioBackup(path).restore();
+
+    expect(
+      File(aside!).lengthSync(),
+      whole.length ~/ 2,
+      reason: "nothing should be thrown away",
+    );
+    expect(
+      StudioStore.read(path, (store) => store.overrides),
+      Overrides.none,
+      reason: "the talk should start anew",
+    );
+    final next = StudioStore.create(path);
+    open.add(next);
+    next.put(StudioSetting.hold, "Intro/title", 5.seconds);
+    expect(
+      next.overrides.valueOf<Duration>(StudioSetting.hold, "Intro/title"),
+      5.seconds,
+      reason: "the next edit should be kept",
+    );
   });
 
   test("a write never puts a journal next to the file", () async {
@@ -617,23 +906,28 @@ void main() {
       6.seconds,
       reason: "the store should still write after a failed reopen",
     );
-  });
+  }, skip: replacedWhileOpen);
 
-  test("reading a file of an older schema says what brings it up", () {
+  test("a file of an older schema is refused and left as it is", () {
     sqlite3.open(path)
-      ..execute("PRAGMA user_version = 1")
+      ..execute("PRAGMA user_version = ${StudioStore.schemaVersion - 1}")
       ..close();
+    final before = File(path).readAsBytesSync();
+
+    for (final (what, call) in [
+      ("a read", () => StudioStore.read(path, (store) => store.overrides)),
+      ("a write", () => StudioStore.create(path)),
+    ]) {
+      expect(
+        call,
+        throwsA(_problem(StudioFileProblem.older, "move it away")),
+        reason: "$what of an older file should say what to do with it",
+      );
+    }
     expect(
-      () => StudioStore.read(path, (store) => store.overrides),
-      throwsA(_problem(StudioFileProblem.older, "presentor studio set")),
-      reason:
-          "a reader should not migrate, and should name the command that does",
-    );
-    StudioStore.create(path).close();
-    expect(
-      StudioStore.read(path, (store) => store.overrides),
-      Overrides.none,
-      reason: "create should bring the older file up to date",
+      File(path).readAsBytesSync(),
+      before,
+      reason: "a refused file should keep every byte",
     );
   });
 
@@ -755,6 +1049,7 @@ void _lockFor((SendPort, String, Duration) job) {
     ..close();
 }
 
+/// Says whether it could write the studio file it is given at once.
 /// Sets a hold through its own store on the file at the path, which waits
 /// for the reader holding its lock, then says it is done.
 void _setLater((SendPort, String) job) {

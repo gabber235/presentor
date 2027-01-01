@@ -5,7 +5,7 @@ import "package:presentor/presentor.dart";
 /// a child.
 ///
 /// Tween the signal to fade between colors:
-/// `yield* ref(background(const Color(0xFF2E7D32), 400.ms))`.
+/// `yield background(const Color(0xFF2E7D32), 400.ms)`.
 class SignaledColor extends ConsumerWidget {
   /// Creates a colored box that follows [signal].
   const SignaledColor({required this.signal, this.child, super.key});

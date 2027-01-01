@@ -7,18 +7,18 @@ import "package:presentor/presentor.dart";
 final _height = Signal.constant(0.0, debugLabel: "height");
 
 class _Scripted extends Slide {
-  const _Scripted(this.id, this.script);
+  const _Scripted(this.id, this.body);
 
   @override
   final String id;
 
-  final AnimationGenerator script;
+  final ScriptGenerator body;
 
   @override
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
+  Iterable<Script> script(AnimationRef ref) => body(ref);
 }
 
 class _Still extends Slide {
@@ -31,21 +31,21 @@ class _Still extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => const [];
+  Iterable<Script> script(AnimationRef ref) => const [];
 }
 
 final _slides = <Slide>[
   _Scripted("Launch", (ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat(
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat(
         "rise",
         1.seconds,
         (time) => _height(1.0, time),
         marks: {"top": 0.5},
       );
     });
-    yield* ref.stage("orbit", (ref) sync* {
-      yield* ref.beat("drift", 500.ms, (time) => _height(2.0, time));
+    yield ref.stage("orbit", (ref) sync* {
+      yield ref.beat("drift", 500.ms, (time) => _height(2.0, time));
     });
   }),
   const _Still(),

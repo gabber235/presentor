@@ -1,6 +1,9 @@
-import "package:path/path.dart" as p;
+import "dart:convert";
 
-import "../version.dart";
+import "package:path/path.dart" as p;
+import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/version.dart";
+import "package:yaml/yaml.dart";
 
 /// Where a new talks folder gets the Presentor packages from.
 sealed class FrameworkSource {
@@ -14,13 +17,15 @@ sealed class FrameworkSource {
     "presentor_test": "packages/presentor_test",
   };
 
-  /// Every package of the Presentor repository by its folder: [packages]
-  /// and what they depend on themselves.
+  /// Every package of the Presentor repository by its folder: [packages],
+  /// what they depend on themselves, and the packages a talk may add, such
+  /// as `presentor_video`.
   static const allPackages = {
     ...packages,
     "presentor_cli": "packages/presentor_cli",
     "presentor_studio": "packages/presentor_studio",
     "presentor_timing": "packages/presentor_timing",
+    "presentor_video": "packages/presentor_video",
   };
 
   /// The YAML lines under the key [package] of a `dependencies` section,
@@ -36,6 +41,42 @@ sealed class FrameworkSource {
   String get overrides =>
       "dependency_overrides:\n"
       "${allPackages.keys.map(dependency).join()}\n";
+}
+
+/// Whatever a talks folder uses already.
+class FolderFramework extends FrameworkSource {
+  /// Reads how the packages in [folders] depend on the framework, for a
+  /// package in [target].
+  FolderFramework(this.folders, {required this.target});
+
+  /// The folders of the packages to look in, the first with an answer first.
+  final List<String> folders;
+
+  /// The folder of the package that will depend on it.
+  final String target;
+
+  @override
+  String dependency(String package) {
+    for (final folder in folders) {
+      final yaml = readYaml(p.join(folder, "pubspec.yaml"));
+      if (yaml is! YamlMap) continue;
+      for (final section in const ["dependencies", "dev_dependencies"]) {
+        if (yaml[section] case final YamlMap dependencies
+            when dependencies.containsKey(package)) {
+          return _written(package, dependencies[package], folder);
+        }
+      }
+    }
+    return const HostedFramework().dependency(package);
+  }
+
+  String _written(String package, Object? value, String folder) {
+    if (value case {"path": final String path} when p.isRelative(path)) {
+      final moved = p.relative(p.join(folder, path), from: target);
+      return "  $package:\n    path: ${p.posix.joinAll(p.split(moved))}\n";
+    }
+    return "  $package: ${jsonEncode(value ?? "any")}\n";
+  }
 }
 
 /// The versions published on pub.dev.

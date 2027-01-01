@@ -17,8 +17,8 @@ class _Slide extends Slide {
   Widget build(BuildContext context) => const SizedBox.expand();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 

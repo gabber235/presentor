@@ -54,24 +54,8 @@ class Matrix4Signal extends Signal<Matrix4> {
     );
   }
 
-  @override
-  SignalTweenChoreographer<Matrix4> call(
-    Matrix4 to,
-    Duration duration, {
-    Matrix4? from,
-    Curve curve = Curves.easeInOutCubic,
-    Tween<Matrix4> Function(Matrix4, Matrix4)? builder,
-  }) => SignalTweenChoreographer.constant(
-    signal: this,
-    begin: from,
-    end: to,
-    duration: duration,
-    curve: curve,
-    builder: builder ?? (from, to) => Matrix4Tween(begin: from, end: to),
-  );
-
   /// Transforms the current matrix4 to the given matrix4
-  SignalTweenChoreographer<Matrix4> transform(
+  TweenScript<Matrix4> transform(
     Matrix4Transform to,
     Duration duration, {
     Curve curve = Curves.easeInOutCubic,
@@ -80,7 +64,7 @@ class Matrix4Signal extends Signal<Matrix4> {
 
   /// Translates the current matrix4 to it's original position.
   /// Repeating the same translation will have no effect.
-  SignalTweenChoreographer<Matrix4> translate(
+  TweenScript<Matrix4> translate(
     Duration duration, {
     double x = 0.0,
     double y = 0.0,
@@ -100,7 +84,7 @@ class Matrix4Signal extends Signal<Matrix4> {
 
   /// Scales the current matrix4 to its absolute scale.
   /// Repeating the same scale will have no effect.
-  SignalTweenChoreographer<Matrix4> scale(
+  TweenScript<Matrix4> scale(
     double scale,
     Duration duration, {
     Curve curve = Curves.easeInOutCubic,
@@ -115,7 +99,7 @@ class Matrix4Signal extends Signal<Matrix4> {
   /// Rotates the current matrix4 to its absolute rotation.
   /// Repeating the same rotation will have no effect.
   /// The rotation is in radians.
-  SignalTweenChoreographer<Matrix4> rotate(
+  TweenScript<Matrix4> rotate(
     double angle,
     Duration duration, {
     Curve curve = Curves.easeInOutCubic,
@@ -128,35 +112,18 @@ class Matrix4Signal extends Signal<Matrix4> {
   );
 }
 
-/// Chains transform moves after a single tween of a transform signal.
-extension Matrix4SignalTweenChoreographerExtension
-    on SignalTweenChoreographer<Matrix4> {
-  /// Continues the transform from the ending value of the previous transform.
-  /// If duration or curve is not specified, it will use the previous values.
-  SignalMultiTweenChoreographer<Matrix4> transformTo(
-    Matrix4Transform to, {
+/// Chains transforms after one or more moves of the same matrix.
+extension Matrix4TweenChain on TweenChain<Matrix4> {
+  /// Moves to [target], inheriting the last move's duration and curve.
+  TweenSequenceScript<Matrix4> transformTo(
+    Matrix4Transform target, {
     Duration? duration,
     Curve? curve,
-  }) {
-    return SignalMultiTweenChoreographer<Matrix4>(
-      signal: signal,
-      choreographers: [
-        this,
-        SignalTweenChoreographer<Matrix4>(
-          signal: signal,
-          begin: end,
-          end: (_) => to.matrix4,
-          duration: duration ?? this.duration,
-          curve: curve ?? this.curve,
-          builder: builder,
-        ),
-      ],
-    );
-  }
+  }) => to(target.matrix4, duration: duration, curve: curve);
 
   /// Continues the transform from the ending value of the previous transform.
   /// If duration or curve is not specified, it will use the previous values.
-  SignalMultiTweenChoreographer<Matrix4> translateTo({
+  TweenSequenceScript<Matrix4> translateTo({
     double x = 0.0,
     double y = 0.0,
     Duration? duration,
@@ -169,7 +136,7 @@ extension Matrix4SignalTweenChoreographerExtension
 
   /// Continues the transform from the ending value of the previous transform.
   /// If duration or curve is not specified, it will use the previous values.
-  SignalMultiTweenChoreographer<Matrix4> scaleTo(
+  TweenSequenceScript<Matrix4> scaleTo(
     double scale, {
     Duration? duration,
     Curve? curve,
@@ -182,73 +149,7 @@ extension Matrix4SignalTweenChoreographerExtension
   /// Continues the transform from the ending value of the previous transform.
   /// If duration or curve is not specified, it will use the previous values.
   /// The rotation is in radians.
-  SignalMultiTweenChoreographer<Matrix4> rotateTo(
-    double angle, {
-    Duration? duration,
-    Curve? curve,
-  }) => transformTo(
-    Matrix4Transform().rotate(angle),
-    duration: duration,
-    curve: curve,
-  );
-}
-
-/// Chains transform moves after several tweens of a transform signal.
-extension Matrix4SignalMultiTweenChoreographerExtension
-    on SignalMultiTweenChoreographer<Matrix4> {
-  /// Continues the transform from the ending value of the previous transform.
-  /// If duration or curve is not specified, it will use the previous values.
-  SignalMultiTweenChoreographer<Matrix4> transformTo(
-    Matrix4Transform to, {
-    Duration? duration,
-    Curve? curve,
-  }) {
-    final last = choreographers.lastOrNull;
-    return SignalMultiTweenChoreographer<Matrix4>(
-      signal: signal,
-      choreographers: [
-        ...choreographers,
-        SignalTweenChoreographer<Matrix4>(
-          signal: signal,
-          begin: last?.end,
-          end: (_) => to.matrix4,
-          duration: duration ?? last?.duration ?? Duration.zero,
-          curve: curve ?? last?.curve ?? Curves.easeInOutCubic,
-          builder: last?.builder ?? (a, b) => Matrix4Tween(begin: a, end: b),
-        ),
-      ],
-    );
-  }
-
-  /// Continues the transform from the ending value of the previous transform.
-  /// If duration or curve is not specified, it will use the previous values.
-  SignalMultiTweenChoreographer<Matrix4> translateTo({
-    double x = 0.0,
-    double y = 0.0,
-    Duration? duration,
-    Curve? curve,
-  }) => transformTo(
-    Matrix4Transform().translate(x: x, y: y),
-    duration: duration,
-    curve: curve,
-  );
-
-  /// Continues the transform from the ending value of the previous transform.
-  /// If duration or curve is not specified, it will use the previous values.
-  SignalMultiTweenChoreographer<Matrix4> scaleTo(
-    double scale, {
-    Duration? duration,
-    Curve? curve,
-  }) => transformTo(
-    Matrix4Transform().scale(scale),
-    duration: duration,
-    curve: curve,
-  );
-
-  /// Continues the transform from the ending value of the previous transform.
-  /// If duration or curve is not specified, it will use the previous values.
-  /// The rotation is in radians.
-  SignalMultiTweenChoreographer<Matrix4> rotateTo(
+  TweenSequenceScript<Matrix4> rotateTo(
     double angle, {
     Duration? duration,
     Curve? curve,

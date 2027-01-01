@@ -8,39 +8,10 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/deck_list.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
+import "package:presentor_launcher/src/opening/stored_picture.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 
-class _TextSlide extends Slide {
-  const _TextSlide(this.text) : id = text;
-
-  @override
-  final String id;
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Center(child: Text(text));
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-  }
-}
-
-class _BrokenSlide extends Slide {
-  const _BrokenSlide();
-
-  @override
-  String get id => "_BrokenSlide";
-
-  @override
-  Widget build(BuildContext context) => throw const FormatException("broken");
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-  }
-}
+import "sample_slides.dart";
 
 final _label = Signal.constant("arrived", debugLabel: "staged label");
 
@@ -55,64 +26,41 @@ class _StagedSlide extends Slide {
   Widget build(BuildContext context) => Center(child: SignaledText(_label));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_label.set("built"));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {
+      yield _label.set("built");
     });
-    yield* ref(_label.set("gone"));
+    yield _label.set("gone");
   }
 }
 
-final _step = Signal.constant("unset", debugLabel: "step label");
-
-/// Shows "one", "two" and "three" at its three stages, and "unset" before
-/// its animation runs.
-class _ThreeStageSlide extends Slide {
-  const _ThreeStageSlide();
-
-  @override
-  String get id => "_ThreeStageSlide";
-
-  @override
-  Widget build(BuildContext context) => Center(child: SignaledText(_step));
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    for (final label in ["one", "two", "three"]) {
-      yield* ref.stage(label, (ref) sync* {
-        ref.set(_step, label);
-      });
-    }
-  }
-}
-
-const _first = Deck(title: "First lesson", slides: [_TextSlide("one")]);
+const _first = Deck(title: "First lesson", slides: [TextSlide("one")]);
 const _second = Deck(
   title: "Second lesson",
-  slides: [_TextSlide("two"), _TextSlide("two b")],
+  slides: [TextSlide("two"), TextSlide("two b")],
 );
 const _routers = Deck(
   title: "Routers",
   group: "Computer Networks",
-  slides: [_TextSlide("routers")],
+  slides: [TextSlide("routers")],
 );
 const _switches = Deck(
   title: "Switches",
   group: "Computer Networks",
-  slides: [_TextSlide("switches")],
+  slides: [TextSlide("switches")],
 );
 const _news = Deck(
   title: "January news",
   group: "Tech News",
-  slides: [_TextSlide("news")],
+  slides: [TextSlide("news")],
 );
 const _decks = [_first, _second, _routers, _switches, _news];
 
 /// A deck whose second slide has two stages.
 const _staged = Deck(
   title: "Staged lesson",
-  slides: [_TextSlide("intro"), _StagedSlide()],
+  slides: [TextSlide("intro"), _StagedSlide()],
 );
 
 extension on ui.Image {
@@ -126,7 +74,9 @@ extension on WidgetTester {
     view.physicalSize = const Size(1440, 900);
     view.devicePixelRatio = 1;
     addTearDown(view.reset);
-    await pumpWidget(LauncherApp(talks: decks));
+    await pumpWidget(
+      LauncherApp(talks: {for (final deck in decks) deck.title: deck}),
+    );
     await pump();
   }
 
@@ -217,7 +167,79 @@ Finder _rowOf(String title) => find.byWidgetPredicate(
 );
 
 void main() {
+  testWidgets("the picker survives a one pixel startup frame", (tester) async {
+    tester.view
+      ..physicalSize = const Size(1, 1)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const LauncherApp(talks: {"First lesson": _first}));
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "The platform has yet to size the window",
+    );
+    tester.view.physicalSize = const Size(320, 180);
+    await tester.pump();
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: "Intermediate window sizes also need to fit",
+    );
+    tester.view.physicalSize = const Size(1280, 720);
+    await tester.pump();
+    expect(
+      find.text("Start"),
+      findsOneWidget,
+      reason: "The picker appears as soon as the window opens",
+    );
+  });
+
   group("picker", () {
+    testWidgets("start is reachable with large text in a small window", (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpLauncher();
+      tester.view.physicalSize = const Size(760, 540);
+      await tester.pump();
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: "The preview and controls should fit independently",
+      );
+      await tester.tap(find.text("Start presentation"));
+      await tester.pump();
+      expect(
+        tester.presentedSlides,
+        _first.slides,
+        reason: "Start should launch the selected deck",
+      );
+    });
+
+    testWidgets("cancelling an empty search restores the original position", (
+      tester,
+    ) async {
+      await tester.pumpLauncher();
+      await tester.tap(_rowOf("Second lesson"));
+      await tester.pump();
+      await tester.pressKey(LogicalKeyboardKey.arrowRight);
+      await tester.pressKey(LogicalKeyboardKey.arrowRight);
+      await tester.pressControlF();
+      await tester.enterText(find.byType(EditableText), "First");
+      await tester.pump();
+      await tester.enterText(find.byType(EditableText), "Firstzzz");
+      await tester.pump();
+      await tester.pressKey(LogicalKeyboardKey.escape);
+      expect(
+        tester.previewed,
+        const DeckSelection(_second, slide: 1),
+        reason:
+            "Escape should return to the same slide even when intermediate results selected another deck",
+      );
+      await tester.settleThumbnails();
+    });
+
     testWidgets("opens a clicked deck and returns on escape", (tester) async {
       await tester.pumpLauncher();
 
@@ -819,7 +841,7 @@ void main() {
             title: "Networks",
             subtitle: "Computer Networks",
           ),
-          _TextSlide("one"),
+          TextSlide("one"),
         ],
       );
 
@@ -923,6 +945,80 @@ void main() {
       );
     });
 
+    testWidgets("shows a cover while a drawing waits for the talk to open", (
+      tester,
+    ) async {
+      const deck = Deck(title: "Heavy deck", slides: [_HeavySlide()]);
+      await tester.pumpLauncher(decks: const [deck, _second]);
+      await tester.pump();
+      await tester.settleThumbnails();
+      // The row, the stage and the filmstrip each build the slide in turn.
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.pump(16.ms);
+      }
+      expect(_HeavySlide.starts, 0, reason: "Nobody opened the talk");
+      expect(
+        find.byType(_Heavy),
+        findsNothing,
+        reason: "The cover takes the place of the slide",
+      );
+      expect(
+        tester.stageLabels,
+        hasLength(2),
+        reason: "The stages can be picked all the same",
+      );
+
+      await tester.pressKey(LogicalKeyboardKey.enter);
+      await tester.pump(1.seconds);
+      expect(
+        _HeavySlide.starts,
+        greaterThan(0),
+        reason: "The talk is open now",
+      );
+      await tester.settleThumbnails();
+    });
+
+    testWidgets("its cover is the picture the talk opened with", (
+      tester,
+    ) async {
+      final deck = Deck(
+        title: "Heavy deck",
+        slides: [const _HeavySlide(), const _HeavySlide().withId("more")],
+      );
+      final opening = await tester.runAsync(_Opened.make);
+      for (final (slide, pictures) in [(0, 1), (1, 0)]) {
+        final stills = SlideStills(openings: {deck: opening!});
+        addTearDown(stills.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DrawingFor(
+              DrawnFor.glance,
+              child: SlideThumbnail(
+                key: ValueKey(slide),
+                deck: deck,
+                slide: slide,
+                stills: stills,
+              ),
+            ),
+          ),
+        );
+        await tester.settleThumbnails();
+        for (var frame = 0; frame < 10; frame++) {
+          await tester.pump(16.ms);
+        }
+        expect(
+          find.byType(Image),
+          findsNWidgets(pictures),
+          reason: "Only the first slide opens the talk",
+        );
+        expect(
+          find.text("Heavy deck"),
+          findsNWidgets(1 - pictures),
+          reason: "The title is for where there is no picture",
+        );
+      }
+    });
+
     testWidgets("shows the slide at a given stage", (tester) async {
       await tester.pumpThumbnail(_staged, slide: 1, stage: 0, live: true);
       await tester.pump();
@@ -937,7 +1033,7 @@ void main() {
     });
 
     testWidgets("captures a still of every stage when live", (tester) async {
-      const deck = Deck(title: "Three stages", slides: [_ThreeStageSlide()]);
+      const deck = Deck(title: "Three stages", slides: [ThreeStageSlide()]);
       final stills = await tester.pumpThumbnail(deck, live: true);
       await tester.pump();
       await tester.pump();
@@ -984,7 +1080,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpThumbnail(
-        const Deck(title: "Broken deck", slides: [_BrokenSlide()]),
+        const Deck(title: "Broken deck", slides: [BrokenSlide()]),
       );
 
       expect(
@@ -1006,4 +1102,95 @@ void main() {
       await tester.settleThumbnails();
     });
   });
+}
+
+/// The picture of a talk that opened before its code changed.
+class _Opened extends StoredPicture {
+  _Opened(this.bytes) : super("now");
+
+  static Future<_Opened> make() async {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(Colors.teal, BlendMode.src);
+    final image = await recorder.endRecording().toImage(8, 8);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    return _Opened(
+      KeptPicture(
+        stamp: "then",
+        look: "front",
+        png: Uint8List.sublistView(png!),
+      ).toBytes(),
+    );
+  }
+
+  final Uint8List bytes;
+
+  @override
+  bool get keeps => true;
+
+  @override
+  Future<bool> get isAsBuilt async => true;
+
+  @override
+  Future<Uint8List?> read() async => bytes;
+
+  @override
+  Future<void> write(Uint8List bytes) async {}
+}
+
+/// A drawing that starts something costly when it first shows, except for a
+/// list of talks.
+class _Heavy extends LeafRenderObjectWidget {
+  const _Heavy();
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHeavy(DrawnFor.of(context));
+}
+
+class _RenderHeavy extends RenderBox implements GettingReady {
+  _RenderHeavy(this._use);
+
+  final DrawnFor _use;
+
+  @override
+  bool get isReady => true;
+
+  @override
+  String get waitsFor => "nothing";
+
+  @override
+  int get stepsLeft => 0;
+
+  @override
+  Object? get error => _use == DrawnFor.glance ? "It is left out." : null;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_use != DrawnFor.glance) _HeavySlide.starts++;
+  }
+}
+
+class _HeavySlide extends Slide {
+  const _HeavySlide();
+
+  static int starts = 0;
+
+  @override
+  String get id => "heavy";
+
+  @override
+  Widget build(BuildContext context) => const _Heavy();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {});
+  }
 }

@@ -2,6 +2,7 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/version.dart";
 import "package:yaml/yaml.dart";
 
 /// The `.gitattributes` line that has git merge, add and diff every
@@ -24,16 +25,41 @@ const studioIgnores = ["studio.db-journal", "sounds/library.db-journal"];
 
 /// The local git config that defines the merge driver, the merge of
 /// criss cross bases, the clean filter and the diff of studio files.
-const studioGitConfig = {
-  "merge.presentor-studio.name": "Presentor studio row merge",
-  "merge.presentor-studio.driver": "presentor studio merge %O %A %B %P",
-  "merge.presentor-studio.recursive": "presentor-studio-inner",
-  "merge.presentor-studio-inner.name": "Presentor studio merge of merge bases",
-  "merge.presentor-studio-inner.driver":
-      "presentor studio merge-inner %O %A %B",
-  "filter.presentor-studio.clean": "presentor studio clean %f",
-  "diff.presentor-studio.textconv": "presentor studio textconv",
-};
+///
+/// git runs them in its own shell. On Windows `dart install` puts a batch file on the path, and
+/// that shell only finds one by its whole name.
+///
+/// The filter is required: git then refuses to add a studio file when the
+/// filter fails, where it would store the file as it is, which may be
+/// halfway a save. A required filter needs a command to check a file out
+/// with too, which here changes nothing.
+///
+/// The filter says how to install presentor when the shell finds none, which
+/// is its exit code 127. Asking the shell first does not work on Windows: it
+/// runs a batch file, and says there is none.
+Map<String, String> studioGitConfig({bool? windows}) {
+  final presentor = windows ?? Platform.isWindows
+      ? "presentor.bat"
+      : "presentor";
+  return {
+    "merge.presentor-studio.name": "Presentor studio row merge",
+    "merge.presentor-studio.driver": "$presentor studio merge %O %A %B %P",
+    "merge.presentor-studio.recursive": "presentor-studio-inner",
+    "merge.presentor-studio-inner.name":
+        "Presentor studio merge of merge bases",
+    "merge.presentor-studio-inner.driver":
+        "$presentor studio merge-inner %O %A %B",
+    "filter.presentor-studio.clean":
+        "$presentor studio clean %f || { "
+        r"code=$?; [ $code != 127 ] || "
+        "echo 'presentor is not installed, and git needs it to add a studio "
+        "file. Install it with: $cliUpdateCommand' >&2; "
+        r"exit $code; }",
+    "filter.presentor-studio.smudge": "cat",
+    "filter.presentor-studio.required": "true",
+    "diff.presentor-studio.textconv": "$presentor studio textconv",
+  };
+}
 
 /// What the talks folder at [root] lacks of the git setup of studio files
 /// ([studioGitRequirements]); empty when it has it all or is not in a git
@@ -54,7 +80,7 @@ List<GitRequirement> studioGitRequirements(String root) => [
   const GitLine(".gitattributes", studioAttributes),
   const GitLine(".gitattributes", libraryAttributes),
   for (final line in studioIgnores) GitLine(".gitignore", line),
-  for (final MapEntry(:key, :value) in studioGitConfig.entries)
+  for (final MapEntry(:key, :value) in studioGitConfig().entries)
     GitConfig(key, value),
 ];
 
@@ -146,7 +172,7 @@ List<GitRequirement> _unmet(
   String root,
   List<GitRequirement> Function(String root) requirements,
 ) => [
-  if (_inGit(root))
+  if (inGit(root))
     for (final requirement in requirements(root))
       if (!requirement.metIn(root)) requirement,
 ];
@@ -207,8 +233,9 @@ class GitLine extends GitRequirement {
   void writeIn(String root) {
     final target = File(p.join(root, file));
     final before = target.existsSync() ? target.readAsStringSync() : "";
-    final joint = before.isEmpty || before.endsWith("\n") ? "" : "\n";
-    target.writeAsStringSync("$before$joint$text\n");
+    final end = before.contains("\r\n") ? "\r\n" : "\n";
+    final joint = before.isEmpty || before.endsWith("\n") ? "" : end;
+    target.writeAsStringSync("$before$joint$text$end");
   }
 }
 
@@ -339,12 +366,19 @@ bool _lfsInstalled(String root) {
   }
 }
 
-bool _inGit(String root) =>
-    Process.runSync("git", [
-      "rev-parse",
-      "--git-dir",
-    ], workingDirectory: root).exitCode ==
-    0;
+/// Whether the folder at [root] is in a git repository, and there is a git to
+/// ask.
+bool inGit(String root) {
+  try {
+    return Process.runSync("git", [
+          "rev-parse",
+          "--git-dir",
+        ], workingDirectory: root).exitCode ==
+        0;
+  } on ProcessException {
+    return false;
+  }
+}
 
 List<String> _lines(String root, String file) {
   final target = File(p.join(root, file));

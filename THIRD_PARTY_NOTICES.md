@@ -2,6 +2,10 @@
 
 Presentor bundles the works below. Each keeps its own license; the MIT license in [LICENSE](LICENSE) covers only the code and assets of this project.
 
+## scene3d
+
+The folder `third_party/scene3d` is a changed copy of scene3d 0.25.0 (https://pub.dev/packages/scene3d), used by the `presentor_3d` package. It is under the MIT license, Copyright (c) 2023 Brandon DeRosier: the full text is in [its LICENSE](third_party/scene3d/LICENSE), the works it bundles are in [its own notices](third_party/scene3d/THIRD_PARTY_NOTICES.md), and [this list](third_party/scene3d/PRESENTOR_CHANGES.md) says what is changed.
+
 ## Fonts
 
 The `presentor` package bundles these fonts in `assets/fonts/`. Each is licensed under the SIL Open Font License, Version 1.1. The full license text of each follows the list, and also sits next to each font as `OFL.txt`.

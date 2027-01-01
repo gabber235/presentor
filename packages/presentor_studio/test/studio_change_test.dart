@@ -74,13 +74,14 @@ void main() {
     expect(
       applied.undo.edits,
       [
-        RowEdit.cell(_hold, 2.seconds, were: RowEdit.cellWas(_hold, 3.seconds)),
-        RowEdit.cell(_length, null, were: RowEdit.cellWas(_length, 400.ms)),
         RowEdit.clip(voice.id, null, were: (row: voice.toRow())),
+        RowEdit.cell(_length, null, were: RowEdit.cellWas(_length, 400.ms)),
+        RowEdit.cell(_hold, 2.seconds, were: RowEdit.cellWas(_hold, 3.seconds)),
       ],
       reason:
           "the undo writes back what the cells held and removes the clip "
-          "that was not there, each expecting what the change wrote",
+          "that was not there, the last write first, each expecting what the "
+          "change wrote",
     );
 
     store.apply(applied.undo);
@@ -211,7 +212,7 @@ void main() {
     );
   });
 
-  test("a write resolves the conflict on a cell even when it holds that "
+  test("a settling write settles the conflict on a cell that holds that "
       "value", () {
     store.apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]));
     final raw = sqlite3.open(store.path);
@@ -229,7 +230,11 @@ void main() {
     );
     store
       ..refresh()
-      ..apply(StudioChange([RowEdit.cell(_hold, 2.seconds)]));
+      ..update(
+        (held) => StudioChange([
+          RowEdit.cell(_hold, 2.seconds),
+        ]).settlingIn(held.rows),
+      );
 
     expect(
       store.conflicts,
@@ -314,30 +319,6 @@ void main() {
     );
   });
 
-  test("a file replaced as a read starts is read as the new file", () {
-    final other = "${folder.path}/other.db";
-    StudioStore.create(other)
-      ..apply(StudioChange([RowEdit.cell(_hold, 7.seconds)]))
-      ..close();
-    StudioStore.beforeRead = (path) {
-      StudioStore.beforeRead = null;
-      File(other).renameSync(path);
-    };
-    addTearDown(() => StudioStore.beforeRead = null);
-
-    store
-      ..apply(StudioChange([RowEdit.cell(_hold, 3.seconds)]))
-      ..refresh();
-
-    expect(
-      store.settings.cells[_hold],
-      7.seconds,
-      reason:
-          "rows of the old file should never stay as what the new file "
-          "holds",
-    );
-  });
-
   test("a field edit merged onto a row that no longer reads as a clip is "
       "skipped and never written", () {
     File tone(String name, int samples) =>
@@ -390,6 +371,133 @@ void main() {
       cut.skipped.isEmpty,
       isFalse,
       reason: "the cut that would not read should be reported as skipped",
+    );
+  });
+
+  group("the audio of a new sound", () {
+    late File source;
+    late StudioSound sound;
+    late File target;
+
+    setUp(() {
+      source = wav("voice");
+      sound = take(source);
+      target = File("${folder.path}/${sound.file}");
+    });
+
+    AppliedChange add(String from) => store.apply(
+      StudioChange(
+        [RowEdit.sound(sound.hash, sound)],
+        audio: {sound.hash: from},
+      ),
+      folder: folder.path,
+    );
+
+    test("takes the place of a damaged file of its name", () {
+      target
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync([]);
+
+      add(source.path);
+
+      expect(
+        target.sha256Hex,
+        sound.hash,
+        reason: "a copy that broke off should not pass for the sound",
+      );
+    });
+
+    test("is refused when it is not the sound that was measured", () {
+      final cut = File("${folder.path}/cut.wav")
+        ..writeAsBytesSync(source.readAsBytesSync().sublist(0, 100));
+
+      expect(
+        () => add(cut.path),
+        throwsA(isA<FileSystemException>()),
+        reason: "a caller removes its recording once the sound is saved",
+      );
+      expect(
+        (store.sounds.isEmpty, target.existsSync()),
+        (true, false),
+        reason: "nothing of a sound that did not arrive should be left",
+      );
+      expect(
+        [
+          if (target.parent.existsSync())
+            for (final file in target.parent.listSync()) file.path,
+        ],
+        isEmpty,
+        reason: "a half copy should not be left either",
+      );
+    });
+  });
+
+  test("a prune removes the audio of what it removed, and nothing a row "
+      "names by then", () {
+    final gone = wav("gone");
+    final kept = wav("kept again");
+    final sounds = [take(gone), take(kept)];
+    store.apply(
+      StudioChange(
+        [for (final sound in sounds) RowEdit.sound(sound.hash, sound)],
+        audio: {sounds.first.hash: gone.path, sounds.last.hash: kept.path},
+      ),
+      folder: folder.path,
+    );
+    final other = StudioStore.open(store.path);
+    addTearDown(other.close);
+
+    final pruned = store.prune((held) {
+      final planned = held.pruning;
+      return StudioChange([
+        ...planned.edits,
+        RowEdit(
+          StudioTable.notes,
+          ["1"],
+          StudioNote(
+            id: "1",
+            key: "Launch/intro",
+            sounds: [sounds.last.hash],
+          ).toRow(),
+        ),
+        RowEdit.sound(sounds.last.hash, sounds.last),
+      ]);
+    }, folder: folder.path);
+
+    expect(
+      [for (final sound in pruned) sound.hash],
+      [sounds.first.hash],
+      reason: "only a sound the file no longer holds is removed",
+    );
+    expect(
+      [
+        for (final sound in sounds)
+          File("${folder.path}/${sound.file}").existsSync(),
+      ],
+      [false, true],
+      reason: "the audio should go with its row, and stay with it",
+    );
+  });
+
+  test("a change of thousands of settings is written at once", () {
+    final cells = [
+      for (var at = 0; at < 5000; at++)
+        StudioSetting.hold.on("Launch/stage$at"),
+    ];
+    final watch = Stopwatch()..start();
+    store.apply(
+      StudioChange([for (final cell in cells) RowEdit.cell(cell, 2.seconds)]),
+    );
+    watch.stop();
+    expect(
+      store.settings.cells,
+      hasLength(5000),
+      reason: "every setting should be written",
+    );
+    expect(
+      watch.elapsed,
+      lessThan(5.seconds),
+      reason: "every other writer waits meanwhile",
     );
   });
 }

@@ -5,10 +5,12 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/deck/deck_report.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
+import "package:presentor_cli/src/studio/studio_git_setup.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -36,14 +38,16 @@ const _timeline = <String, Object?>{
     "Launch/fall/bounce#1/drop": {"name": "pop", "importance": "normal"},
   },
   "unreached": <String, Object?>{},
+  "namedSounds": <Object?>[],
   "unreachedClips": <Object?>[],
 };
 
 /// A made up sound of the folder's library called [name], whose hash is
-/// made of its name.
-StudioSound _pop(String name) => StudioSound(
+/// made of [audio], its name without one.
+StudioSound _pop(String name, {String? audio}) => StudioSound(
   hash: [
-    for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
+    for (final unit in (audio ?? name).codeUnits)
+      unit.toRadixString(16).padLeft(2, "0"),
   ].join().padRight(64, "0").substring(0, 64),
   name: name,
   format: "wav",
@@ -87,17 +91,12 @@ extension on StudioClip {
 
 void main() {
   late Directory scratch;
-  late String driver;
+  late Map<String, String> installed;
   final tones = <StudioSound, File>{};
 
   setUpAll(() {
     scratch = Directory.systemTemp.createTempSync("clips_git");
-    final built = p.join(scratch.path, "presentor");
-    final compiled = Process.runSync(dartExecutable, [
-      ...["build", "cli", "-t", "bin/presentor.dart", "-o", built],
-    ]);
-    if (compiled.exitCode != 0) throw StateError("${compiled.stderr}");
-    driver = "${p.join(built, "bundle", "bin", "presentor")} studio merge";
+    installed = buildPresentor(scratch);
   });
   tearDownAll(() => scratch.deleteSync(recursive: true));
 
@@ -121,8 +120,18 @@ void main() {
   late Directory root;
   late Talk talk;
 
-  ProcessResult git(List<String> arguments) =>
-      Process.runSync("git", arguments, workingDirectory: root.path);
+  ProcessResult git(List<String> arguments) => Process.runSync(
+    "git",
+    arguments,
+    workingDirectory: root.path,
+    environment: installed,
+  );
+
+  void make(List<String> arguments) {
+    final made = git(arguments);
+    if (made.exitCode == 0) return;
+    throw StateError("git ${arguments.join(" ")}: ${made.stderr}");
+  }
 
   File audioOf(StudioSound sound) =>
       File(p.join(talk.package.path, sound.file));
@@ -164,25 +173,26 @@ void main() {
       ["init", "-q", "-b", "main"],
       ["config", "user.email", "studio@example.com"],
       ["config", "user.name", "studio"],
-      ["config", "merge.presentor-studio.driver", "$driver %O %A %B %P"],
+      for (final MapEntry(:key, :value) in studioGitConfig().entries)
+        ["config", key, value],
     ]) {
-      git(arguments);
+      make(arguments);
     }
-    File(p.join(root.path, ".gitattributes")).writeAsStringSync(
-      "studio.db -text merge=presentor-studio\n*.wav -text\n",
-    );
+    File(
+      p.join(root.path, ".gitattributes"),
+    ).writeAsStringSync("$studioAttributes\n$libraryAttributes\n*.wav -text\n");
     apply(base);
-    git(["add", "."]);
-    git(["commit", "-qm", "base"]);
-    git(["checkout", "-qb", "theirs"]);
+    make(["add", "."]);
+    make(["commit", "-qm", "base"]);
+    make(["checkout", "-qb", "theirs"]);
     apply(theirs);
-    git(["add", "-A"]);
-    git(["commit", "-qm", "theirs"]);
-    git(["checkout", "-q", "main"]);
+    make(["add", "-A"]);
+    make(["commit", "-qm", "theirs"]);
+    make(["checkout", "-q", "main"]);
     apply(ours);
-    git(["add", "-A"]);
-    git(["commit", "-qm", "ours"]);
-    if (meet == _Meet.rebase) git(["checkout", "-q", "theirs"]);
+    make(["add", "-A"]);
+    make(["commit", "-qm", "ours"]);
+    if (meet == _Meet.rebase) make(["checkout", "-q", "theirs"]);
     final met = git(meet.arguments);
     expect(
       met.exitCode == 0,
@@ -194,40 +204,34 @@ void main() {
     return "${met.stdout}${met.stderr}";
   }
 
-  /// The commands the merge printed for [side], `take theirs` or
-  /// `keep ours`, in the order of its conflicts.
-  List<String> printed(String output, String side) => [
-    for (final line in LineSplitter.split(output))
-      if (line.trim().startsWith("$side:"))
-        line.trim().substring(side.length + 1).trim(),
-  ];
+  /// The commands the merge printed for [side], `Use theirs` or `Use ours`,
+  /// in the order of its conflicts. Ours is what the file holds after a
+  /// merge, so where no command writes it, it is under
+  /// `Keep current version`.
+  List<String> printed(String output, String side) {
+    final lines = LineSplitter.split(output).toList();
+    return [
+      for (final (index, line) in lines.indexed)
+        if (line == "  $side" ||
+            side == "Use ours" && line == "  Keep current version")
+          lines[index + 1].trim(),
+    ];
+  }
 
   /// Runs `presentor studio` with [words] in this process, with a timeline
   /// of [_timeline], in the repository, and returns its exit code.
   Future<int> studio(List<String> words) async {
-    exitCode = 0;
-    final previous = Directory.current;
-    Directory.current = root;
-    try {
-      await runStudio(
+    failedWith = 0;
+    await IOOverrides.runZoned(
+      (() => runStudio(
         words,
         folder: TalksFolder.read(root.path),
-        timeline: (_) async {
-          final out = Directory(p.join(scratch.path, "timeline"))
-            ..createSync(recursive: true);
-          File(
-            p.join(out.path, "report.json"),
-          ).writeAsStringSync(jsonEncode(_timeline));
-          File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
-          return out;
-        },
-      );
-    } finally {
-      Directory.current = previous;
-    }
-    final code = exitCode;
-    exitCode = 0;
-    return code;
+        timeline: (_) async =>
+            const DeckReport(text: "timeline\n", json: _timeline),
+      )).coded,
+      getCurrentDirectory: () => root,
+    );
+    return failedWith;
   }
 
   /// Runs [command] as printed, each part of an `&&` chain in turn:
@@ -241,12 +245,14 @@ void main() {
       }
       return;
     }
-    final words = _argv(command);
+    final words = shellWords(command);
     if (words.take(2).join(" ") != "presentor studio") {
-      final result = Process.runSync("/bin/sh", [
-        "-c",
-        command,
-      ], workingDirectory: root.path);
+      final result = Process.runSync(
+        posixShell,
+        ["-c", command],
+        workingDirectory: root.path,
+        environment: installed,
+      );
       expect(result.exitCode, 0, reason: "$command: ${result.stderr}");
       return;
     }
@@ -264,14 +270,24 @@ void main() {
     expect(
       output,
       allOf(
-        contains("both sides of the ${how.meeting.word}"),
-        contains("ours (${how.meeting.ours})"),
-        contains("theirs (${how.meeting.theirs})"),
+        contains("Choose a version for each item in "),
+        contains("ours = ${how.meeting.ours}\n"),
+        contains("theirs = ${how.meeting.theirs}\n"),
       ),
       reason: "the report should name the ${how.name} and what each side is",
     );
     final commands = printed(output, side);
     expect(commands, isNotEmpty, reason: "the merge should print $side");
+    var settled = talk.readStudio((store) => store.rows);
+    for (final conflict in settled.conflicts) {
+      settled = settled
+          .apply(
+            side == "Use theirs"
+                ? conflict.taking(conflict.theirs, rows: settled)
+                : conflict.keepingIn(settled),
+          )
+          .rows;
+    }
     for (final command in commands) {
       expect(
         command,
@@ -290,13 +306,18 @@ void main() {
           "leave every row readable",
     );
     expect(
+      talk.readStudio((store) => store.rows),
+      settled,
+      reason: "the printed commands should write what Studio writes for $side",
+    );
+    expect(
       await studio(["check", "intro"]),
       0,
       reason: "check should pass once every conflict is resolved",
     );
     final closing = [
       for (final line in LineSplitter.split(output))
-        if (line.startsWith("Then: ")) line.substring("Then: ".length),
+        if (line.startsWith("git add ")) line,
     ];
     expect(
       closing,
@@ -389,6 +410,16 @@ void main() {
     if (row != null) store.apply(StudioChange([RowEdit.clip(row.id, row)]));
   });
 
+  /// The side that changes the folder's sound library by [edits].
+  _Side shelving(List<RowEdit> edits) => side((_) {
+    StudioStore.create(
+        TalksFolder.read(root.path).libraryFile,
+        schema: StudioSchema.library,
+      )
+      ..apply(StudioChange(edits))
+      ..close();
+  });
+
   /// The side that writes the pick row [row].
   _Side picking(StudioClip row) =>
       side((store) => store.apply(StudioChange([RowEdit.clip(row.id, row)])));
@@ -405,12 +436,71 @@ void main() {
   /// What `presentor studio` with [words] prints to stderr, and its exit
   /// code.
   Future<(int, String)> errorsOf(List<String> words) async {
-    final errors = StringBuffer();
+    final errors = <String>[];
     final code = await IOOverrides.runZoned(
       () => studio(words),
-      stderr: () => _Buffer(errors),
+      stderr: () => CapturedStdout(errors),
     );
-    return (code, "$errors");
+    return (code, errors.join());
+  }
+
+  for (final how in _Meet.values) {
+    test("a ${how.name} of two sound libraries leaves nothing to choose", () {
+      final [a, b, c] = _pops;
+      final byOurs = _pop("called by ours", audio: "shared");
+      final byTheirs = _pop("called by theirs", audio: "shared");
+      meet(
+        how,
+        withPops(),
+        shelving([
+          RowEdit.sound(byOurs.hash, byOurs),
+          RowEdit.group("whoosh", byOurs.hash),
+          RowEdit.group("pop", a.hash, into: false),
+          RowEdit.group("pop", c.hash, into: false),
+          RowEdit.group("whoosh", c.hash),
+        ]),
+        shelving([
+          RowEdit.sound(byOurs.hash, byTheirs),
+          RowEdit.group("click", byOurs.hash),
+          RowEdit.group("pop", b.hash, into: false),
+          RowEdit.group("pop", c.hash, into: false),
+          RowEdit.group("click", c.hash),
+        ]),
+        clean: true,
+      );
+      final (library, conflicts) = StudioStore.read(
+        TalksFolder.read(root.path).libraryFile,
+        (store) => (store.library, store.conflicts),
+        schema: StudioSchema.library,
+      );
+      expect(
+        conflicts,
+        isEmpty,
+        reason: "a library should never hold a conflict",
+      );
+      expect(
+        library.sounds[byOurs.hash],
+        byOurs,
+        reason: "audio both sides named should keep the name in use",
+      );
+      expect(
+        library.sounds.keys,
+        unorderedEquals([a.hash, b.hash, c.hash, byOurs.hash]),
+        reason: "every sound of either side should stay",
+      );
+      expect(
+        {
+          for (final MapEntry(key: kind, value: sounds)
+              in library.groups.entries)
+            kind: {for (final sound in sounds) sound.hash},
+        },
+        {
+          "whoosh": {byOurs.hash, c.hash},
+          "click": {byOurs.hash, c.hash},
+        },
+        reason: "every change of a group on either side should be there",
+      );
+    });
   }
 
   test("the same audio added on two branches is one sound, and no "
@@ -577,7 +667,7 @@ void main() {
     }, timeout: Timeout(3.minutes));
 
     group("every printed command resolves its conflict in a ${how.name}", () {
-      for (final pick in ["take theirs", "keep ours"]) {
+      for (final pick in ["Use theirs", "Use ours"]) {
         test("a setting both sides changed: $pick", () async {
           final output = meet(
             how,
@@ -619,7 +709,7 @@ void main() {
                 "Launch/intro",
               ),
             ),
-            pick == "take theirs" ? isNull : 2.seconds,
+            pick == "Use theirs" ? isNull : 2.seconds,
             reason: "the file should hold the side $pick chose",
           );
         }, timeout: Timeout(3.minutes));
@@ -651,7 +741,7 @@ void main() {
 
           expect(
             talk.readStudio((store) => store.clips.single.gain),
-            pick == "take theirs" ? -9.0 : -3.0,
+            pick == "Use theirs" ? -9.0 : -3.0,
             reason: "the clip should have the gain of the side $pick chose",
           );
         }, timeout: Timeout(3.minutes));
@@ -674,7 +764,7 @@ void main() {
 
             await resolveAll(how, output, pick);
 
-            final kept = (pick == "take theirs") == (removed == "ours");
+            final kept = (pick == "Use theirs") == (removed == "ours");
             expect(
               talk.readStudio(
                 (store) => [
@@ -712,7 +802,7 @@ void main() {
 
             await resolveAll(how, output, pick);
 
-            final chosen = pick == "take theirs" ? theirs : ours;
+            final chosen = pick == "Use theirs" ? theirs : ours;
             expect(
               talk.readStudio(
                 (store) => [
@@ -722,14 +812,22 @@ void main() {
               [(chosen.sound, chosen.gain)],
               reason: "the pick should hold the side $pick chose",
             );
-            exitCode = 0;
-            await runSounds(["prune"], folder: TalksFolder.read(root.path));
+            failedWith = 0;
+            await (() => runSounds(
+              ["prune", "--yes"],
+              folder: TalksFolder.read(root.path),
+              timeline: (_) async => const DeckReport(
+                json: {
+                  "talks": {"intro": _timeline},
+                },
+              ),
+            )).coded();
             expect(
-              exitCode,
+              failedWith,
               0,
               reason: "prune should run once the pick conflict is resolved",
             );
-            exitCode = 0;
+            failedWith = 0;
           }, timeout: Timeout(3.minutes));
         }
 
@@ -766,7 +864,7 @@ void main() {
           );
           await resolveAll(how, output, pick);
 
-          final kept = pick == "take theirs" ? theirs : ours;
+          final kept = pick == "Use theirs" ? theirs : ours;
           expect(
             talk.readStudio(
               (store) => [
@@ -830,37 +928,11 @@ void main() {
                 for (final clip in store.clips) (clip.played, clip.cutOut),
               ],
             ),
-            [if (pick == "take theirs") (long, 1500.ms) else (short, null)],
+            [if (pick == "Use theirs") (long, 1500.ms) else (short, null)],
             reason: "the clip should be one side's whole clip",
           );
         }, timeout: Timeout(3.minutes));
       }
     });
   }
-}
-
-/// The arguments a POSIX shell splits [command] into, without running it.
-List<String> _argv(String command) {
-  final result = Process.runSync("/bin/sh", [
-    "-c",
-    "set -- $command; for a; do printf '%s\\0' \"\$a\"; done",
-  ]);
-  final out = result.stdout as String;
-  return out.split("\u0000")..removeLast();
-}
-
-/// A [Stdout] that writes into [buffer].
-class _Buffer implements Stdout {
-  _Buffer(this.buffer);
-
-  final StringBuffer buffer;
-
-  @override
-  void write(Object? object) => buffer.write(object);
-
-  @override
-  void writeln([Object? object = ""]) => buffer.writeln(object);
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
 }

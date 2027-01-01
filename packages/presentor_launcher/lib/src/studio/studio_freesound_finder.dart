@@ -1,4 +1,5 @@
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/freesound_finder.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
@@ -6,7 +7,7 @@ import "package:presentor_launcher/src/studio/studio_sound_ideas.dart";
 
 /// The search of Freesound in a studio: a result is heard at the level it
 /// would play at once placed, with the slide when the studio tries sounds
-/// ([StudioEditing.triesSounds]), and an added one goes to the sound library
+/// ([StudioAuditioning.triesSounds]), and an added one goes to the sound library
 /// of the folder.
 class StudioFreesound extends FreesoundFinder {
   StudioFreesound._(

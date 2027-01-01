@@ -43,12 +43,12 @@ class _Linked extends Slide {
   Widget build(BuildContext context) => const SizedBox.expand();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref.all([
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield [
         for (final actor in [_board, _a, _b])
           actor.fadeIn(duration: Duration.zero),
-      ]);
+      ].all();
     });
   }
 }
@@ -68,8 +68,8 @@ class _Still extends Slide {
   Widget build(BuildContext context) => Stack(children: [child]);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 

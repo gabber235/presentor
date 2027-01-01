@@ -31,14 +31,16 @@ class _Launch extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.beat("rise", 400.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield ref.beat("rise", 400.ms, (time) => _height(1.0, time));
     });
-    yield* ref.stage("fall", (ref) sync* {
-      yield ref.loopScript("bounce", (ref) sync* {
-        yield* ref.beat("drop", 300.ms, (time) => _height(0.0, time));
-      });
+    yield ref.stage("fall", (ref) sync* {
+      yield fork(
+        ref.loop("bounce", (ref) sync* {
+          yield ref.beat("drop", 300.ms, (time) => _height(0.0, time));
+        }),
+      );
     });
   }
 }
@@ -58,16 +60,18 @@ class _Relay extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("hops", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("hops", (ref) sync* {
       ref.set(_clock.speed, 1.0);
-      yield* ref.waitFor(50.ms);
-      yield ref.loopScript("hop", times: 12, (ref) sync* {
-        final next = ref.read(_clock) + .05;
-        yield* ref.waitUntil(() => ref.read(_clock) >= next);
-        yield* ref.beat("hop", 50.ms, Choreographer.wait);
-      });
-      yield* ref.waitFor(2.seconds);
+      yield wait(50.ms);
+      yield fork(
+        ref.loop("hop", times: 12, (ref) sync* {
+          final next = ref.read(_clock) + .05;
+          yield waitUntil((_) => ref.read(_clock) >= next);
+          yield ref.beat("hop", 50.ms, wait);
+        }),
+      );
+      yield wait(2.seconds);
     });
   }
 }
@@ -77,7 +81,7 @@ List<StudioClip> _none(StudioSound tick) => const [];
 const _fps = 30;
 
 /// One frame of the film: whole frames of the animator, as the film ticks.
-final _frame = Animator.timeOf(Animator.framesPerSecond ~/ _fps);
+final _frame = (framesPerSecond ~/ _fps).frames;
 
 /// The tones a test films with, made by ffmpeg into this folder.
 extension on Directory {
@@ -88,6 +92,7 @@ extension on Directory {
     required int hertz,
     required Duration length,
     double? volume,
+    String? codec,
   }) {
     final file = File("$path/$name");
     final result = Process.runSync("ffmpeg", [
@@ -96,6 +101,7 @@ extension on Directory {
       "sine=frequency=$hertz:sample_rate=48000:"
           "duration=${length.inMicroseconds / 1000000}",
       if (volume != null) ...["-af", "volume=$volume"],
+      if (codec != null) ...["-c:a", codec],
       file.path,
     ]);
     if (result.exitCode != 0) throw StateError("ffmpeg: ${result.stderr}");
@@ -109,6 +115,7 @@ extension on Directory {
     required int hertz,
     required Duration length,
     double? volume,
+    String? codec,
   }) {
     final made = Directory("$path/made")..createSync(recursive: true);
     final file = made.tone(
@@ -116,6 +123,7 @@ extension on Directory {
       hertz: hertz,
       length: length,
       volume: volume,
+      codec: codec,
     );
     final sound = StudioSound(
       hash: sha256.convert(file.readAsBytesSync()).toString(),
@@ -355,6 +363,67 @@ void main() {
         reason: "The attack of hit $i should stay on its original clock",
       );
     }
+  });
+
+  test("a film mixes its beds as they were played", () async {
+    final fire = talk.sound("fire", hertz: 300, length: 1.seconds);
+    final calm = talk.sound("calm", hertz: 700, length: 8.seconds);
+    final song = talk.sound("song", hertz: 1500, length: 8.seconds);
+    final target = File("${talk.path}/beds.mkv");
+    final video = await Process.run("ffmpeg", [
+      ...["-loglevel", "error", "-f", "lavfi", "-i", "color=s=16x16:r=1:d=6"],
+      ...["-c:v", "ffv1", target.path],
+    ]);
+    expect(
+      video.exitCode,
+      0,
+      reason: "A silent master should be available for the test",
+    );
+    BedSelection playing(StudioSound sound) => BedSelection(
+      sound.name,
+      BedProgram.loop(BedSource(sound, gain: -12)),
+      fade: 1.seconds,
+    );
+    final ambience = BedLane("ambience")
+      ..select(playing(fire), at: Duration.zero);
+    final music = BedLane("music")
+      ..select(playing(calm), at: Duration.zero)
+      ..select(playing(song), at: 4000.ms)
+      ..select(playing(calm), at: 4400.ms);
+    await mixFilm(
+      target,
+      const [],
+      folders: AudioFolders(talk: talk.path, library: talk.path),
+      length: 6.seconds,
+      beds: [ambience, music].mixFrom(2.seconds, until: 8.seconds),
+    );
+
+    double near(double hertz, Duration at) =>
+        target.loudnessNear(hertz.round(), from: at - 50.ms, to: at + 50.ms);
+    for (final at in [500.ms, 2300.ms, 5500.ms]) {
+      expect(
+        near(300, at) - near(300, 1.seconds),
+        closeTo(0, .6),
+        reason: "the fire should burn on at $at",
+      );
+    }
+    final full = near(700, 1.seconds);
+    for (final at in [2200.ms, 2350.ms, 2700.ms, 3100.ms]) {
+      final level = music
+          .partsIn(at + 2.seconds, at + 2.seconds + 1.ms)
+          .firstWhere((part) => part.source.sound == calm)
+          .levelAt(at + 2.seconds);
+      expect(
+        near(700, at) - full,
+        closeTo(20 * log(level) / ln10, .8),
+        reason: "the calm piece should be at $level of its volume at $at",
+      );
+    }
+    expect(
+      near(1500, 5.seconds),
+      closeTo(near(1500, 1.seconds), 1),
+      reason: "the song should be as absent as before it was asked for",
+    );
   });
 
   test(
@@ -638,6 +707,84 @@ void main() {
       mp4.loudnessNear(2000, from: 200.ms, to: 260.ms),
       greaterThan(-40),
       reason: "the tone should be heard where its clip starts",
+    );
+  });
+
+  testWidgets("film plays a stretched WAV of a compressed kind", (
+    tester,
+  ) async {
+    final slow = talk.sound(
+      "slow",
+      hertz: 2000,
+      length: 200.ms,
+      volume: 0.5,
+      codec: "pcm_mulaw",
+    );
+    StudioStore.create(studio)
+      ..apply(
+        StudioChange([
+          RowEdit.clip(
+            "slow",
+            StudioClip(
+              id: "slow",
+              track: ClipTrack.sound,
+              key: "Launch/intro",
+              sound: TalkSound(slow),
+              offset: 200.ms,
+              fit: ClipFit.stretch,
+              length: 400.ms,
+            ),
+          ),
+        ]),
+      )
+      ..close();
+
+    await film(tester, "slow.mp4");
+
+    expect(
+      File(
+        "${talk.path}/slow.mp4",
+      ).loudnessNear(2000, from: 450.ms, to: 550.ms),
+      greaterThan(-40),
+      reason: "the tone should still be heard past its own 200 ms",
+    );
+  });
+
+  testWidgets("a film whose sound fails leaves the last good one", (
+    tester,
+  ) async {
+    voiceAndTicks();
+    final good = File("${talk.path}/talk.mp4")
+      ..writeAsStringSync("the last good film");
+    for (final sound in Directory("${talk.path}/audio").listSync()) {
+      File(sound.path).writeAsStringSync("not a sound");
+    }
+    final before = talk.listSync().map((entry) => entry.path).toSet();
+
+    Object? failure;
+    try {
+      await film(tester, "talk.mp4");
+    } on StateError catch (error) {
+      failure = error;
+    }
+    expect(
+      "$failure",
+      contains("ffmpeg could not mix the film"),
+      reason: "A film without its sound is no film",
+    );
+    expect(
+      good.readAsStringSync(),
+      "the last good film",
+      reason: "The film that was there should stay until a whole one is done",
+    );
+    expect(
+      talk
+          .listSync()
+          .map((entry) => entry.path)
+          .where((path) => !path.endsWith("out_talk.mp4"))
+          .toSet(),
+      before,
+      reason: "Nothing of the failed film should be left next to it",
     );
   });
 

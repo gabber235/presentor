@@ -5,14 +5,20 @@ version: 1.0.0+1
 
 environment:
   sdk: ^3.10.0
-  flutter: ">=3.50.0"
+  flutter: ">=3.50.0 <3.51.0"
 
 resolution: workspace
 
 dependencies:
+  a_light_on_the_water:
+    path: ../../examples/a_light_on_the_water
+  fold_in_half:
+    path: ../../examples/fold_in_half
   flutter:
     sdk: flutter
   material_ui: ^1.11.0
+  moon_thief:
+    path: ../../examples/moon_thief
   presentor:
     path: ../../
   presentor_banner:
@@ -23,8 +29,12 @@ dependencies:
     path: ../../examples/presentor_tour
   starlink:
     path: ../../examples/starlink
+  traffic_jam:
+    path: ../../examples/traffic_jam
 
 dev_dependencies:
+  presentor_cli:
+    path: ../../packages/presentor_cli
   presentor_test:
     path: ../../packages/presentor_test
   flutter_test:

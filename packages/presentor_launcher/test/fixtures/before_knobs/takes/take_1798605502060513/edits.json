@@ -1,0 +1,21 @@
+{
+  "presentorTakeEdits": 1,
+  "take": "take_1798605502060513",
+  "records": 25,
+  "revision": 1,
+  "steps": [
+    [
+      {
+        "edit": "replaceOutcome",
+        "outcome": "take_1798605502060513/11",
+        "result": {
+          "award": 1,
+          "question": "one",
+          "player": "p2",
+          "points": 7
+        }
+      }
+    ]
+  ],
+  "undone": []
+}

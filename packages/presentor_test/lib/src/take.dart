@@ -7,6 +7,7 @@ import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/src/view_size.dart";
 
 /// One slide of a deck, shown on its own at any moment of its animation:
 /// the core of tools that look at a slide over time, such as films, layout
@@ -29,9 +30,19 @@ class Take {
     this.slide,
     this.brightness,
     this.playthrough,
+    this.use,
+    this._scale,
   );
 
   final WidgetTester _tester;
+
+  /// What the moments are shown for: each by itself, or as the frames of a
+  /// film one after the other.
+  final DrawnFor use;
+
+  /// The largest scale a picture was made at, which what draws pictures of its
+  /// own goes by.
+  double _scale;
 
   /// The deck the slide belongs to.
   final Deck deck;
@@ -77,7 +88,7 @@ class Take {
   );
 
   /// Shows [stage] [time] after next was pressed for it, rounded to the
-  /// frame grid ([Animator.onFrame]): the nearest moment a sixtieth of a
+  /// frame grid ([FrameTime.onFrame]): the nearest moment a sixtieth of a
   /// second apart, which [time] then reports.
   ///
   /// A stage past the end of the slide shows its last stage. A time past the
@@ -90,7 +101,7 @@ class Take {
     // shows. Off the grid every seek plays the slide again from its first
     // stage, so a take that looks at a stage every few hundred milliseconds
     // would cost seconds per look instead of milliseconds.
-    _time = Animator.onFrame(time);
+    _time = time.onFrame;
     await _repeatable(_show);
     _knobsRead.addAll(knobSettings.map((knob) => knob.name));
   }
@@ -113,10 +124,14 @@ class Take {
   RenderRepaintBoundary get canvas =>
       _tester.renderObject<RenderRepaintBoundary>(find.byKey(stillKey));
 
+  /// The element of [canvas], for tools that walk the widgets on screen.
+  Element get canvasElement => _tester.element(find.byKey(stillKey));
+
   /// The moment shown now as a PNG of the canvas drawn at [scale].
   Future<Uint8List> png({double scale = 0.5}) async {
+    await _readyFor(scale);
     final bytes = await _tester.runAsync(() async {
-      final image = await canvas.toImage(pixelRatio: scale);
+      final image = await _draw(scale);
       try {
         final data = await image.toByteData(format: ui.ImageByteFormat.png);
         return data!.buffer.asUint8List();
@@ -126,6 +141,24 @@ class Take {
     });
     return bytes!;
   }
+
+  /// The moment shown now as a picture of the canvas drawn at [scale], which
+  /// the caller disposes.
+  Future<ui.Image> image({double scale = 0.5}) async {
+    await _readyFor(scale);
+    return (await _tester.runAsync(() => _draw(scale)))!;
+  }
+
+  /// Waits until the slide is ready for a picture at [scale].
+  Future<void> _readyFor(double scale) async {
+    if (scale > _scale) {
+      _scale = scale;
+      await _repeatable(_show);
+    }
+    await _tester.waitUntilReady(canvas);
+  }
+
+  Future<ui.Image> _draw(double scale) => canvas.toImage(pixelRatio: scale);
 
   R _repeatable<R>(R Function() body) => deck.repeatable(slide, body);
 
@@ -137,7 +170,10 @@ class Take {
         time: _time,
         playthrough: playthrough,
         brightness: brightness,
+        use: use,
+        scale: _scale,
       ),
+      duration: use == DrawnFor.film ? 1.frames : null,
     );
     // The slide shows its stage from the first frame.
     _tester.takeOverflow();
@@ -154,8 +190,11 @@ const stillKey = ValueKey("presentor still");
 extension DeckStills on Deck {
   /// Slide [slide] as an app of its own, at [stage] and [time] as
   /// [buildSlide] shows it, drawn [brightness], with live content
-  /// ([LiveOnly]) replaced by its placeholder, inside a [RepaintBoundary]
-  /// keyed [stillKey]. With [fit], the canvas is scaled to fit the view.
+  /// ([LiveOnly]) replaced by its placeholder and the secrets of a deck
+  /// with [Deck.secrets] hidden ([Secret]), inside a [RepaintBoundary]
+  /// keyed [stillKey]. With [fit], the canvas is scaled to fit the view. [use]
+  /// says whether it is a picture by itself or a frame of a film, and [scale]
+  /// how many dots it gets for a pixel of the slide ([DrawingFor.scale]).
   Widget still(
     int slide, {
     required Brightness brightness,
@@ -165,6 +204,8 @@ extension DeckStills on Deck {
     Playthrough? playthrough,
     ValueChanged<int>? onSettled,
     bool fit = false,
+    DrawnFor use = DrawnFor.still,
+    double? scale,
   }) {
     final content = LiveMode(
       enabled: false,
@@ -186,7 +227,11 @@ extension DeckStills on Deck {
       theme: themeFor(brightness),
       home: RepaintBoundary(
         key: stillKey,
-        child: fit ? FittedBox(child: content) : content,
+        child: DrawingFor(
+          use,
+          scale: scale,
+          child: fit ? FittedBox(child: content) : content,
+        ),
       ),
     );
   }
@@ -214,18 +259,86 @@ extension StillTester on WidgetTester {
     throw error;
   }
 
-  /// Waits until every [Image] on screen has been decoded.
-  Future<void> loadImages() async {
+  /// Waits until every [Image] on screen has been decoded, at most [limit].
+  ///
+  /// A picture from a file is read while real time passes, and what comes of
+  /// it only reaches the slide in the time of the test, so the two take turns
+  /// until every picture is there. Throws a [StateError] that names the ones
+  /// that are not.
+  Future<void> loadImages({
+    Duration limit = const Duration(seconds: 20),
+  }) async {
     final images = find.byType(Image, skipOffstage: false).evaluate().toList();
     if (images.isEmpty) return;
-    await runAsync(() async {
-      for (final element in images) {
-        final image = element.widget as Image;
-        await precacheImage(image.image, element);
+    final waiting = <ImageProvider>{};
+    final streams = <(ImageStream, ImageStreamListener)>[];
+    final failed = <String>[];
+    for (final element in images) {
+      final image = element.widget as Image;
+      final provider = image.image;
+      final stream = provider.resolve(createLocalImageConfiguration(element));
+      final listener = ImageStreamListener(
+        (info, _) {
+          info.dispose();
+          waiting.remove(provider);
+        },
+        onError: (error, _) {
+          waiting.remove(provider);
+          if (image.errorBuilder == null) failed.add("$provider: $error");
+        },
+      );
+      waiting.add(provider);
+      stream.addListener(listener);
+      streams.add((stream, listener));
+    }
+    try {
+      final since = Stopwatch()..start();
+      while (waiting.isNotEmpty) {
+        if (since.elapsed > limit) {
+          throw StateError(
+            "The slide still waits for ${waiting.join(" and ")} after "
+            "${since.elapsed.inSeconds} seconds",
+          );
+        }
+        await runAsync(() => Future<void>.delayed(1.ms));
+        await pump();
       }
-    });
+    } finally {
+      for (final (stream, listener) in streams) {
+        stream.removeListener(listener);
+      }
+    }
+    if (failed.isNotEmpty) {
+      takeException();
+      throw StateError(
+        "The slide shows a picture that does not load: "
+        "${failed.join(" and ")}",
+      );
+    }
     await pump();
     takeOverflow();
+  }
+}
+
+/// Waits for what takes a while to show.
+extension ReadyTester on WidgetTester {
+  /// Shows frames until everything in [slide] is ready ([GettingReady]).
+  /// Throws a [NotReady] once it has come no further for [limit], or when
+  /// something in it cannot show what it should.
+  Future<void> waitUntilReady(
+    RenderObject slide, {
+    Duration limit = ReadyWait.patience,
+  }) async {
+    final wait = ReadyWait(slide, limit: limit);
+    try {
+      while (wait.goesOn()) {
+        await runAsync(() => Future<void>.delayed(1.ms));
+        await pump();
+      }
+    } on NotReady {
+      takeException();
+      rethrow;
+    }
   }
 }
 
@@ -238,18 +351,20 @@ extension DeckTakes on WidgetTester {
   ///
   /// Takes of the same deck with equal overrides start from one play of it
   /// ([Playthrough.shared]), so the deck is played through only once. A
-  /// [playthrough] given here replaces that play and [overrides].
+  /// [playthrough] given here replaces that play and [overrides]. With [use]
+  /// the moments are drawn as the frames of a film. Give the largest [scale] of
+  /// its pictures ([Take.png]) with it, so that they are as sharp from the first
+  /// one on.
   Future<Take> take(
     Deck deck,
     int slide, {
     Brightness brightness = Brightness.light,
     Overrides? overrides,
     Playthrough? playthrough,
+    DrawnFor use = DrawnFor.still,
+    double scale = 1,
   }) async {
-    view
-      ..physicalSize = deck.canvasSize
-      ..devicePixelRatio = 1;
-    addTearDown(view.reset);
+    sizeView(deck.canvasSize);
     final take = Take._(
       this,
       deck,
@@ -260,6 +375,8 @@ extension DeckTakes on WidgetTester {
             deck.slides,
             overrides: deck.playedOverrides.merge(overrides ?? Overrides.none),
           ),
+      use,
+      scale,
     );
     await take.seek(stage: 0);
     return take;

@@ -10,7 +10,7 @@ import "package:presentor/presentor.dart";
 /// borrows and that is never a hold, and at [step] when it has no plan
 /// either. The presentation plays the deck through with that pacing, so
 /// next is pressed where each [ScriptStep.length] of its play says, on the
-/// same whole frame ([Animator.frameOf]), and a film shows every press
+/// same whole frame ([FrameTime.inFrames]), and a film shows every press
 /// there. A
 /// stage whose animation is still playing at that moment advances as soon
 /// as it waits for input. The presenter can still press next and back; the

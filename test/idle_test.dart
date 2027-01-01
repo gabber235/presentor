@@ -15,12 +15,12 @@ class _TwoStageSlide extends Slide {
   String get id => "_TwoStageSlide";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(_progress(1, 1.seconds, curve: Curves.linear));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _progress(1, 1.seconds, curve: Curves.linear);
     });
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_progress(2, 1.seconds, curve: Curves.linear));
+    yield ref.stage("two", (ref) sync* {
+      yield _progress(2, 1.seconds, curve: Curves.linear);
     });
   }
 
@@ -41,8 +41,8 @@ class _CountdownSlide extends Slide {
   final bool shown;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
       yield* ref.countdown(1.minutes, signal: _countdown);
     });
   }

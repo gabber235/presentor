@@ -1,16 +1,19 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 final _startedAt = Signal<Duration?>.constant(null, debugLabel: "started_at");
 
 /// Writes when the stage the script plays began into [_startedAt].
-class _StampFrame extends FramePerformer {
+class _StampFrame extends ContextScript {
   const _StampFrame();
 
   @override
-  void apply(AnimationRef ref) =>
-      ref.set(_startedAt, ref.animator.stageStartedAt);
+  Script resolve(AnimationRef ref) {
+    ref.set(_startedAt, ref.animator.stageStartedAt);
+    return nextFrame;
+  }
 }
 
 /// Stamps the start of each of its three stages.
@@ -19,14 +22,14 @@ class _StampedSlide extends Slide {
   String get id => "_StampedSlide";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
       yield const _StampFrame();
     });
-    yield* ref.stage("two", (ref) sync* {
+    yield ref.stage("two", (ref) sync* {
       yield const _StampFrame();
     });
-    yield* ref.stage("three", (ref) sync* {
+    yield ref.stage("three", (ref) sync* {
       yield const _StampFrame();
     });
   }
@@ -93,7 +96,7 @@ void main() {
     );
   });
 
-  test("entering a stage again after going back starts it anew", () {
+  test("returning to a stage after a review keeps the start it had", () {
     final presentor = _presentor()
       ..nextAt(2.seconds)
       ..nextAt(5.seconds)
@@ -102,10 +105,10 @@ void main() {
 
     expect(
       presentor.startedAt,
-      equals(9.seconds),
+      equals(5.seconds),
       reason:
-          "Going back should forget the third stage, so pressing next "
-          "starts it at the new press",
+          "Going back should park the third stage, so moving on takes up "
+          "the visit that began at the first press",
     );
   });
 }

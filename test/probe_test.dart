@@ -29,18 +29,20 @@ class _ProbedSlide extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(_progress(1.0, 1.seconds, curve: Curves.linear));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _progress(1.0, 1.seconds, curve: Curves.linear);
       ref.set(_unnamed, 1.0);
     });
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref.waitFor(500.ms);
+    yield ref.stage("two", (ref) sync* {
+      yield wait(500.ms);
       ref.set(_lit, true);
-      yield ref.loopScript("pulse", (ref) sync* {
-        yield* ref(_pulse(1.0, 200.ms));
-        yield* ref(_pulse(0.0, 200.ms));
-      });
+      yield fork(
+        ref.loop("pulse", (ref) sync* {
+          yield _pulse(1.0, 200.ms);
+          yield _pulse(0.0, 200.ms);
+        }),
+      );
     });
   }
 }
@@ -60,19 +62,21 @@ class _GlowingSlide extends Slide {
       ConsumerBuilder(builder: (context, ref) => Text("${ref.watch(_glow)}"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield ref.loopScript("glow", (ref) sync* {
-        yield* ref(_glow(1.0, 300.ms));
-        yield* ref(_glow(0.0, 300.ms));
-      });
-      yield* ref.waitFor(200.ms);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield fork(
+        ref.loop("glow", (ref) sync* {
+          yield _glow(1.0, 300.ms);
+          yield _glow(0.0, 300.ms);
+        }),
+      );
+      yield wait(200.ms);
     });
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref.waitFor(200.ms);
+    yield ref.stage("two", (ref) sync* {
+      yield wait(200.ms);
     });
-    yield* ref.stage("three", (ref) sync* {
-      yield* ref.waitFor(200.ms);
+    yield ref.stage("three", (ref) sync* {
+      yield wait(200.ms);
     });
   }
 }
@@ -98,15 +102,15 @@ class _CornerSlide extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref.waitFor(300.ms);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield wait(300.ms);
     });
-    yield* ref.stage("two", (ref) sync* {
+    yield ref.stage("two", (ref) sync* {
       ref
         ..set(_corners[0], 1)
         ..set(_corners[1], 1);
-      yield* ref.waitFor(200.ms);
+      yield wait(200.ms);
     });
   }
 }
@@ -142,7 +146,7 @@ void main() {
     final onward = <Map<String, Object?>>[];
     for (final time in moments) {
       await take.seek(stage: 1, time: time);
-      expect(take.time, Animator.onFrame(time));
+      expect(take.time, time.onFrame);
       onward.add(take.values);
     }
     for (final (index, time) in moments.indexed) {
@@ -347,9 +351,9 @@ class _NeverSlide extends Slide {
       ConsumerBuilder(builder: (context, ref) => Text("${ref.watch(_never)}"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref.waitFor(100.ms);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield wait(100.ms);
       ref.set(_never, 1.0);
     });
   }

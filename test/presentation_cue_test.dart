@@ -14,15 +14,17 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {
-      yield* ref.waitFor(100.ms);
-      yield* ref.beat("rise", 200.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {
+      yield wait(100.ms);
+      yield ref.beat("rise", 200.ms, (time) => _height(1.0, time));
     });
-    yield* ref.stage("fall", (ref) sync* {
-      yield ref.loopScript("bounce", (ref) sync* {
-        yield* ref.beat("drop", 300.ms, (time) => _height(0.0, time));
-      });
+    yield ref.stage("fall", (ref) sync* {
+      yield fork(
+        ref.loop("bounce", (ref) sync* {
+          yield ref.beat("drop", 300.ms, (time) => _height(0.0, time));
+        }),
+      );
     });
   }
 }
@@ -37,12 +39,12 @@ class _Orbit extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("climb", (ref) sync* {
-      yield* ref.beat("burn", 100.ms, (time) => _height(1.0, time));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("climb", (ref) sync* {
+      yield ref.beat("burn", 100.ms, (time) => _height(1.0, time));
     });
-    yield* ref.stage("coast", (ref) sync* {
-      yield* ref.beat("drift", 100.ms, (time) => _height(0.0, time));
+    yield ref.stage("coast", (ref) sync* {
+      yield ref.beat("drift", 100.ms, (time) => _height(0.0, time));
     });
   }
 }
@@ -54,7 +56,9 @@ void main() {
     final presentor = Presentor(signals: Signals(), slides: const [_Launch()]);
     addTearDown(presentor.dispose);
     final cues = <(String, Duration)>[];
-    presentor.addCueListener((cue) {
+    presentor.listen((event) {
+      if (event is! PresentationCue) return;
+      final cue = event.cue;
       if (cue.kind != StudioKind.mark) cues.add((cue.key, cue.at));
     });
 
@@ -108,7 +112,11 @@ void main() {
     addTearDown(presentor.dispose);
     final cues = <String>[];
     presentor
-      ..addCueListener((cue) => cues.add(cue.key))
+      ..listen((event) {
+        if (event case PresentationCue(:final cue, isReview: false)) {
+          cues.add(cue.key);
+        }
+      })
       ..tick(Duration.zero)
       ..jumpTo(const PresentationPosition(0, 1));
     for (var time = 50.ms; time <= 500.ms; time += 50.ms) {
@@ -140,7 +148,11 @@ void main() {
     addTearDown(presentor.dispose);
     final cues = <String>[];
     presentor
-      ..addCueListener((cue) => cues.add(cue.key))
+      ..listen((event) {
+        if (event case PresentationCue(:final cue, isReview: false)) {
+          cues.add(cue.key);
+        }
+      })
       ..jumpTo(const PresentationPosition(1, 0));
     for (var time = Duration.zero; time <= 500.ms; time += 50.ms) {
       presentor.tick(time);

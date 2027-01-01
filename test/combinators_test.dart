@@ -1,12 +1,13 @@
 import "package:flutter/animation.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 import "_test_helpers.dart";
 
 void main() {
-  group("SequenceChoreographer", () {
-    test("runs every time it is generated", () {
+  group("sequence", () {
+    test("runs every time it is played", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final sequence = [
         value(1, 100.ms, curve: Curves.linear),
@@ -14,9 +15,9 @@ void main() {
       ].sequence();
 
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(sequence);
+        yield sequence;
         ref.set(value, 0.0);
-        yield* ref(sequence);
+        yield sequence;
       })..run(1.seconds);
 
       expect(
@@ -27,58 +28,52 @@ void main() {
       );
     });
 
-    test("does not modify a const choreographer list", () {
-      const sequence = SequenceChoreographer(
-        choreographers: [
-          WaitForChoreographer(duration: Duration(milliseconds: 50)),
-        ],
-      );
+    test("does not modify an unmodifiable list of steps", () {
+      final steps = List<Script>.unmodifiable([wait(50.ms)]);
+      final script = steps.sequence();
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(sequence);
+        yield script;
       });
 
       expect(
         () => harness.run(200.ms),
         returnsNormally,
-        reason:
-            "Running a sequence must not try to remove items from its (const) list",
+        reason: "Running a sequence must not try to remove items from its list",
       );
       expect(
-        sequence.choreographers,
+        steps,
         hasLength(1),
-        reason: "The sequence should keep its choreographers after running",
+        reason: "The list should keep its steps after running",
       );
     });
 
-    test("is regenerated for each loop iteration", () {
-      final counting = CountingChoreographer();
+    test("is played again for each loop iteration", () {
+      final counting = CountingScript();
       AnimationHarness((ref) sync* {
-        yield* ref([counting].sequence().loop("count", times: 3));
+        yield [counting].sequence().loop(times: 3);
       }).run(100.ms);
 
       expect(
-        counting.generated,
+        counting.played,
         equals(3),
         reason: "Each loop iteration should run the whole sequence again",
       );
     });
 
-    test("generates each step only when the previous one finished", () {
+    test("starts each step only when the previous one finished", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final captured = <double>[];
       AnimationHarness((ref) sync* {
-        yield* ref(
-          [
-            value(1, 100.ms),
-            _ReadingChoreographer(() => captured.add(ref.read(value))),
-          ].sequence(),
-        );
+        yield [
+          value(1, 100.ms),
+          _calling(() => captured.add(ref.read(value))),
+        ].sequence();
       }).run(300.ms);
 
       expect(
         captured,
         equals([1.0]),
-        reason: "The second step should be generated after the first finished",
+        reason: "The second step should start after the first finished",
       );
     });
   });
@@ -87,7 +82,7 @@ void main() {
     test("write their end value", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(value(1, Duration.zero));
+        yield value(1, Duration.zero);
       })..tick();
 
       expect(
@@ -101,12 +96,10 @@ void main() {
     test("work as the first step of an empty multi tween", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          SignalMultiTweenChoreographer<double>(
-            signal: value,
-            choreographers: const [],
-          ).to(5),
-        );
+        yield TweenSequenceScript<double>(
+          signal: value,
+          tweens: const [],
+        ).to(5);
       })..tick();
 
       expect(
@@ -118,24 +111,24 @@ void main() {
     });
   });
 
-  group("LoopChoreographer", () {
+  group("Script.loop", () {
     test("repeats its body the requested number of times", () {
-      final counting = CountingChoreographer();
+      final counting = CountingScript();
       AnimationHarness((ref) sync* {
-        yield* ref(counting.loop("count", times: 4));
+        yield counting.loop(times: 4);
       }).run(100.ms);
 
       expect(
-        counting.generated,
+        counting.played,
         equals(4),
-        reason: "loop(4) should generate the body four times",
+        reason: "Four rounds should play the body four times",
       );
     });
 
     test("survives an empty body that loops indefinitely", () {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield ref.loop("empty", () => const _EmptyChoreographer());
+        yield ref.stage("one", (ref) sync* {
+          yield fork(ref.loop("empty", (_) => const []));
         });
       });
 
@@ -149,14 +142,7 @@ void main() {
     test("chains iterations without losing time", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          value(
-            1,
-            100.ms,
-            from: 0,
-            curve: Curves.linear,
-          ).loop("rise", times: 3),
-        );
+        yield value(1, 100.ms, from: 0, curve: Curves.linear).loop(times: 3);
       })..run(250.ms);
 
       expect(
@@ -167,54 +153,54 @@ void main() {
     });
   });
   group("ref.loop", () {
-    test("builds the choreographer again for every round", () {
+    test("builds the script again for every round", () {
       var built = 0;
-      final counting = CountingChoreographer();
+      final counting = CountingScript();
       AnimationHarness((ref) sync* {
-        yield* ref.loop("count", () {
+        yield ref.loop("count", (_) sync* {
           built++;
-          return counting;
+          yield counting;
         }, times: 3);
       }).run(100.ms);
 
       expect(
         built,
         equals(3),
-        reason: "Every round should ask for a new choreographer",
+        reason: "Every round should ask for a new script",
       );
       expect(
-        counting.generated,
+        counting.played,
         equals(3),
-        reason: "Every round should play the choreographer it built",
+        reason: "Every round should play the script it built",
       );
     });
 
     test("plays a script again for every round", () {
       final value = Signal.constant(0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.loopScript("count", (ref) sync* {
+        yield ref.loop("count", (ref) sync* {
           ref.update(value, (old) => old + 1);
-          yield* ref.waitFor(10.ms);
+          yield wait(10.ms);
         }, times: 4);
       })..run(100.ms);
 
       expect(
         harness.read(value),
         equals(4),
-        reason: "loopScript should run the script once per round",
+        reason: "a loop should run the script once per round",
       );
     });
   });
 
-  group("ref.sequence", () {
-    test("plays choreographers one after another", () {
+  group("sequence of steps", () {
+    test("plays scripts one after another", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.sequence([
+        yield [
           value(1, 100.ms, from: 0, curve: Curves.linear),
-          Choreographer.wait(100.ms),
+          wait(100.ms),
           value(0, 100.ms, curve: Curves.linear),
-        ]);
+        ].sequence();
       })..run(150.ms);
 
       expect(
@@ -231,10 +217,10 @@ void main() {
     test("a delayed tween starts from the value at the end of the delay", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.all([
+        yield [
           value(10, 500.ms, curve: Curves.linear),
           value(20, 500.ms, curve: Curves.linear).delayed(1.seconds),
-        ]);
+        ].all();
       })..run(1010.ms);
 
       expect(
@@ -248,10 +234,10 @@ void main() {
     test("a staggered tween starts from the value when its turn comes", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stagger([
+        yield [
           value(10, 300.ms, curve: Curves.linear),
           value(20, 300.ms, curve: Curves.linear),
-        ], stagger: 400.ms);
+        ].stagger(400.ms);
       })..run(450.ms);
 
       expect(
@@ -261,37 +247,32 @@ void main() {
       );
     });
 
-    test("a delayed choreographer is generated when the delay ends", () {
+    test("a delayed script is resolved when the delay ends", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final captured = <double>[];
       AnimationHarness((ref) sync* {
-        yield* ref.all([
+        yield [
           value(1, 100.ms),
-          _ReadingChoreographer(
-            () => captured.add(ref.read(value)),
-          ).delayed(200.ms),
-        ]);
+          _calling(() => captured.add(ref.read(value))).delayed(200.ms),
+        ].all();
       }).run(300.ms);
 
       expect(
         captured,
         equals([1.0]),
-        reason:
-            "Before #17 the choreographer read the value 0 at generation time",
+        reason: "Before #17 the script read the value 0 when it was built",
       );
     });
   });
-  group("StaggeredChoreographer", () {
+  group("stagger", () {
     test("starts each child exactly one stagger after the previous", () {
       final first = Signal.constant(0.0, debugLabel: "first");
       final second = Signal.constant(0.0, debugLabel: "second");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          [
-            first(1, 100.ms, curve: Curves.linear),
-            second(1, 100.ms, curve: Curves.linear),
-          ].stagger(stagger: 200.ms),
-        );
+        yield [
+          first(1, 100.ms, curve: Curves.linear),
+          second(1, 100.ms, curve: Curves.linear),
+        ].stagger(200.ms);
       })..run(250.ms);
 
       expect(
@@ -309,12 +290,12 @@ void main() {
     test("keeps the main thread running until the last child finished", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref.stagger([
+        yield ref.stage("one", (ref) sync* {
+          yield [
             value(1, 100.ms),
             value(2, 100.ms),
             value(3, 100.ms),
-          ], stagger: 100.ms);
+          ].stagger(100.ms);
         });
       });
 
@@ -337,11 +318,11 @@ void main() {
     });
   });
 
-  group("DelayedChoreographer", () {
+  group("delayed", () {
     test("does nothing until the delay has passed", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(value(1, 100.ms, curve: Curves.linear).delayed(300.ms));
+        yield value(1, 100.ms, curve: Curves.linear).delayed(300.ms);
       })..run(290.ms);
 
       expect(
@@ -361,12 +342,10 @@ void main() {
     test("can be sequenced after other steps", () {
       final value = Signal.constant(0.0, debugLabel: "value");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(
-          [
-            value(1, 100.ms, curve: Curves.linear),
-            value(2, 100.ms, curve: Curves.linear).delayed(100.ms),
-          ].sequence(),
-        );
+        yield [
+          value(1, 100.ms, curve: Curves.linear),
+          value(2, 100.ms, curve: Curves.linear).delayed(100.ms),
+        ].sequence();
       })..run(250.ms);
 
       expect(
@@ -379,21 +358,8 @@ void main() {
   });
 }
 
-class _EmptyChoreographer extends Choreographer {
-  const _EmptyChoreographer();
-
-  @override
-  Performer generate(AnimationRef ref) => const SequencePerformerFactory();
-}
-
-class _ReadingChoreographer extends Choreographer {
-  const _ReadingChoreographer(this.onGenerate);
-
-  final void Function() onGenerate;
-
-  @override
-  Performer generate(AnimationRef ref) {
-    onGenerate();
-    return const EmptyPerformer();
-  }
-}
+/// Calls [onPlay] when it is played, and takes no time.
+Script _calling(void Function() onPlay) => contextual((_) {
+  onPlay();
+  return nothing;
+});

@@ -7,7 +7,12 @@ import "dart:ui";
 
 import "package:flutter/foundation.dart";
 import "package:flutter/src/widgets/_window.dart";
+import "package:flutter/src/widgets/_window_linux.dart";
 import "package:flutter/src/widgets/_window_macos.dart";
+import "package:flutter/widgets.dart"
+    show WidgetsBinding, WidgetsBindingObserver;
+import "package:presentor/presentor.dart" show NumDurationExtensions;
+import "package:presentor/src/core/report.dart";
 import "package:presentor/src/presentation/aerospace.dart";
 import "package:presentor/src/presentation/appkit.dart";
 import "package:presentor/src/presentation/presenting.dart";
@@ -53,6 +58,44 @@ bool _windowsEngineHasNoWindow(int engineId) {
 
 const _implicitViewId = 0;
 
+/// Keeps the GTK view alive until engine shutdown. Flutter 3.50 can still
+/// rasterize into a view after the embedder has destroyed its surface.
+bool hideInsteadOfDestroy(WindowController window) {
+  if (!Platform.isLinux) return false;
+  final handle = (window as BaseWindowControllerLinux).windowHandle;
+  _hide(handle);
+  window.setFullscreen(false);
+  return true;
+}
+
+typedef _Handle = ffi.Pointer<ffi.Void>;
+
+/// Flutter 3.50 clears EGL after realizing the implicit view only. A new
+/// X11 view can leave the raster context current on the platform thread,
+/// preventing GTK from binding its GLX context for the first draw.
+void releaseWindowContext() {
+  if (!Platform.isLinux) return;
+  final display = _currentDisplay();
+  if (display == ffi.nullptr) return;
+  _bind(display, ffi.nullptr, ffi.nullptr, ffi.nullptr);
+}
+
+final _egl = ffi.DynamicLibrary.open("libEGL.so.1");
+final _currentDisplay = _egl
+    .lookupFunction<_Handle Function(), _Handle Function()>(
+      "eglGetCurrentDisplay",
+    );
+final _bind = _egl
+    .lookupFunction<
+      ffi.Uint32 Function(_Handle, _Handle, _Handle, _Handle),
+      int Function(_Handle, _Handle, _Handle, _Handle)
+    >("eglMakeCurrent");
+
+final _hide = ffi.DynamicLibrary.process()
+    .lookupFunction<ffi.Void Function(_Handle), void Function(_Handle)>(
+      "gtk_widget_hide",
+    );
+
 bool _onMainThread() {
   try {
     final process = ffi.DynamicLibrary.process();
@@ -69,63 +112,90 @@ bool _onMainThread() {
   }
 }
 
-/// The [Presenting] of the [slides] window: [ScreensPresenting] on macOS,
-/// where the app can list the screens, and [WindowPresenting] elsewhere.
-Presenting presentingFor(WindowController slides) =>
-    Platform.isMacOS ? ScreensPresenting(slides) : WindowPresenting(slides);
+/// Presents on the displays reported by the running desktop embedder.
+Presenting presentingFor(WindowController slides) => ScreensPresenting(slides);
 
-/// Shows the [slides] window fullscreen and, with a second screen, the
-/// presenter window fullscreen on a screen of its own, whenever it is open.
-///
-/// The slides get the biggest screen and the presenter the next biggest,
-/// until [swap] puts the slides on the presenter's screen; that screen keeps
-/// the slides while the app runs and the screen is attached. While the
-/// AeroSpace window manager runs, it places the windows, since it moves back
-/// any window an app moves itself. Otherwise each window moves to its screen
-/// and enters macOS fullscreen there, which gives each screen its own
-/// fullscreen space when "Displays have separate Spaces" is on, as it is by
-/// default. With one screen the slides enter macOS fullscreen where they
-/// are.
-///
-/// Placing windows takes a while and may fail, so each placement waits for
-/// the one before; a failure is reported to [FlutterError.onError].
-class ScreensPresenting extends Presenting {
+/// Keeps the slides on their chosen screen across swaps and display changes.
+class ScreensPresenting extends Presenting with WidgetsBindingObserver {
   /// Presents with the [slides] window.
-  ScreensPresenting(this.slides);
+  ScreensPresenting(this.slides, {this.displays}) {
+    _screens = _readScreens();
+    WidgetsBinding.instance.addObserver(this);
+    slides.addListener(_windowChanged);
+  }
 
-  /// The window that shows the slides.
+  /// Displays supplied by an embedder which implements Flutter display placement.
+  final Iterable<Display> Function()? displays;
+
+  /// The audience window.
   final WindowController slides;
 
   WindowController? _presenter;
-
-  /// Whether the windows are on screens of their own: from entering
-  /// fullscreen with a second screen until leaving it through [exit].
-  ///
-  /// Leaving fullscreen through the window manager (an AeroSpace key, say)
-  /// does not reach this, so the next F leaves through [exit] and puts the
-  /// title bars back before another F enters again.
-  var _onScreens = false;
-
-  /// How the windows are placed, found on the first placement.
+  late List<Screen> _screens;
+  bool _presenting = false;
+  bool _changing = false;
   _Stage? _stage;
-
-  /// The screen the slides were swapped onto, by [Screen.id].
   int? _slidesScreen;
-
-  /// The windows and screens of the last placement, so a placement asked
-  /// for again with nothing changed is skipped.
   (WindowController?, ScreenAssignment)? _placed;
-
   Future<void> _work = Future.value();
 
-  @override
-  int get screenCount => nativeScreens().length;
+  Iterable<Display> get _displays =>
+      displays?.call() ?? PlatformDispatcher.instance.displays;
+
+  List<Screen> _readScreens() => Platform.isMacOS && displays == null
+      ? nativeScreens()
+      : [
+          for (final display in _displays)
+            Screen(
+              id: display.id,
+              name: "Display ${display.id}",
+              frame: Offset.zero & (display.size / display.devicePixelRatio),
+              pixelSize: display.size,
+              physicalSize: Size.zero,
+            ),
+        ];
 
   @override
-  bool get isFullscreen => _onScreens || slides.isFullscreen;
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    slides.removeListener(_windowChanged);
+    super.dispose();
+  }
 
   @override
-  bool get onTwoScreens => _onScreens && _livePresenter != null;
+  void didChangeMetrics() {
+    if (slides.isDestroyed) return;
+    final next = _readScreens();
+    if (listEquals(next, _screens)) return;
+    _screens = next;
+    if (_presenting && next.length < 2) _presenter = null;
+    _queue(() async {
+      notifyListeners();
+      await _place();
+    });
+  }
+
+  void _windowChanged() {
+    if (_changing || slides.isDestroyed || _stage is _AeroSpaceStage) return;
+    if (_presenting == slides.isFullscreen) return;
+    _presenting = slides.isFullscreen;
+    if (!_presenting) {
+      _placed = null;
+      _stage = null;
+      _livePresenter?.setFullscreen(false);
+    }
+    notifyListeners();
+  }
+
+  @override
+  int get screenCount => _screens.length;
+
+  @override
+  bool get isFullscreen => _presenting;
+
+  @override
+  bool get onTwoScreens =>
+      _presenting && screenCount > 1 && _livePresenter != null;
 
   WindowController? get _livePresenter => switch (_presenter) {
     final presenter? when !presenter.isDestroyed => presenter,
@@ -134,21 +204,16 @@ class ScreensPresenting extends Presenting {
 
   @override
   Future<void> enter() async {
-    if (isFullscreen) return;
-    if (screenCount < 2) return slides.setFullscreen(true);
-    _onScreens = true;
+    if (_presenting) return;
+    _presenting = true;
     notifyListeners();
     await _queue(_place);
   }
 
   @override
   Future<bool> exit() async {
-    if (!_onScreens) {
-      if (!slides.isFullscreen) return false;
-      slides.setFullscreen(false);
-      return true;
-    }
-    _onScreens = false;
+    if (!_presenting) return false;
+    _presenting = false;
     notifyListeners();
     await _queue(() async {
       final stage = _stage;
@@ -162,14 +227,13 @@ class ScreensPresenting extends Presenting {
   @override
   Future<void> swap() async {
     if (!onTwoScreens) return;
-    _slidesScreen = _assignment().presenter?.id;
+    _slidesScreen = _screens.assign(slides: _slidesScreen).presenter?.id;
     await _queue(_place);
   }
 
   @override
   void presenterChanged(WindowController? presenter) {
     _presenter = presenter;
-    // This is heard while the tree builds, when listeners may not rebuild.
     _queue(() async {
       notifyListeners();
       await _place();
@@ -177,29 +241,35 @@ class ScreensPresenting extends Presenting {
   }
 
   Future<void> _place() async {
-    if (!_onScreens) return;
-    final placement = (_livePresenter, _assignment());
+    if (!_presenting || _screens.isEmpty || slides.isDestroyed) return;
+    final assignment = _screens.assign(slides: _slidesScreen);
+    final placement = (onTwoScreens ? _livePresenter : null, assignment);
     if (placement == _placed) return;
-    final stage = _stage ??= await _Stage.find();
+    final stage = _stage ??= Platform.isMacOS && displays == null
+        ? await _Stage.find()
+        : _DisplayStage(
+            () => _displays.toList(),
+            gtk: Platform.isLinux && displays == null,
+          );
+    if (!_presenting || slides.isDestroyed) return;
+    await stage.show(slides, placement.$1, assignment);
     _placed = placement;
-    await stage.show(slides, placement.$1, placement.$2);
   }
 
-  ScreenAssignment _assignment() => [
-    for (final screen in nativeScreens()) screen.screen,
-  ].assign(slides: _slidesScreen);
-
   Future<void> _queue(Future<void> Function() work) => _work = _work
-      .then((_) => work())
+      .then((_) async {
+        _changing = true;
+        try {
+          await work();
+        } finally {
+          _changing = false;
+        }
+      })
       .catchError((Object error, StackTrace stack) {
         _placed = null;
-        FlutterError.reportError(
-          FlutterErrorDetails(
-            exception: error,
-            stack: stack,
-            library: "presentor",
-            context: ErrorDescription("while placing the presentation windows"),
-          ),
+        error.reportFromPresentor(
+          "while placing the presentation windows",
+          stack,
         );
       });
 }
@@ -207,7 +277,7 @@ class ScreensPresenting extends Presenting {
 /// How the windows of a talk are placed on their screens.
 sealed class _Stage {
   /// AeroSpace's stage while it runs, the native one otherwise.
-  static Future<_Stage> find() async => switch (await _findAeroSpace()) {
+  static Future<_Stage> find() async => switch (await AeroSpace.find()) {
     final aerospace? => _AeroSpaceStage(aerospace),
     null => _NativeStage(),
   };
@@ -225,9 +295,63 @@ sealed class _Stage {
   Future<void> hide(WindowController slides, WindowController? presenter);
 }
 
-/// AeroSpace moves and fills each window. The title bars hide and the menu
-/// bar and dock hide until the pointer reaches them, since AeroSpace fills a
-/// screen below its menu bar.
+class _DisplayStage extends _Stage {
+  _DisplayStage(this.displays, {required this.gtk});
+
+  final List<Display> Function() displays;
+  final bool gtk;
+  final _placed = <WindowController, Screen>{};
+
+  @override
+  Future<void> show(
+    WindowController slides,
+    WindowController? presenter,
+    ScreenAssignment assignment,
+  ) async {
+    _placed.removeWhere((window, _) => window != slides && window != presenter);
+    final targets = {
+      slides: assignment.slides,
+      if (presenter != null && assignment.presenter != null)
+        presenter: assignment.presenter!,
+    };
+    for (final MapEntry(key: window, value: screen) in targets.entries) {
+      if (window.isDestroyed || _placed[window] == screen) continue;
+      final outputs = displays();
+      final index = outputs.indexWhere((display) => display.id == screen.id);
+      if (index < 0) continue;
+      if (window.isFullscreen) window.setFullscreen(false);
+      if (gtk) {
+        final handle = (window as BaseWindowControllerLinux).windowHandle;
+        _fullscreenOnMonitor(handle, _defaultScreen(), index);
+      } else {
+        window.setFullscreen(true, display: outputs[index]);
+      }
+      _placed[window] = screen;
+    }
+  }
+
+  @override
+  Future<void> hide(
+    WindowController slides,
+    WindowController? presenter,
+  ) async {
+    for (final window in [slides, ?presenter]) {
+      if (!window.isDestroyed) window.setFullscreen(false);
+    }
+    _placed.clear();
+  }
+}
+
+final _defaultScreen = ffi.DynamicLibrary.process()
+    .lookupFunction<_Handle Function(), _Handle Function()>(
+      "gdk_screen_get_default",
+    );
+final _fullscreenOnMonitor = ffi.DynamicLibrary.process()
+    .lookupFunction<
+      ffi.Void Function(_Handle, _Handle, ffi.Int32),
+      void Function(_Handle, _Handle, int)
+    >("gtk_window_fullscreen_on_monitor");
+
 class _AeroSpaceStage extends _Stage {
   _AeroSpaceStage(this.aerospace);
 
@@ -246,14 +370,15 @@ class _AeroSpaceStage extends _Stage {
     WindowController? presenter,
     ScreenAssignment assignment,
   ) async {
-    final screens = nativeScreens();
     final monitors = await aerospace.monitors();
+    if (slides.isDestroyed || (presenter?.isDestroyed ?? false)) return;
+    final screens = nativeScreens();
     int? monitorAt(int? screenId) =>
         monitors[screens.indexWhere((screen) => screen.id == screenId)];
     int monitorOf(Screen screen) =>
         monitorAt(screen.id) ??
         (throw StateError("AeroSpace has no monitor for ${screen.name}"));
-    _home ??= monitorAt(slides.native.screen?.id);
+    _home ??= monitorAt(slides.native.screenId);
     _options ??= presentationOptions;
     presentationOptions = autoHideMenuBarAndDock;
     final presenterScreen = assignment.presenter;
@@ -278,25 +403,44 @@ class _AeroSpaceStage extends _Stage {
   }
 
   @override
-  Future<void> hide(
-    WindowController slides,
-    WindowController? presenter,
-  ) async {
-    try {
-      if (_home case final home?) {
-        await aerospace.runAll(
-          AeroSpace.stopCommands(
-            slides: slides.native.number,
-            presenter: presenter?.native.number,
-            home: home,
-          ),
-        );
-      }
-    } finally {
-      for (final window in [slides, ?presenter]) {
-        window.native.showTitleBar(shows: true);
-      }
-      if (_options case final options?) presentationOptions = options;
+  Future<void> hide(WindowController slides, WindowController? presenter) =>
+      restoreAfterPresenting(
+        [slides, ?presenter],
+        stop: () async {
+          if (slides.isDestroyed) return;
+          if (_home case final home?) {
+            await aerospace.runAll(
+              AeroSpace.stopCommands(
+                slides: slides.native.number,
+                presenter: presenter == null || presenter.isDestroyed
+                    ? null
+                    : presenter.native.number,
+                home: home,
+              ),
+            );
+          }
+        },
+        restoreTitleBar: (window) => window.native.showTitleBar(shows: true),
+        restoreOptions: () {
+          if (_options case final options?) presentationOptions = options;
+        },
+      );
+}
+
+/// Restores the app and its windows even if the window manager fails to stop.
+@visibleForTesting
+Future<void> restoreAfterPresenting(
+  List<WindowController> windows, {
+  required Future<void> Function() stop,
+  required void Function(WindowController) restoreTitleBar,
+  required VoidCallback restoreOptions,
+}) async {
+  try {
+    await stop();
+  } finally {
+    restoreOptions();
+    for (final window in windows) {
+      if (!window.isDestroyed) restoreTitleBar(window);
     }
   }
 }
@@ -317,10 +461,17 @@ class _NativeStage extends _Stage {
       ))
         (presenter, screen),
     ];
-    final screens = nativeScreens();
     for (final (window, screen) in placements) {
+      if (window.isDestroyed) continue;
+      if (window.isFullscreen && window.native.screenId == screen.id) {
+        continue;
+      }
       await window.settleFullscreen(false);
-      final native = screens.firstWhere((s) => s.id == screen.id);
+      if (window.isDestroyed) continue;
+      final native = nativeScreens()
+          .where((s) => s.id == screen.id)
+          .firstOrNull;
+      if (native == null) continue;
       window.native.frame = window.native.frame.movedInto(native.visibleFrame);
       await window.settleFullscreen(true);
     }
@@ -350,10 +501,14 @@ extension on WindowController {
   /// WindowController reports fullscreen changes (its listeners hear of
   /// them, or a delegate method such as onWindowFullscreenChanged exists).
   Future<void> settleFullscreen(bool fullscreen) async {
-    if (isFullscreen == fullscreen) return;
+    if (isDestroyed || isFullscreen == fullscreen) return;
     setFullscreen(fullscreen);
-    for (var i = 0; i < 120 && isFullscreen != fullscreen; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 16));
+    for (
+      var i = 0;
+      i < 120 && !isDestroyed && isFullscreen != fullscreen;
+      i++
+    ) {
+      await Future<void>.delayed(16.ms);
     }
   }
 }
@@ -371,38 +526,4 @@ extension on Rect {
       height: size.height,
     );
   }
-}
-
-/// Where AeroSpace's command line is commonly installed. An app started from
-/// the Dock or Finder gets a minimal PATH without these.
-const _aerospaceExecutables = [
-  "aerospace",
-  "/run/current-system/sw/bin/aerospace",
-  "/opt/homebrew/bin/aerospace",
-  "/usr/local/bin/aerospace",
-];
-
-/// The running AeroSpace, or `null` when it is not installed or not running.
-Future<AeroSpace?> _findAeroSpace() async {
-  for (final executable in _aerospaceExecutables) {
-    final aerospace = AeroSpace((arguments) async {
-      final result = await Process.run(executable, arguments);
-      if (result.exitCode != 0) {
-        throw ProcessException(
-          executable,
-          arguments,
-          "${result.stderr}".trim(),
-          result.exitCode,
-        );
-      }
-      return "${result.stdout}";
-    });
-    try {
-      await aerospace.monitors();
-      return aerospace;
-    } on ProcessException {
-      continue;
-    }
-  }
-  return null;
 }

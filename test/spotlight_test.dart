@@ -18,7 +18,7 @@ void main() {
     test("dims the visible transitions that are not in focus", () {
       final cards = TransitionProperties.list(3, label: "card");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(cards.spotlight([1], 1.seconds, focusScale: 1.2));
+        yield cards.spotlight([1], 1.seconds, focusScale: 1.2);
       })..run(2.seconds);
 
       expect(
@@ -41,8 +41,8 @@ void main() {
     test("brings everything back without focus", () {
       final cards = TransitionProperties.list(2, label: "card");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(cards.spotlight([0], 1.seconds));
-        yield* ref(cards.spotlight([], 1.seconds));
+        yield cards.spotlight([0], 1.seconds);
+        yield cards.spotlight([], 1.seconds);
       })..run(3.seconds);
 
       expect(

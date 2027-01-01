@@ -13,9 +13,9 @@ import "package:presentor/presentor.dart";
 /// ```dart
 /// final stopwatch = ClockSignal(debugLabel: "stopwatch");
 ///
-/// ref.set(stopwatch.speed, 1.0);                    // run in real time
-/// yield* ref(stopwatch.speed(0, 600.ms));           // slow down to a stop
-/// yield* ref(stopwatch(0, 400.ms));                 // sweep back to zero
+/// yield stopwatch.speed.set(1);
+/// yield stopwatch.speed(0, 600.ms);
+/// yield stopwatch(0, 400.ms);
 /// ```
 class ClockSignal extends Signal<double> {
   /// A clock that shows [start] seconds and runs at [speed] seconds per

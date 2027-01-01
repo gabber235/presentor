@@ -1,6 +1,8 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
+
+import "_test_helpers.dart" show MockSlide, frameOf;
 
 void main() {
   group("Animator", () {
@@ -14,7 +16,7 @@ void main() {
     group("Initialization", () {
       test("should initialize with generator function", () {
         final animator = Animator((ref) sync* {
-          yield const EmptyPerformer();
+          yield nextFrame;
         });
 
         expect(
@@ -23,7 +25,7 @@ void main() {
           reason: "Animator should initialize with stage 0",
         );
         expect(
-          animator.animatorTime.elapsed,
+          animator.elapsed,
           equals(Duration.zero),
           reason: "Animator should initialize with zero elapsed time",
         );
@@ -31,14 +33,9 @@ void main() {
     });
 
     group("Basic Animation Execution", () {
-      test("should execute empty performer and finish", () {
+      test("should execute an empty script and finish", () {
         final animator = Animator((ref) sync* {});
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         final result = animator.tick(ref, 16.ms);
 
@@ -49,30 +46,24 @@ void main() {
         );
       });
 
-      test("should execute single frame performer", () {
+      test("should execute a single frame", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield TestFramePerformer(signal, 42);
+          yield frameOf(signal, 42);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
 
         expect(
           result,
           isA<Running>(),
-          reason:
-              "Animation should be running after first frame performer tick",
+          reason: "Animation should be running after the first frame",
         );
         expect(
           signals.read(signal),
           equals(42),
-          reason: "Signal should have value set by frame performer",
+          reason: "Signal should have value set by the frame",
         );
 
         result = animator.tick(ref, 16.ms);
@@ -88,69 +79,59 @@ void main() {
         );
       });
 
-      test("should handle waiting performer", () {
+      test("should wait at the end of a stage", () {
         final animator = Animator((ref) sync* {
-          yield const WaitingPerformer();
+          yield ref.stage("one", (ref) sync* {});
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         final result = animator.tick(ref, 16.ms);
 
         expect(
           result,
           isA<Waiting>(),
-          reason: "Animation should wait when encountering WaitingPerformer",
+          reason: "Animation should wait at the end of the stage",
         );
       });
 
-      test("should execute multiple performers in sequence", () {
+      test("should execute multiple frames in sequence", () {
         final signal1 = Signal.constant(0);
         final signal2 = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield TestFramePerformer(signal1, 10);
-          yield TestFramePerformer(signal2, 20);
+          yield frameOf(signal1, 10);
+          yield frameOf(signal2, 20);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
         expect(
           result,
           isA<Running>(),
-          reason: "Animation should be running after first performer",
+          reason: "Animation should be running after first frame",
         );
         expect(
           signals.read(signal1),
           equals(10),
-          reason: "First signal should be set by first performer",
+          reason: "First signal should be set by first frame",
         );
 
         result = animator.tick(ref, 32.ms);
         expect(
           result,
           isA<Running>(),
-          reason: "Animation should still be running after second performer",
+          reason: "Animation should still be running after second frame",
         );
         expect(
           signals.read(signal2),
           equals(20),
-          reason: "Second signal should be set by second performer",
+          reason: "Second signal should be set by second frame",
         );
 
         result = animator.tick(ref, 48.ms);
         expect(
           result,
           isA<Finished>(),
-          reason: "Animation should finish after all performers complete",
+          reason: "Animation should finish after all frames complete",
         );
         expect(
           signals.read(signal1),
@@ -164,47 +145,37 @@ void main() {
         );
       });
 
-      test("should handle multi-performer", () {
+      test("should play frames in parallel", () {
         final signal1 = Signal.constant(0);
         final signal2 = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield MultiPerformer(
-            performers: [
-              TestFramePerformer(signal1, 10),
-              TestFramePerformer(signal2, 20),
-            ],
-          );
+          yield [frameOf(signal1, 10), frameOf(signal2, 20)].all();
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
 
         expect(
           result,
           isA<Running>(),
-          reason: "Animation should be running during parallel performers",
+          reason: "Animation should be running during parallel frames",
         );
         expect(
           signals.read(signal1),
           equals(10),
-          reason: "First signal should be set by parallel performer",
+          reason: "First signal should be set by parallel frame",
         );
         expect(
           signals.read(signal2),
           equals(20),
-          reason: "Second signal should be set by parallel performer",
+          reason: "Second signal should be set by parallel frame",
         );
 
         result = animator.tick(ref, 32.ms);
         expect(
           result,
           isA<Finished>(),
-          reason: "Animation should finish after parallel performers complete",
+          reason: "Animation should finish after parallel frames complete",
         );
         expect(
           signals.read(signal1),
@@ -222,25 +193,20 @@ void main() {
     group("Time Management", () {
       test("should accumulate elapsed time", () {
         final animator = Animator((ref) sync* {
-          yield const EmptyPerformer();
+          yield nextFrame;
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.tick(ref, 16.ms);
         expect(
-          animator.animatorTime.elapsed,
+          animator.elapsed,
           equals(16.ms),
           reason: "Animator time should accumulate first tick duration",
         );
 
         animator.tick(ref, 16.ms);
         expect(
-          animator.animatorTime.elapsed,
+          animator.elapsed,
           equals(32.ms),
           reason: "Animator time should accumulate total elapsed time",
         );
@@ -248,17 +214,46 @@ void main() {
     });
 
     group("Stage Management", () {
+      test("the stage resumes before a fork waiting on the same signal", () {
+        final gate = Signal.constant(0.0);
+        final level = Signal.constant(0.0);
+        final animator = Animator((ref) sync* {
+          yield ref.stage("start", (ref) sync* {
+            yield fork(gate(1, 500.ms));
+            yield fork(
+              [
+                waitUntil((read) => read(gate) >= 1),
+                level(1, 900.ms),
+              ].sequence(),
+            );
+          });
+          yield ref.stage("continue", (ref) sync* {
+            yield waitUntil((read) => read(gate) >= 1);
+            ref.set(level, 1.0);
+            yield wait(2.seconds);
+          });
+        });
+        ref = animator.refIn(MockPresentor(signals));
+        animator
+          ..tick(ref, Duration.zero)
+          ..tick(ref, 100.ms)
+          ..nextStage(ref)
+          ..tick(ref, 400.ms)
+          ..tick(ref, 100.ms);
+        expect(
+          signals.read(level),
+          1.0,
+          reason:
+              "A background tween must start from the level set by the stage after an early advance",
+        );
+      });
+
       test("should advance stage when animation is waiting", () {
         final animator = Animator((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {});
-          yield const EmptyPerformer();
+          yield ref.stage("one", (ref) sync* {});
+          yield nextFrame;
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.tick(ref, 16.ms);
         expect(
@@ -282,12 +277,7 @@ void main() {
 
       test("should not advance stage when animation is finished", () {
         final animator = Animator((ref) sync* {});
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.tick(ref, 16.ms);
 
@@ -303,17 +293,12 @@ void main() {
       test("should go back to previous stage", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
-            yield TestFramePerformer(signal, 10);
+          yield ref.stage("one", (ref) sync* {
+            yield frameOf(signal, 10);
           });
-          yield TestFramePerformer(signal, 20);
+          yield frameOf(signal, 20);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -349,14 +334,9 @@ void main() {
 
       test("should not go back from first stage", () {
         final animator = Animator((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {});
+          yield ref.stage("one", (ref) sync* {});
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         final changed = animator.previousStage(ref);
         expect(
@@ -379,17 +359,12 @@ void main() {
         signals.set(signal, 5);
 
         final animator = Animator((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
-            yield TestFramePerformer(signal, 10);
+          yield ref.stage("one", (ref) sync* {
+            yield frameOf(signal, 10);
           });
-          yield TestFramePerformer(signal, 20);
+          yield frameOf(signal, 20);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -413,20 +388,15 @@ void main() {
         signals.set(signal, 100);
 
         final animator = Animator((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
-            yield TestFramePerformer(signal, 10);
+          yield ref.stage("one", (ref) sync* {
+            yield frameOf(signal, 10);
           });
-          yield* ref.stage("two", (ref) sync* {
-            yield TestFramePerformer(signal, 20);
+          yield ref.stage("two", (ref) sync* {
+            yield frameOf(signal, 20);
           });
-          yield TestFramePerformer(signal, 30);
+          yield frameOf(signal, 30);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -459,16 +429,11 @@ void main() {
       test("should fast forward through running animation", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield TestFramePerformer(signal, 10);
-          yield TestFramePerformer(signal, 20);
-          yield TestFramePerformer(signal, 30);
+          yield frameOf(signal, 10);
+          yield frameOf(signal, 20);
+          yield frameOf(signal, 30);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.finishStage(ref);
         final result = animator.tick(ref, Duration.zero);
@@ -488,17 +453,12 @@ void main() {
       test("should fast forward to waiting state", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
-            yield TestFramePerformer(signal, 10);
+          yield ref.stage("one", (ref) sync* {
+            yield frameOf(signal, 10);
           });
-          yield TestFramePerformer(signal, 20);
+          yield frameOf(signal, 20);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.finishStage(ref);
         final result = animator.tick(ref, Duration.zero);
@@ -506,7 +466,7 @@ void main() {
         expect(
           result,
           isA<Waiting>(),
-          reason: "Fast forward should wait when encountering WaitingPerformer",
+          reason: "Fast forward should wait at the end of the stage",
         );
         expect(
           signals.read(signal),
@@ -517,12 +477,7 @@ void main() {
 
       test("should handle empty animation in fast forward", () {
         final animator = Animator((ref) sync* {});
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.finishStage(ref);
         final result = animator.tick(ref, Duration.zero);
@@ -535,29 +490,22 @@ void main() {
       });
     });
 
-    group("Performer Factory Handling", () {
+    group("Forks", () {
       test("starting a thread before each move costs the script no frames", () {
         final moving = Signal.constant(0.0);
         final beside = Signal.constant(0.0);
         Duration lengthAt(Duration frame) {
           final animator = Animator((ref) sync* {
-            yield* ref.stage("one", (ref) sync* {
+            yield ref.stage("one", (ref) sync* {
               for (var round = 0; round < 30; round++) {
-                yield SequencePerformerFactory(
-                  performers: ref(beside(1, 300.ms)),
-                );
-                yield* ref(moving(1, 100.ms));
+                yield fork(beside(1, 300.ms));
+                yield moving(1, 100.ms);
               }
             });
           });
           final local = Signals();
           return animator.finishStage(
-            AnimationRef(
-              scope: "",
-              signals: local,
-              presentor: MockPresentor(local),
-              animator: animator,
-            ),
+            animator.refIn(MockPresentor(local)),
             frame: frame,
           );
         }
@@ -572,21 +520,20 @@ void main() {
       test("a thread may start threads of its own", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
-            yield ref.loopScript("outer", (ref) sync* {
-              yield ref.loopScript("inner", (ref) sync* {
-                yield TestPerformerFactory([TestFramePerformer(signal, 7)]);
-              }, times: 1);
-              yield* ref.waitFor(10.ms);
-            }, times: 3);
+          yield ref.stage("one", (ref) sync* {
+            yield fork(
+              ref.loop("outer", (ref) sync* {
+                yield fork(
+                  ref.loop("inner", (ref) sync* {
+                    yield fork(frameOf(signal, 7));
+                  }, times: 1),
+                );
+                yield wait(10.ms);
+              }, times: 3),
+            );
           });
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         for (var frame = 1; frame <= 5; frame++) {
           animator.tick(ref, 16.ms);
@@ -594,52 +541,44 @@ void main() {
         expect(signals.read(signal), 7);
       });
 
-      test("should execute performer factory", () {
+      test("should play a fork beside the script", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
-            yield TestPerformerFactory([
-              TestFramePerformer(signal, 10),
-              TestFramePerformer(signal, 20),
-            ]);
+          yield ref.stage("one", (ref) sync* {
+            yield fork([frameOf(signal, 10), frameOf(signal, 20)].sequence());
           });
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
         expect(
           result,
           isA<Waiting>(),
-          reason: "Starting the factory takes no time, so the script waits",
+          reason: "Starting the fork takes no time, so the script waits",
         );
         expect(
           signals.read(signal),
           equals(10),
-          reason: "Signal should have value from first performer",
+          reason: "Signal should have value from first frame",
         );
 
         result = animator.tick(ref, 32.ms);
         expect(
           result,
           isA<Waiting>(),
-          reason: "Animation should be waiting at WaitingPerformer",
+          reason: "Animation should be waiting at the end of the stage",
         );
         expect(
           signals.read(signal),
           equals(20),
-          reason: "Signal should have value from performer before waiting",
+          reason: "Signal should have value from the last frame of the fork",
         );
 
         result = animator.tick(ref, 48.ms);
         expect(
           result,
           isA<Waiting>(),
-          reason: "Animation should still be waiting at WaitingPerformer",
+          reason: "Animation should still be waiting at the end of the stage",
         );
         expect(
           signals.read(signal),
@@ -648,45 +587,38 @@ void main() {
         );
       });
 
-      test("should cancel performer factory", () {
+      test("should cancel a fork", () {
         final signal = Signal.constant(0);
-        final factory = TestPerformerFactory([
-          TestFramePerformer(signal, 10),
-          TestFramePerformer(signal, 20),
-        ]);
+        final script = [frameOf(signal, 10), frameOf(signal, 20)].sequence();
         final animator = Animator((ref) sync* {
-          yield factory;
+          yield fork(script);
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
-          ..cancel(factory);
+          ..cancel(script);
 
         final result = animator.tick(ref, 32.ms);
         expect(
           result,
           isA<Finished>(),
-          reason: "Animation should finish when ticking past waiting performer",
+          reason:
+              "Animation should finish when ticking past the cancelled fork",
+        );
+        expect(
+          signals.read(signal),
+          equals(10),
+          reason: "The cancelled fork should not reach its second frame",
         );
       });
 
-      test("should clean up finished performer factories", () {
+      test("should keep what a finished fork wrote", () {
         final signal = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield TestPerformerFactory([TestFramePerformer(signal, 10)]);
+          yield fork(frameOf(signal, 10));
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator
           ..tick(ref, 16.ms)
@@ -696,29 +628,19 @@ void main() {
         expect(
           signals.read(signal),
           equals(10),
-          reason: "Signal should be restored to original value after restore",
+          reason: "Signal should keep the value after the fork finished",
         );
       });
     });
 
     group("Complex Animation Sequences", () {
-      test("should handle nested performer structures", () {
+      test("should handle a fork inside a parallel", () {
         final signal1 = Signal.constant(0);
         final signal2 = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield MultiPerformer(
-            performers: [
-              TestFramePerformer(signal1, 5),
-              TestPerformerFactory([TestFramePerformer(signal2, 10)]),
-            ],
-          );
+          yield [frameOf(signal1, 5), fork(frameOf(signal2, 10))].all();
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         animator.tick(ref, 16.ms);
         expect(
@@ -735,35 +657,30 @@ void main() {
         );
       });
 
-      test("should handle multiple concurrent performer factories", () {
+      test("should handle multiple concurrent forks", () {
         final signal1 = Signal.constant(0);
         final signal2 = Signal.constant(0);
         final animator = Animator((ref) sync* {
-          yield TestPerformerFactory([TestFramePerformer(signal1, 10)]);
-          yield TestPerformerFactory([TestFramePerformer(signal2, 20)]);
+          yield fork(frameOf(signal1, 10));
+          yield fork(frameOf(signal2, 20));
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 16.ms);
         expect(
           result,
           isA<Finished>(),
-          reason: "Starting both factories takes no time",
+          reason: "Starting both forks takes no time",
         );
         expect(
           signals.read(signal1),
           equals(10),
-          reason: "The first factory plays in the tick it starts",
+          reason: "The first fork plays in the tick it starts",
         );
         expect(
           signals.read(signal2),
           equals(20),
-          reason: "The second factory starts in the same tick and plays too",
+          reason: "The second fork starts in the same tick and plays too",
         );
 
         result = animator.tick(ref, 16.ms);
@@ -778,12 +695,7 @@ void main() {
         final animator = Animator((ref) sync* {
           throw Exception("Test exception");
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         expect(
           () => animator.tick(ref, 16.ms),
@@ -792,61 +704,41 @@ void main() {
         );
       });
 
-      test("should handle exceptions in frame performers", () {
+      test("should handle exceptions in a script it plays", () {
         final animator = Animator((ref) sync* {
-          yield ErrorFramePerformer();
+          yield contextual(
+            (_) => throw Exception("Test exception from a script"),
+          );
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         expect(
           () => animator.tick(ref, 16.ms),
           throwsException,
-          reason: "Animation should throw exception from frame performer",
+          reason: "Animation should throw exception from the script",
         );
       });
     });
 
     group("Edge Cases", () {
-      test("should handle empty performer list", () {
+      test("should handle an empty parallel", () {
         final animator = Animator((ref) sync* {
-          yield const MultiPerformer(performers: []);
+          yield const <Script>[].all();
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
-        var result = animator.tick(ref, 16.ms);
         expect(
-          result,
-          isA<Running>(),
-          reason: "Animation should be running during generator execution",
-        );
-        result = animator.tick(ref, 16.ms);
-        expect(
-          result,
+          animator.tick(ref, 16.ms),
           isA<Finished>(),
-          reason: "Animation should finish after generator completes",
+          reason: "A parallel without branches should take no time",
         );
       });
 
       test("should handle zero duration ticks", () {
         final animator = Animator((ref) sync* {
-          yield const EmptyPerformer();
+          yield nextFrame;
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, Duration.zero);
         expect(
@@ -864,14 +756,9 @@ void main() {
 
       test("should handle very large time deltas", () {
         final animator = Animator((ref) sync* {
-          yield const EmptyPerformer();
+          yield nextFrame;
         });
-        ref = AnimationRef(
-          scope: "",
-          signals: signals,
-          presentor: MockPresentor(signals),
-          animator: animator,
-        );
+        ref = animator.refIn(MockPresentor(signals));
 
         var result = animator.tick(ref, 1.days);
         expect(
@@ -880,7 +767,7 @@ void main() {
           reason: "Animation should handle large duration tick",
         );
         expect(
-          animator.animatorTime.elapsed,
+          animator.elapsed,
           equals(1.days),
           reason: "Animator time should track large duration",
         );
@@ -894,67 +781,24 @@ void main() {
     });
   });
 
-  group("AnimatorTime", () {
-    test("should initialize with zero elapsed time", () {
-      final animatorTime = AnimatorTime();
+  group("Elapsed time", () {
+    test("follows a seek", () {
+      final signals = Signals();
+      final animator = Animator((ref) sync* {
+        yield wait(10.seconds);
+      });
+      final ref = animator.refIn(MockPresentor(signals));
+      animator.seek(ref, stage: 0, time: 5.seconds);
       expect(
-        animatorTime.elapsed,
-        equals(Duration.zero),
-        reason: "AnimatorTime should initialize with zero elapsed time",
-      );
-    });
-
-    test("should allow elapsed time to be set", () {
-      final animatorTime = AnimatorTime()..elapsed = 5.seconds;
-      expect(
-        animatorTime.elapsed,
+        animator.elapsed,
         equals(5.seconds),
-        reason: "AnimatorTime should allow elapsed time to be set",
+        reason: "Seeking should put the animator at the time it was given",
       );
     });
   });
 }
 
-class TestFramePerformer extends FramePerformer {
-  TestFramePerformer(this.signal, this.value);
-
-  final Signal<int> signal;
-  final int value;
-
-  @override
-  void apply(AnimationRef ref) {
-    ref.set(signal, value);
-  }
-}
-
-class ErrorFramePerformer extends FramePerformer {
-  @override
-  void apply(AnimationRef ref) {
-    throw Exception("Test exception from frame performer");
-  }
-}
-
-class TestPerformerFactory extends PerformerFactory {
-  TestPerformerFactory(this.performers);
-
-  final List<Performer> performers;
-
-  @override
-  Iterator<Performer> get iterator => performers.iterator;
-}
-
 class MockPresentor extends Presentor {
   MockPresentor(Signals signals)
     : super(signals: signals, slides: [MockSlide()]);
-}
-
-class MockSlide extends Slide {
-  @override
-  String get id => "MockSlide";
-
-  @override
-  Widget build(BuildContext context) => Container();
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
 }

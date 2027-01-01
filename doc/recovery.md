@@ -1,0 +1,81 @@
+# Recovery
+
+A score should survive the app crashing in the middle of a show. Recovery saves the signals you choose whenever a script decides something about them, and gives them back the next time the talk starts. Nothing is saved unless you ask for it.
+
+```dart
+import "package:presentor/recovery.dart";
+import "package:presentor/script.dart";
+
+final score = Signal.constant(0, debugLabel: "score");
+
+final player = ScriptPlayer(signals);
+final recovery = ScriptRecovery.restore(
+  player,
+  deck: "christmas_quiz",
+  saved: [SavedSignal("score", score)],
+  folder: userRecoveryFolder,
+);
+
+player.play(act((tx) {
+  tx.update(score, (points) => points + 1);
+  return cue("bell");
+}));
+```
+
+Restore before the player plays anything. Call `recovery.dispose()` with the player; the file stays for the next start. Pass `folder: null` for a rehearsal, a preview or an export, so it neither reads nor saves.
+
+## What is saved
+
+- **A new decision** (`act`) that writes a saved signal saves all of them, as they are at that moment.
+- **Seeking, repeating the record and bindings** save nothing. A binding that covers a saved signal never ends up in the file.
+- **A tween** cannot move a saved signal: that is reported as an error, since a restart could find a value halfway. Save the fact, and move another signal for the picture.
+- **A value set outside the scripts** is saved along with the next decision that writes a saved signal.
+
+Only values come back. A celebration that was playing does not start again, and no event is told. Do not save whether a secret was revealed: a talk that starts again should start locked.
+
+After a detour, keep corrections with `parking.resume(keep: recovery.signals)`. Otherwise the parked values return, and the file differs until the next decision.
+
+This is separate from a recorded take, which holds what happened and when.
+
+## Names, codecs and versions
+
+The deck name and the key of each signal find the values again, so keep them the same when titles and labels change. Bools, numbers, strings and null need no codec. Anything else does:
+
+```dart
+final names = SavedSignal(
+  "names",
+  namesSignal,
+  codec: SavedCodec<List<String>>(
+    version: 2,
+    encode: (names) => names,
+    decode: (json, version) => switch (json) {
+      final String line when version == 1 => line.split(","),
+      final List<Object?> names => names.cast<String>().toList(),
+      _ => throw const FormatException("Not a list of names"),
+    },
+  ),
+);
+```
+
+Raise `version` when the shape changes. `decode` gets the version that was saved and throws when it cannot use it. A signal that is new to the talk keeps its own starting value. A saved value whose signal is gone stays in the file.
+
+## When something is wrong
+
+`recovery.problem` can be listened to. When the file is damaged, newer than the talk or from another talk, none of it is restored and it is left as it was. The problem is then `isHolding`: **nothing is saved** until you call `startFresh()`, so show it to the presenter.
+
+```dart
+ValueListenableBuilder(
+  valueListenable: recovery.problem,
+  builder: (context, problem, _) {
+    if (problem == null) return const SizedBox.shrink();
+    return TextButton(
+      onPressed: problem.isHolding ? recovery.startFresh : null,
+      child: Text(problem.message),
+    );
+  },
+);
+```
+
+`startFresh()` renames the old file to a free name ending in `.old` and saves the present values. The same happens when a second window of the talk saved in the meantime: the later one holds instead of overwriting. A save that fails for another reason, such as a full disk, leaves the last good file and is tried again at the next decision.
+
+Each save replaces the file in one step, so a crash leaves the old or the new one. Two windows that save at the very same instant can still both succeed, and the last one wins. Saving happens at once, inside the decision, so save facts such as scores and not a value that is decided every frame.

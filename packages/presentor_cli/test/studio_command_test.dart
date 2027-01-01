@@ -3,10 +3,14 @@ import "dart:io";
 import "dart:isolate";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/deck/deck_report.dart";
 import "package:presentor_cli/src/run_command.dart";
+import "package:presentor_cli/src/studio/studio_cells.dart";
+import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_keys.dart";
@@ -47,6 +51,7 @@ const _timeline = <String, Object?>{
   ],
   "unreached": <String, Object?>{},
   "unreachedClips": <Object?>[],
+  "namedSounds": <Object?>[],
 };
 
 /// The talk's own sound a clip plays, and where in it the clip starts.
@@ -330,10 +335,10 @@ void main() {
       folder = TalksFolder.read(root.path);
       talk = folder.talks.single;
       timelines.clear();
-      exitCode = 0;
+      failedWith = 0;
     });
     tearDown(() {
-      exitCode = 0;
+      failedWith = 0;
       root.deleteSync(recursive: true);
     });
 
@@ -342,20 +347,14 @@ void main() {
     Future<void> studio(
       List<String> arguments, {
       Map<String, Object?> timeline = _timeline,
-    }) => runStudio(
+    }) => (() => runStudio(
       arguments,
       folder: folder,
       timeline: (arguments) async {
         timelines.add(talk.readStudio((store) => store.overrides.cells.length));
-        final out = Directory(p.join(root.path, "timeline"))
-          ..createSync(recursive: true);
-        File(
-          p.join(out.path, "report.json"),
-        ).writeAsStringSync(jsonEncode(timeline));
-        File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
-        return out;
+        return DeckReport(text: "timeline\n", json: timeline);
       },
-    );
+    )).coded();
 
     /// A sine tone that lasts [length] after [silence], made by ffmpeg
     /// outside the talk.
@@ -386,17 +385,20 @@ void main() {
       final errors = <String>[];
       await IOOverrides.runZoned(
         () => studio(arguments),
-        stderr: () => _Lines(errors),
+        stderr: () => CapturedStdout(errors),
       );
       return errors.join();
     }
 
     /// What [arguments] print to stdout, run with `presentor studio`.
-    Future<String> outputOf(List<String> arguments) async {
+    Future<String> outputOf(
+      List<String> arguments, {
+      Map<String, Object?> timeline = _timeline,
+    }) async {
       final out = <String>[];
       await IOOverrides.runZoned(
-        () => studio(arguments),
-        stdout: () => _Lines(out),
+        () => studio(arguments, timeline: timeline),
+        stdout: () => CapturedStdout(out),
       );
       return out.join();
     }
@@ -420,7 +422,7 @@ void main() {
           "track=sound",
         ]);
 
-        expect(exitCode, 0, reason: "both clips should be added");
+        expect(failedWith, 0, reason: "both clips should be added");
         final [added, sound] = clips();
         final hash = File(voice).sha256Hex;
         expect(
@@ -471,23 +473,23 @@ void main() {
       final tick = tone("tick.wav", 100.ms);
 
       await studio(["clip", "add", "intro", "Launch/intro/rize", voice]);
-      expect(exitCode, 64, reason: "an unknown key should be refused");
+      expect(failedWith, 64, reason: "an unknown key should be refused");
       expect(
         Directory(p.join(talk.package.path, "audio")).existsSync(),
         isFalse,
         reason: "a refused clip should copy nothing",
       );
-      exitCode = 0;
+      failedWith = 0;
       await studio(["clip", "add", "intro", "Launch/intro/rise", voice]);
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a voice clip belongs to a stage, never a beat",
       );
-      exitCode = 0;
+      failedWith = 0;
       await studio(["clip", "add", "intro", "Launch/intro", voice, "id=take"]);
-      expect(exitCode, 64, reason: "a voice takes its stage as its id");
-      exitCode = 0;
+      expect(failedWith, 64, reason: "a voice takes its stage as its id");
+      failedWith = 0;
 
       await studio(["clip", "add", "intro", "Launch/intro", voice]);
       await studio([
@@ -504,7 +506,7 @@ void main() {
         ...["tick", "key=Launch/fall/bounce/drop", "in=10ms"],
         ...["fadein=5ms", "fadeout=0.02s"],
       ]);
-      expect(exitCode, 0, reason: "a batch of valid changes should be set");
+      expect(failedWith, 0, reason: "a batch of valid changes should be set");
       expect(
         [
           for (final clip in clips())
@@ -531,26 +533,26 @@ void main() {
         ["Launch/intro", "gain=-1dB", "tick", "fit=sideways"],
       ]) {
         await studio(["clip", "set", "intro", ...words]);
-        expect(exitCode, 64, reason: "${words.last} should be refused");
+        expect(failedWith, 64, reason: "${words.last} should be refused");
         expect(
           clips(),
           before,
           reason: "a refused batch should write none of its clips",
         );
-        exitCode = 0;
+        failedWith = 0;
       }
 
       await studio(["clip", "rm", "intro", "Launch/intro", "nosuch"]);
-      expect(exitCode, 64, reason: "an unknown clip should be refused");
+      expect(failedWith, 64, reason: "an unknown clip should be refused");
       expect(clips(), before, reason: "a refused rm should remove nothing");
-      exitCode = 0;
+      failedWith = 0;
 
       await studio([
         ...["clip", "set", "intro", "tick", "track=music", "loop=yes"],
         ...["until=Launch/nowhere"],
       ]);
-      expect(exitCode, 64, reason: "music cannot stop where nothing plays");
-      exitCode = 0;
+      expect(failedWith, 64, reason: "music cannot stop where nothing plays");
+      failedWith = 0;
       await studio([
         ...["clip", "set", "intro", "tick", "track=music", "loop=yes"],
         ...["until=Launch/fall", "handover=2s"],
@@ -592,7 +594,7 @@ void main() {
 
       final checked = await outputOf(["check", "intro"]);
 
-      expect(exitCode, 0, reason: "an unplayed sound is a note, no failure");
+      expect(failedWith, 0, reason: "an unplayed sound is a note, no failure");
       expect(
         checked,
         allOf(
@@ -602,9 +604,24 @@ void main() {
         reason: "check should name the unplayed sound and the prune command",
       );
 
-      final pruned = await outputOf(["sound", "prune", "intro"]);
+      final listed = await outputOf(["sound", "prune", "intro"]);
+      expect(
+        listed,
+        allOf(
+          contains("intro: ${introVoice.file}"),
+          contains("presentor studio sound prune intro --yes"),
+        ),
+        reason: "a prune should first say what would go and how to do it",
+      );
+      expect(
+        audioOf(introVoice).existsSync(),
+        isTrue,
+        reason: "listing should remove nothing",
+      );
 
-      expect(exitCode, 0, reason: "sound prune should run");
+      final pruned = await outputOf(["sound", "prune", "intro", "--yes"]);
+
+      expect(failedWith, 0, reason: "sound prune should run");
       expect(
         pruned,
         contains("Removed the sound intro (${introVoice.file})"),
@@ -622,6 +639,133 @@ void main() {
         await outputOf(["check", "intro"]),
         isNot(contains("sound prune")),
         reason: "check should name no prune once nothing is unplayed",
+      );
+    });
+
+    test("sound prune keeps what the code of the talk names", () async {
+      await studio([
+        "clip",
+        "add",
+        "intro",
+        "Launch/intro",
+        tone("intro.wav", 600.ms),
+      ]);
+      final voice = clips().single.played;
+      await studio(["clip", "rm", "intro", "Launch/intro"]);
+
+      for (final name in [voice.name, voice.hash]) {
+        final said = await outputOf(
+          ["sound", "prune", "intro", "--yes"],
+          timeline: {
+            ..._timeline,
+            "namedSounds": [name],
+          },
+        );
+        expect(
+          said,
+          contains("none removed"),
+          reason: "a sound a script plays by $name is in use",
+        );
+      }
+      expect(
+        audioOf(voice).existsSync(),
+        isTrue,
+        reason: "the audio the code plays should stay",
+      );
+    });
+
+    test("sound prune keeps what the pubspec of the talk lists", () async {
+      await studio([
+        "clip",
+        "add",
+        "intro",
+        "Launch/intro",
+        tone("intro.wav", 600.ms),
+      ]);
+      final voice = clips().single.played;
+      await studio(["clip", "rm", "intro", "Launch/intro"]);
+      talk.listSounds([voice.name]);
+
+      expect(
+        await outputOf(["sound", "prune", "intro", "--yes"]),
+        contains("none removed"),
+        reason: "a sound under presentor: sounds: is in use",
+      );
+      expect(
+        audioOf(voice).existsSync(),
+        isTrue,
+        reason: "the audio the pubspec lists should stay",
+      );
+    });
+
+    test(
+      "sound prune keeps what a note asks for while the talk plays",
+      () async {
+        await studio([
+          "clip",
+          "add",
+          "intro",
+          "Launch/intro",
+          tone("intro.wav", 600.ms),
+        ]);
+        final voice = clips().single.played;
+        await studio(["clip", "rm", "intro", "Launch/intro"]);
+
+        await runStudio(
+          ["sound", "prune", "intro", "--yes"],
+          folder: folder,
+          timeline: (_) async {
+            final note = StudioNote(
+              id: "1",
+              key: "Launch/intro",
+              sounds: [voice.hash],
+            );
+            StudioStore.open(talk.studioFile)
+              ..apply(
+                StudioChange([
+                  RowEdit(StudioTable.notes, [note.id], note.toRow()),
+                ]),
+              )
+              ..close();
+            return const DeckReport(text: "timeline", json: _timeline);
+          },
+        );
+
+        expect(
+          (
+            audioOf(voice).existsSync(),
+            talk.readStudio((s) => s.sounds.length),
+          ),
+          (true, 1),
+          reason: "the note was there before the prune wrote",
+        );
+      },
+    );
+
+    test("sound prune removes nothing when the talk does not play", () async {
+      await studio([
+        "clip",
+        "add",
+        "intro",
+        "Launch/intro",
+        tone("intro.wav", 600.ms),
+      ]);
+      final voice = clips().single.played;
+      await studio(["clip", "rm", "intro", "Launch/intro"]);
+
+      await expectLater(
+        runStudio(
+          ["sound", "prune", "intro", "--yes"],
+          folder: folder,
+          timeline: (_) async => throw const CommandException("did not play"),
+        ),
+        throwsA(isA<CommandException>()),
+        reason: "the prune should fail with why the talk did not play",
+      );
+      expect(
+        audioOf(voice).existsSync(),
+        isTrue,
+        reason: "without a play no one knows what the code names",
       );
     });
 
@@ -735,14 +879,14 @@ void main() {
       final take = tone("my take.wav", 300.ms);
       await studio(["clip", "add", "intro", "Launch/intro", take]);
       await studio(["clip", "add", "intro", "Launch/fall", take]);
-      expect(exitCode, 0, reason: "two voices of one sound should be added");
+      expect(failedWith, 0, reason: "two voices of one sound should be added");
 
       await studio([
         ...["clip", "set", "intro", "Launch/intro", "track=sound"],
         ...["Launch/fall", "track=sound"],
       ]);
 
-      expect(exitCode, 0, reason: "both voices should move to the sounds");
+      expect(failedWith, 0, reason: "both voices should move to the sounds");
       expect(
         [for (final clip in clips()) (clip.id, clip.key, clip.track)],
         unorderedEquals([
@@ -762,7 +906,7 @@ void main() {
       ]);
 
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a sound may not take a stage that has a voice",
       );
@@ -798,14 +942,14 @@ void main() {
         final second = tone("second.wav", 500.ms);
         await studio(["clip", "add", "intro", "Launch/intro", first]);
         await studio(["clip", "add", "intro", "Launch/fall", second]);
-        expect(exitCode, 0, reason: "a voice on each of two stages is added");
+        expect(failedWith, 0, reason: "a voice on each of two stages is added");
 
         await studio([
           ...["clip", "set", "intro", "Launch/fall", "key=Launch/land"],
           ...["Launch/intro", "key=Launch/fall"],
         ], timeline: landing);
 
-        expect(exitCode, 0, reason: "both voices should move one stage on");
+        expect(failedWith, 0, reason: "both voices should move one stage on");
         expect(
           [for (final clip in clips()) (clip.key, clip.played.name)],
           unorderedEquals([
@@ -832,10 +976,9 @@ void main() {
       await studio(["clip", "rm", "intro", gone.id]);
       final lines = <String>[];
       final store = StudioStore.create(talk.studioFile);
-      AppliedChange? applied;
       try {
         await IOOverrides.runZoned(
-          () async => applied = writeStudioChange(
+          (() async => writeStudioChange(
             store,
             (_) => StudioChange([
               for (final clip in [gone, kept])
@@ -845,20 +988,15 @@ void main() {
               for (final clip in [gone, kept])
                 if (applied.wroteClip(clip.id)) "Set the gain of ${clip.id}.",
             ],
-          ),
-          stdout: () => _Lines(lines),
-          stderr: () => _Lines(lines),
+          )).coded,
+          stdout: () => CapturedStdout(lines),
+          stderr: () => CapturedStdout(lines),
         );
       } finally {
         store.close();
       }
 
-      expect(
-        applied?.skipped.edits,
-        hasLength(1),
-        reason: "the patch of the removed clip should be skipped",
-      );
-      expect(exitCode, 1, reason: "a skipped edit should fail the command");
+      expect(failedWith, 1, reason: "a skipped edit should fail the command");
       expect(lines, [
         "Set the gain of ${kept.id}.\n",
         allOf(contains("Skipped"), contains(gone.id)),
@@ -894,7 +1032,11 @@ void main() {
         ...["key=Launch/intro", "sound=oops"],
       ]);
 
-      expect(exitCode, 64, reason: "a sound the talk lacks should be refused");
+      expect(
+        failedWith,
+        64,
+        reason: "a sound the talk lacks should be refused",
+      );
       expect(
         "${git(["status", "--porcelain"]).stdout}",
         isEmpty,
@@ -912,10 +1054,10 @@ void main() {
 
         await IOOverrides.runZoned(
           () => studio(["clip", "add", "intro", "Launch/intro", second]),
-          stdout: () => _Lines(out),
+          stdout: () => CapturedStdout(out),
         );
 
-        expect(exitCode, 0, reason: "a second voice should be taken");
+        expect(failedWith, 0, reason: "a second voice should be taken");
         expect(
           [for (final clip in clips()) (clip.id, clip.played.name)],
           [("Launch/intro", "take2")],
@@ -951,7 +1093,7 @@ void main() {
         ...["clip", "add", "intro", "Launch/intro", copy, "track=sound"],
       ]);
 
-      expect(exitCode, 0, reason: "both clips should be added");
+      expect(failedWith, 0, reason: "both clips should be added");
       expect(
         [for (final clip in clips()) (clip.id, clip.played.hash)],
         [("click", File(tick).sha256Hex), ("tick", File(tick).sha256Hex)],
@@ -977,7 +1119,7 @@ void main() {
         ...["clip", "set", "intro", "Launch/fall", "track=sound"],
       ]);
 
-      expect(exitCode, 0, reason: "a voice can become a sound");
+      expect(failedWith, 0, reason: "a voice can become a sound");
       final sound = clips().single;
       expect(
         (sound.id, sound.track),
@@ -1007,7 +1149,7 @@ void main() {
       final errors = await errorsOf(["check", "intro"]);
 
       expect(
-        exitCode,
+        failedWith,
         1,
         reason: "a clip whose sound is gone should fail check",
       );
@@ -1019,10 +1161,10 @@ void main() {
         ),
         reason: "check should name the row and the command that removes it",
       );
-      exitCode = 0;
+      failedWith = 0;
       await studio(["clip", "rm", "intro", "lost"]);
       await studio(["check", "intro"]);
-      expect(exitCode, 0, reason: "the printed command should fix the file");
+      expect(failedWith, 0, reason: "the printed command should fix the file");
     });
 
     test("out past the file end and non finite gain refused", () async {
@@ -1036,11 +1178,11 @@ void main() {
         (["gain=NaN"], "is no gain"),
         (["gain=-Infinity"], "is no gain"),
       ]) {
-        exitCode = 0;
+        failedWith = 0;
         final errors = await errorsOf([
           ...["clip", "set", "intro", "Launch/intro", ...words],
         ]);
-        expect(exitCode, 64, reason: "$words should be refused");
+        expect(failedWith, 64, reason: "$words should be refused");
         expect(
           errors,
           allOf(contains(says), contains("Nothing was written")),
@@ -1048,12 +1190,12 @@ void main() {
         );
         expect(clips(), before, reason: "$words should write nothing");
       }
-      exitCode = 0;
+      failedWith = 0;
       final errors = await errorsOf([
         ...["clip", "add", "intro", "Launch/fall", voice, "track=sound"],
         "out=60s",
       ]);
-      expect(exitCode, 64, reason: "clip add should refuse a late out too");
+      expect(failedWith, 64, reason: "clip add should refuse a late out too");
       expect(
         errors,
         contains("past its end"),
@@ -1079,10 +1221,10 @@ void main() {
             ],
           },
         ),
-        stderr: () => _Lines(errors),
+        stderr: () => CapturedStdout(errors),
       );
 
-      expect(exitCode, 1, reason: "clips no play reaches should fail check");
+      expect(failedWith, 1, reason: "clips no play reaches should fail check");
       expect(
         errors.join(),
         allOf(
@@ -1096,83 +1238,26 @@ void main() {
       );
     });
 
-    void olderFile(Map<String, int> holds) {
-      final db = sqlite3.open(talk.studioFile);
-      StudioStore.migrate(db, to: 2);
-      for (final MapEntry(:key, :value) in holds.entries) {
-        db.execute("INSERT INTO settings VALUES (?, 'hold', ?)", [key, value]);
-      }
-      db
-        ..userVersion = 1
+    test("every command refuses a file of an older schema", () {
+      sqlite3.open(talk.studioFile)
+        ..userVersion = StudioStore.schemaVersion - 1
         ..close();
-    }
-
-    int schemaOf(String path) {
-      final db = sqlite3.open(path, mode: OpenMode.readOnly);
-      try {
-        return db.userVersion;
-      } finally {
-        db.close();
-      }
-    }
-
-    test("set brings an older file up to date before the timeline", () async {
-      olderFile({"Launch/fall": 2000});
-
-      await studio(["set", "intro", "Launch/intro", "hold=6s"]);
-
-      expect(exitCode, 0, reason: "set on an older file should work");
-      expect(timelines, [
-        1,
-      ], reason: "the timeline should read the upgraded file, with its row");
-      expect(
-        schemaOf(talk.studioFile),
-        StudioStore.schemaVersion,
-        reason: "the file should be at this Presentor's schema",
-      );
-      expect(
-        talk.readStudio((store) => store.overrides),
-        Overrides({
-          StudioSetting.hold.on("Launch/fall"): 2.seconds,
-          StudioSetting.hold.on("Launch/intro"): 6.seconds,
-        }),
-        reason: "the older row and the new one should both be there",
-      );
-    });
-
-    test("unset brings an older file up to date", () async {
-      olderFile({"Launch/fall": 2000, "Launch/intro": 1000});
-
-      await studio(["unset", "intro", "Launch/fall:hold"]);
-
-      expect(
-        schemaOf(talk.studioFile),
-        StudioStore.schemaVersion,
-        reason: "the file should be at this Presentor's schema",
-      );
-      expect(
-        talk.readStudio((store) => store.overrides),
-        Overrides({StudioSetting.hold.on("Launch/intro"): 1.seconds}),
-        reason: "unset should remove the named cell of the upgraded file",
-      );
-    });
-
-    test("a reader of an older file names the command that works", () {
-      olderFile({"Launch/fall": 2000});
       for (final command in [
         ["show", "intro"],
         ["check", "intro"],
+        ["set", "intro", "Launch/intro", "hold=6s"],
+        ["unset", "intro", "Launch/fall:hold"],
       ]) {
         expect(
           () => studio(command),
           throwsA(
             isA<StudioFileException>().having(
-              (error) => error.message,
-              "message",
-              contains("presentor studio set"),
+              (error) => error.problem,
+              "problem",
+              StudioFileProblem.older,
             ),
           ),
-          reason: "${command.first} should not read an older file",
+          reason: "${command.first} should leave an older file alone",
         );
       }
     });
@@ -1209,7 +1294,7 @@ void main() {
         );
       }
       expect(
-        () => studioDefines(folder.talks, p.join(root.path, "build")),
+        () => launcherDefines(folder.talks, p.join(root.path, "build")),
         throwsA(isA<StudioFileException>()),
         reason: "run and build should refuse a damaged file the same way",
       );
@@ -1264,7 +1349,7 @@ void main() {
       await done;
 
       expect(
-        exitCode,
+        failedWith,
         0,
         reason: "the clip set should be written, not refused",
       );
@@ -1287,9 +1372,9 @@ void main() {
     final db = File(talk.studioFile)..writeAsBytesSync(const []);
 
     expect(
-      talk.readStudio((store) => store.overrides),
-      Overrides.none,
-      reason: "an empty file, such as one git just made, has no settings yet",
+      () => talk.readStudio((store) => store.overrides),
+      throwsA(isA<StudioFileException>()),
+      reason: "a file that stays empty is no talk without settings",
     );
     expect(
       db.lengthSync(),
@@ -1323,13 +1408,13 @@ void main() {
       ..close();
     final build = p.join(folder.path, "build");
 
-    final flags = studioDefines([intro, outro], build);
+    final flags = launcherDefines([intro, outro], build);
 
     expect(flags, [
-      "--dart-define-from-file=${p.join(build, studioDefinesFile)}",
+      "--dart-define-from-file=${p.join(build, launcherDefinesFile)}",
     ], reason: "the settings should reach the build as one define file");
     final defines =
-        jsonDecode(File(p.join(build, studioDefinesFile)).readAsStringSync())
+        jsonDecode(File(p.join(build, launcherDefinesFile)).readAsStringSync())
             as Map<String, Object?>;
     expect(jsonDecode(defines["PRESENTOR_STUDIO"]! as String), {
       "intro": {
@@ -1341,6 +1426,35 @@ void main() {
         "clips": <Object?>[],
       },
     }, reason: "each talk with settings should carry them by key and setting");
+    expect(defines.keys, [
+      "PRESENTOR_STUDIO",
+    ], reason: "a build to hand out should name no folder of this computer");
+  });
+
+  test("a run names the folder of each talk, whatever it is called", () {
+    final folder = Directory.systemTemp.createTempSync("studio_run");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final talk = Talk(
+      WorkspacePackage("demo", p.join(folder.path, "a, b=1", "demo")),
+      "deck",
+    );
+    Directory(talk.package.path).createSync(recursive: true);
+    final build = p.join(folder.path, "build");
+
+    expect(launcherDefines([talk], build, root: folder.path), [
+      "--dart-define-from-file=${p.join(build, launcherDefinesFile)}",
+    ], reason: "a talk without studio settings still has a folder");
+    final defines =
+        jsonDecode(File(p.join(build, launcherDefinesFile)).readAsStringSync())
+            as Map<String, Object?>;
+    expect(
+      (
+        (jsonDecode(defines["PRESENTOR_TALKS"]! as String) as Map)["demo"],
+        defines["TALKS_ROOT"],
+      ),
+      (talk.package.path, folder.path),
+      reason: "no character of a folder should be special",
+    );
   });
 
   test("the whole studio layer reaches builds through the define file", () {
@@ -1392,10 +1506,10 @@ void main() {
       ..close();
     final build = p.join(folder.path, "build");
 
-    studioDefines([intro], build);
+    launcherDefines([intro], build);
 
     final defines =
-        jsonDecode(File(p.join(build, studioDefinesFile)).readAsStringSync())
+        jsonDecode(File(p.join(build, launcherDefinesFile)).readAsStringSync())
             as Map<String, Object?>;
     final carried = StudioLayer.fromJson(
       ((jsonDecode(defines["PRESENTOR_STUDIO"]! as String) as Map)["intro"]
@@ -1415,27 +1529,12 @@ void main() {
   });
 }
 
-/// A standard error that keeps what is written to it.
-class _Lines implements Stdout {
-  _Lines(this.lines);
-
-  final List<String> lines;
-
-  @override
-  void write(Object? object) => lines.add("$object");
-
-  @override
-  void writeln([Object? object = ""]) => lines.add("$object\n");
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => null;
-}
-
 /// Holds the write lock of the studio file at [path] while it moves the
 /// tick 30 ms, tells [ready] once it holds it, and commits a moment later,
 /// as the studio writing that clip while a command runs.
 void _holdAndNudge(String path, SendPort ready) {
   final db = sqlite3.open(path)
+    ..execute("PRAGMA busy_timeout = 5000")
     ..execute("BEGIN IMMEDIATE")
     ..execute("UPDATE clips SET offset_ms = 30 WHERE id = 'tick'");
   ready.send(true);

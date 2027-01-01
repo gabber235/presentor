@@ -18,9 +18,25 @@ class Presentation extends StatefulWidget {
     this.plannedDuration,
     this.rehearsals,
     this.autoplay,
+    this.reviewAdvance = ReviewAdvance.resume,
     this.overrides = Overrides.none,
+    this.extensions = const [],
+    this.secrets = false,
+    this.reducesMotion,
     super.key,
   }) : assert(initialStage >= 0, "initialStage must not be negative");
+
+  /// Whether the slides keep secrets, hidden every time the presentation
+  /// starts until the presenter reveals them. See [Deck.secrets].
+  final bool secrets;
+
+  /// Whether moves are cut to their end ([Presentor.reducesMotion]), or null,
+  /// the default, to follow what the system asks for
+  /// ([MediaQueryData.disableAnimations]).
+  final bool? reducesMotion;
+
+  /// Optional domain behavior attached to this presentation.
+  final List<PresentationExtension> extensions;
 
   /// The time planned for the whole talk. With the plans of its steps
   /// ([AnimationRef.plan]), the presenter view tells whether the presenter
@@ -39,6 +55,9 @@ class Presentation extends StatefulWidget {
   /// default) when only the presenter moves on. See [Autoplay].
   final Autoplay? autoplay;
 
+  /// What Forward does on reaching the saved visit unless a slide overrides it.
+  final ReviewAdvance reviewAdvance;
+
   /// The values of the deck's knobs and the times of its stages, beats and
   /// marks, by key, in place of those of their code. Live, a beat plays its
   /// length and marks from it, and a stage's hold decides when [autoplay]
@@ -52,8 +71,8 @@ class Presentation extends StatefulWidget {
   /// it.
   ///
   /// The presentation starts at the first of these that is set:
-  /// `--dart-define=PRESENTOR_START=7:2`, [initialSlide] with
-  /// [initialStage], the position remembered by [positionMemory], and
+  /// `--dart-define=PRESENTOR_START=7:2`, in a browser the slide its address
+  /// names ([SlideLinks]), [initialSlide] with [initialStage], the position remembered by [positionMemory], and
   /// finally the first slide. The slide starts from the world the slides
   /// before it leave behind, as [Presentor.jumpTo] shows it.
   final int? initialSlide;
@@ -70,6 +89,20 @@ class Presentation extends StatefulWidget {
   /// [PositionMemory.debugFile] with its own name when one app shows several
   /// presentations.
   final PositionMemory positionMemory;
+
+  /// Where a presentation starts that is [asked] to start there, or is not:
+  /// the first that is set of the places [initialSlide] names, with the
+  /// address of a page in [links].
+  static PresentationPosition startOf({
+    SlideLinks? links,
+    PresentationPosition? asked,
+    PositionMemory memory = const PositionMemory.debugFile(),
+  }) =>
+      PresentationPosition.fromEnvironment ??
+      links?.read() ??
+      asked ??
+      memory.read() ??
+      PresentationPosition.start;
 
   /// The logical size every slide is designed for, for example
   /// `Size(1920, 1080)`.
@@ -97,36 +130,18 @@ class Presentation extends StatefulWidget {
           ?.signals;
     }
 
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-
-    return data?.signals;
+    return context.getInheritedWidgetOfExactType<PresentationData>()?.signals;
   }
 
   /// The presentor of the closest presentation around [context], without
   /// depending on it.
-  static Presentor? maybePresentorOf(BuildContext context) {
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-    return data?.presentor;
-  }
+  static Presentor? maybePresentorOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PresentationData>()?.presentor;
 
   /// The plan and the rehearsals of the closest presentation around
   /// [context], without depending on it.
-  static TalkTiming? maybeTalkTimingOf(BuildContext context) {
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-    return data?.talkTiming;
-  }
+  static TalkTiming? maybeTalkTimingOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PresentationData>()?.talkTiming;
 
   /// The signals of the presentation around [context]; throws outside one.
   static Signals signalsOf(BuildContext context, {bool listen = true}) {
@@ -144,7 +159,11 @@ class _PresentationState extends State<Presentation> {
   late Presentor _presentor;
   late Signals _signals;
   late TalkTiming _talkTiming;
+  final _secrets = SecretSwitch();
   bool _reassembled = false;
+  bool _reducesMotion = false;
+  late final _links = SlideLinks.maybeOf(context);
+  VoidCallback? _unfollow;
 
   @override
   void initState() {
@@ -162,22 +181,29 @@ class _PresentationState extends State<Presentation> {
 
   PresentationPosition _startPosition() {
     final initialSlide = widget.initialSlide;
-    return PresentationPosition.fromEnvironment ??
-        (initialSlide == null
-            ? null
-            : PresentationPosition(initialSlide, widget.initialStage)) ??
-        widget.positionMemory.read() ??
-        PresentationPosition.start;
+    return Presentation.startOf(
+      links: _links,
+      asked: initialSlide == null
+          ? null
+          : PresentationPosition(initialSlide, widget.initialStage),
+      memory: widget.positionMemory,
+    );
   }
 
   Presentor _createPresentor(PresentationPosition start) {
-    final presentor = Presentor(
-      signals: _signals,
-      slides: widget.slides,
-      start: start,
-      autoplay: widget.autoplay,
-    )..addListener(_rebuild);
+    final presentor =
+        Presentor(
+            signals: _signals,
+            slides: widget.slides,
+            start: start,
+            autoplay: widget.autoplay,
+            reviewAdvance: widget.reviewAdvance,
+          )
+          ..reducesMotion = _reducesMotion
+          ..addListener(_rebuild);
     presentor.position.addListener(_rememberPosition);
+    _unfollow?.call();
+    _unfollow = _links?.follow(presentor);
     return presentor;
   }
 
@@ -186,6 +212,15 @@ class _PresentationState extends State<Presentation> {
   void _rememberPosition() {
     widget.positionMemory.write(_presentor.position.value);
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion();
+  }
+
+  void _reduceMotion() => _presentor.reducesMotion = _reducesMotion =
+      widget.reducesMotion ?? MediaQuery.disableAnimationsOf(context);
 
   @override
   void reassemble() {
@@ -200,19 +235,19 @@ class _PresentationState extends State<Presentation> {
   void didUpdateWidget(covariant Presentation oldWidget) {
     super.didUpdateWidget(oldWidget);
     _reloadAfterReassemble(oldWidget.slides);
-    if (oldWidget.overrides != widget.overrides) _override();
+    if (oldWidget.overrides != widget.overrides ||
+        oldWidget.reviewAdvance != widget.reviewAdvance) {
+      _override();
+    }
+    _reduceMotion();
   }
 
   /// Plays the deck again with the new [Presentation.overrides], from the
   /// position it shows.
-  void _override() {
-    final position = _presentor.position.value;
-    _talkTiming.dispose();
-    _presentor.dispose();
-    _signals = Signals(overrides: widget.overrides);
-    _presentor = _createPresentor(position);
-    _talkTiming = _createTalkTiming();
-  }
+  void _override() => _replacePresentor(
+    _presentor.position.value,
+    () => _signals = Signals(overrides: widget.overrides),
+  );
 
   void _reloadAfterReassemble(List<Slide> previousSlides) {
     if (!_reassembled) return;
@@ -222,24 +257,36 @@ class _PresentationState extends State<Presentation> {
       previousSlides,
       widget.slides,
     );
+    _replacePresentor(position, () => _signals.patchAll(const {}));
+  }
+
+  /// Goes on at [position] with a new presentor that holds what the old one
+  /// accepted, on the signals [renewSignals] makes ready.
+  void _replacePresentor(
+    PresentationPosition position,
+    VoidCallback renewSignals,
+  ) {
+    final accepted = _presentor.accepted;
     _talkTiming.dispose();
     _presentor.dispose();
-    _signals.patchAll(const {});
-    _presentor = _createPresentor(position);
+    renewSignals();
+    _presentor = _createPresentor(position)..restoreAccepted(accepted);
     _talkTiming = _createTalkTiming();
   }
 
   @override
   void dispose() {
+    _unfollow?.call();
     _talkTiming.dispose();
     _presentor.dispose();
+    _secrets.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     _reloadAfterReassemble(widget.slides);
-    return PresentationData(
+    Widget presentation = PresentationData(
       presentor: _presentor,
       signals: _signals,
       talkTiming: _talkTiming,
@@ -250,6 +297,26 @@ class _PresentationState extends State<Presentation> {
         fullscreen: widget.fullscreen,
         title: widget.title,
       ),
+    );
+    for (final extension in widget.extensions.reversed) {
+      final child = presentation;
+      presentation = Builder(
+        builder: (context) => extension.build(
+          context,
+          presentor: _presentor,
+          title: widget.title,
+          child: child,
+        ),
+      );
+    }
+    return ValueListenableBuilder(
+      valueListenable: _secrets,
+      builder: (context, hidden, child) => SecretMode(
+        hidden: widget.secrets && hidden,
+        control: widget.secrets ? _secrets : null,
+        child: child!,
+      ),
+      child: presentation,
     );
   }
 }
@@ -262,6 +329,7 @@ class PresentationData extends InheritedWidget {
     required this.presentor,
     required this.signals,
     this.talkTiming,
+    this.isBeside = false,
     super.key,
   });
 
@@ -274,10 +342,16 @@ class PresentationData extends InheritedWidget {
   /// The plan and rehearsals of the talk, when there are any.
   final TalkTiming? talkTiming;
 
+  /// Whether the widgets below it stand beside the slides that are shown, such
+  /// as the controls of Studio. A slide can then change its signals while they
+  /// may not be built any more in that frame, and they follow in the next.
+  final bool isBeside;
+
   @override
   bool updateShouldNotify(covariant PresentationData oldWidget) {
     return presentor != oldWidget.presentor ||
         signals != oldWidget.signals ||
+        isBeside != oldWidget.isBeside ||
         talkTiming != oldWidget.talkTiming;
   }
 }
@@ -311,6 +385,8 @@ class PresentationView extends HookWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isLive = DrawnFor.of(context) == DrawnFor.audience;
+    useEffect(() => isLive ? presentor.watch() : null, [presentor, isLive]);
     useTicker(presentor.tick, running: presentor.awake);
     return Scaffold(
       body: Interaction(

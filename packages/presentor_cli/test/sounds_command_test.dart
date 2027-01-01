@@ -6,7 +6,9 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
-import "package:presentor_cli/src/doctor_command.dart";
+import "package:presentor_cli/src/deck/deck_report.dart";
+import "package:presentor_cli/src/doctor/doctor_finding.dart";
+import "package:presentor_cli/src/doctor/sound_checks.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
@@ -17,6 +19,8 @@ import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
+
+import "studio_test_files.dart";
 
 /// A deck timeline of one slide whose beats hit sound kinds: whoosh at the
 /// start of rise, pop at the end of land, and whoosh at drop in both
@@ -49,6 +53,7 @@ const _timeline = <String, Object?>{
   "unreached": <String, Object?>{},
   "unreachedClips": <Object?>[],
   "silentKinds": ["rise"],
+  "namedSounds": <Object?>[],
 };
 
 /// A mono 16 bit WAV at 48 kHz of a [hertz] tone of [peak], 300 ms long.
@@ -73,10 +78,10 @@ void main() {
     );
     folder = TalksFolder.read(root.path);
     talk = folder.talks.single;
-    exitCode = 0;
+    failedWith = 0;
   });
   tearDown(() {
-    exitCode = 0;
+    failedWith = 0;
     root.deleteSync(recursive: true);
   });
 
@@ -90,31 +95,35 @@ void main() {
     final out = <String>[];
     await IOOverrides.runZoned(
       run,
-      stdout: () => _Lines(out),
-      stderr: () => _Lines(out),
+      stdout: () => CapturedStdout(out),
+      stderr: () => CapturedStdout(out),
     );
     return out.join();
   }
 
-  Future<void> sounds(List<String> arguments) =>
-      runSounds(arguments, folder: folder);
+  Future<void> sounds(
+    List<String> arguments, {
+    List<String> named = const [],
+  }) => (() => runSounds(
+    arguments,
+    folder: folder,
+    timeline: (arguments) async => DeckReport(
+      json: {
+        "talks": {
+          "intro": {"namedSounds": named},
+        },
+      },
+    ),
+  )).coded();
 
   Future<void> studio(
     List<String> arguments, {
     Map<String, Object?> timeline = _timeline,
-  }) => runStudio(
+  }) => (() => runStudio(
     arguments,
     folder: folder,
-    timeline: (arguments) async {
-      final out = Directory(p.join(root.path, "timeline"))
-        ..createSync(recursive: true);
-      File(
-        p.join(out.path, "report.json"),
-      ).writeAsStringSync(jsonEncode(timeline));
-      File(p.join(out.path, "report.txt")).writeAsStringSync("timeline\n");
-      return out;
-    },
-  );
+    timeline: (_) async => DeckReport(text: "timeline\n", json: timeline),
+  )).coded();
 
   SoundLibrary library() => folder.readLibrary((store) => store.library);
 
@@ -129,7 +138,7 @@ void main() {
         ...["source=own", "license=CC0-1.0", "author=B"],
       ]);
 
-      expect(exitCode, 0, reason: "both sounds should be added");
+      expect(failedWith, 0, reason: "both sounds should be added");
       final group = library().groupOf("whoosh");
       expect([for (final sound in group) sound.name]..sort(), [
         "loud",
@@ -186,7 +195,7 @@ void main() {
           isTrue,
           reason: "the sound itself should stay, as sounds only grow",
         );
-        await sounds(["prune"]);
+        await sounds(["prune", "--yes"]);
         expect(
           (
             library().sounds.containsKey(sound.hash),
@@ -200,12 +209,50 @@ void main() {
       },
     );
 
+    test("prune lists first, and keeps what a talk plays by name", () async {
+      await sounds([
+        ...["add", noKind, wav("theme", 800)],
+        ...["source=own", "license=CC0-1.0", "author=A"],
+      ]);
+      final theme = library().sounds.values.single;
+
+      expect(
+        await outputOf(() => sounds(["prune"])),
+        allOf(contains("theme"), contains("presentor sounds prune --yes")),
+        reason: "a prune should first say what would go",
+      );
+      await sounds(["prune", "--yes"], named: ["theme"]);
+      expect(library().sounds.keys, [
+        theme.hash,
+      ], reason: "the music a lane plays by name is in use");
+      await sounds(["prune", "--yes"]);
+      expect(
+        library().sounds,
+        isEmpty,
+        reason: "a sound nothing plays should go once that is confirmed",
+      );
+    });
+
+    test("prune keeps what the pubspec of a talk lists", () async {
+      await sounds([
+        ...["add", noKind, wav("buzzer", 800)],
+        ...["source=own", "license=CC0-1.0", "author=A"],
+      ]);
+      final buzzer = library().sounds.values.single;
+      talk.listSounds(["buzzer"]);
+
+      await sounds(["prune", "--yes"]);
+      expect(library().sounds.keys, [
+        buzzer.hash,
+      ], reason: "a sound under presentor: sounds: is in use");
+    });
+
     test("add refuses a sound without a license", () async {
       final said = await outputOf(
         () => sounds(["add", "pop", wav("bubble", 800)]),
       );
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a sound without its license should be refused",
       );
@@ -301,7 +348,7 @@ void main() {
       final pinned = library().groupOf("whoosh").last;
 
       await studio(["pin", "intro", "Launch/intro/rise", pinned.name]);
-      expect(exitCode, 0, reason: "the pin should be written");
+      expect(failedWith, 0, reason: "the pin should be written");
       final (clips, held) = talk.readStudio(
         (store) => (store.clips, store.sounds),
       );
@@ -322,7 +369,7 @@ void main() {
       );
 
       await sounds(["rm", "whoosh", pinned.name]);
-      await sounds(["prune"]);
+      await sounds(["prune", "--yes"]);
       expect(
         library().sounds.containsKey(pinned.hash),
         isTrue,
@@ -347,7 +394,7 @@ void main() {
         isEmpty,
         reason: "unpin of a row that changes nothing else should remove it",
       );
-      await sounds(["prune"]);
+      await sounds(["prune", "--yes"]);
       expect(
         library().sounds.containsKey(pinned.hash),
         isFalse,
@@ -378,14 +425,14 @@ void main() {
         reason: "a refusal should name what the kind has",
       );
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a sound the library lacks should be refused",
       );
-      exitCode = 0;
+      failedWith = 0;
       await studio(["pin", "intro", "Launch/intro/still", "whoosh_a"]);
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a beat that hits no kind has no pick to pin",
       );
@@ -404,23 +451,23 @@ void main() {
           ...["key=Launch/intro/rise", "sound=${"a" * 64}"],
         ],
       ]) {
-        exitCode = 0;
+        failedWith = 0;
         final said = await outputOf(() => studio(words));
-        expect(exitCode, 64, reason: "${words.join(" ")} should be refused");
+        expect(failedWith, 64, reason: "${words.join(" ")} should be refused");
         expect(
           said,
           contains("presentor studio pin"),
           reason: "the refusal of ${words.join(" ")} should point to pin",
         );
       }
-      exitCode = 0;
+      failedWith = 0;
       await studio([
         ...["clip", "put", "intro", "Launch/intro/rise", "track=pick"],
         ...["key=Launch/intro/rise", "gain=-3"],
       ]);
       final clip = talk.readStudio((store) => store.clips).single;
       expect(
-        (exitCode, clip.sound, clip.gain),
+        (failedWith, clip.sound, clip.gain),
         (0, pinned, -3.0),
         reason: "a put of a pick without its sound should keep its pin",
       );
@@ -439,7 +486,7 @@ void main() {
           .where((clip) => clip.key == "Launch/intro/bounce#2/drop")
           .single;
       expect(
-        (exitCode, round.sound, round.gain),
+        (failedWith, round.sound, round.gain),
         (0, pinned, -3.0),
         reason:
             "a put of a round without its sound should keep the pin of the "
@@ -454,7 +501,7 @@ void main() {
         () => studio(["clip", "set", "intro", "Launch/intro/rise", "in=500ms"]),
       );
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "a cut past the 300 ms pinned sound should be refused",
       );
@@ -527,7 +574,7 @@ void main() {
 
     test("check names a kind with no group, which stays silent", () async {
       final said = await outputOf(() => studio(["check", "intro"]));
-      expect(exitCode, 1, reason: "a silent kind should fail the check");
+      expect(failedWith, 1, reason: "a silent kind should fail the check");
       expect(
         said,
         allOf(contains("rise"), contains("presentor sounds")),
@@ -563,7 +610,11 @@ void main() {
           },
         ),
       );
-      expect(exitCode, 1, reason: "an orphaned row and a lost pin should fail");
+      expect(
+        failedWith,
+        1,
+        reason: "an orphaned row and a lost pin should fail",
+      );
       expect(
         said,
         allOf(
@@ -611,16 +662,18 @@ void main() {
         DoctorLevel.ok,
         reason: "a kind its timeline does not name silent is no problem",
       );
-      final failed = soundKindsFinding(const KindsUnplayed());
+      final failed = soundKindsFinding(
+        const KindsUnplayed("intro.dart:3:1: Error: Expected ';'"),
+      );
       expect(
         failed.level,
-        DoctorLevel.warning,
-        reason: "talks that could not be played should be a warning",
+        DoctorLevel.problem,
+        reason: "talks that do not compile cannot be presented",
       );
       expect(
         failed.message,
-        contains("could not be played"),
-        reason: "a folder whose talks could not be played should say so",
+        contains("intro.dart:3:1: Error: Expected ';'"),
+        reason: "the first error should say where to look",
       );
       final waits = soundKindsFinding(const KindsWaiting());
       expect(
@@ -664,6 +717,39 @@ void main() {
         ).level,
         DoctorLevel.ok,
         reason: "one importance per kind is fine",
+      );
+    });
+
+    test("doctor suggests variation without blocking a build", () {
+      final finding = repeatedEffectsFinding(
+        KindsPlayed.ofTimelines({
+          "talks": {
+            "quiz": {
+              "repeatedEffects": {"chime": "3 times in 4s near score"},
+            },
+            "quiet": <String, Object?>{},
+          },
+        }),
+      );
+      expect(
+        finding.level,
+        DoctorLevel.warning,
+        reason: "repetition is advice",
+      );
+      expect(
+        finding.message,
+        allOf(
+          contains("quiz"),
+          contains("chime"),
+          contains("score"),
+          isNot(contains("quiet")),
+        ),
+        reason: "the author needs a specific recording and location",
+      );
+      expect(
+        finding.fix,
+        contains("pitchSpread"),
+        reason: "the suggestion should name the available setting",
       );
     });
 
@@ -724,9 +810,9 @@ void main() {
       File(file("ours", whooshes.first)).copySync(talk.studioFile);
       mergeStudio(base: base, ours: talk.studioFile, theirs: theirs);
       await sounds(["rm", "whoosh", whooshes.last.name]);
-      final said = await outputOf(() => sounds(["prune"]));
+      final said = await outputOf(() => sounds(["prune", "--yes"]));
       expect(
-        exitCode,
+        failedWith,
         64,
         reason: "prune should refuse while a conflict stands",
       );
@@ -760,7 +846,7 @@ void main() {
         )
         ..close();
       await sounds(["rm", "whoosh", pinned.name]);
-      await sounds(["prune"]);
+      await sounds(["prune", "--yes"]);
       expect(
         library().sounds.containsKey(pinned.hash),
         isTrue,
@@ -909,18 +995,3 @@ void main() {
 String sha256Of(String name) => [
   for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
 ].join().padRight(64, "0").substring(0, 64);
-
-class _Lines implements Stdout {
-  _Lines(this.lines);
-
-  final List<String> lines;
-
-  @override
-  void write(Object? object) => lines.add("$object");
-
-  @override
-  void writeln([Object? object = ""]) => lines.add("$object\n");
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}

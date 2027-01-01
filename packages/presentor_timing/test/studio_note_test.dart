@@ -278,12 +278,15 @@ void main() {
     };
 
     expect(
-      [song.stopAfter(0.ms, starts), song.stopAfter(700.ms, starts)],
+      [
+        for (final start in [0.ms, 700.ms])
+          song.stopAfter(start, starts, key: "Launch/intro")?.value,
+      ],
       [600.ms, 900.ms],
       reason: "each round counts, the first after the music started",
     );
     expect(
-      song.stopAfter(1.seconds, starts),
+      song.stopAfter(1.seconds, starts, key: "Launch/intro"),
       isNull,
       reason: "a round before the music starts should not stop it",
     );

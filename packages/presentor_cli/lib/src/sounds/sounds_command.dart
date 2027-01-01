@@ -2,9 +2,12 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/sounds/starter.g.dart";
-import "package:presentor_cli/src/studio/studio_command.dart";
+import "package:presentor_cli/src/studio/named_sounds.dart";
+import "package:presentor_cli/src/studio/studio_change.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
+import "package:presentor_cli/src/studio/studio_folder.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -36,12 +39,14 @@ Commands
                                 group of the kind. The sound stays in the
                                 library until a prune: sounds only grow, so
                                 a merge never loses one a talk pinned
-  prune                         removes the sounds in no group that no talk
-                                pins (presentor studio pin) or offers for a
-                                note, and their audio. It refuses while a talk's studio
-                                file holds a merge conflict of its clips or
-                                a row it cannot read, either of which may
-                                pin a sound
+  prune [--yes]                 lists the sounds in no group that no talk
+                                pins (presentor studio pin), offers for a
+                                note or plays from its code, and with --yes
+                                removes them and their audio. It plays every
+                                talk to know, and refuses while one does not
+                                play, or while its studio file holds a merge
+                                conflict of its clips or a row it cannot
+                                read, either of which may pin a sound
   starter                       adds about 20 CC0 sounds of Kenney
                                 (kenney.nl), grouped as whoosh, pop, click,
                                 tick, impact and rise
@@ -56,27 +61,36 @@ Examples
 const noKind = "-";
 
 /// `presentor sounds`; see [soundsUsage]. [folder] stands in for the talks
-/// folder found from the working folder, such as in a test.
-Future<void> runSounds(List<String> arguments, {TalksFolder? folder}) async {
+/// folder found from the working folder and [timeline] for `presentor deck
+/// timeline` of every talk, such as in a test.
+Future<void> runSounds(
+  List<String> arguments, {
+  TalksFolder? folder,
+  StudioTimelineRun timeline = deckTimeline,
+}) async {
   final name = arguments.firstOrNull;
   final rest = arguments.skip(1).toList();
-  final command = _SoundsCommand(folder ?? await TalksFolder.find());
+  final command = _SoundsCommand(folder ?? TalksFolder.find(), timeline);
   switch ((name, rest.length)) {
     case ("add", >= 2):
-      command.add(rest[0], rest[1], rest.skip(2).toList());
+      await refusing(
+        () => command.add(rest[0], rest[1], rest.skip(2).toList()),
+      );
     case ("list", 0):
       command.list();
     case ("rm", 2):
-      command.rm(rest[0], rest[1]);
+      await refusing(() => command.rm(rest[0], rest[1]));
     case ("prune", 0):
-      command.prune();
+      await command.prune(remove: false);
+    case ("prune", 1) when rest.single == "--yes":
+      await command.prune(remove: true);
     case ("starter", 0):
       command.starter();
     case ("help" || "-h" || "--help", _):
       stdout.write(soundsUsage);
     default:
       stderr.write(soundsUsage);
-      exitCode = 64;
+      throw const CommandException.reported(64);
   }
 }
 
@@ -117,30 +131,23 @@ parseSoundCredits(List<String> words) {
 }
 
 class _SoundsCommand {
-  _SoundsCommand(this.folder);
+  _SoundsCommand(this.folder, this._timeline);
 
   final TalksFolder folder;
+  final StudioTimelineRun _timeline;
 
   void add(String kind, String path, List<String> words) {
-    final ({String source, String license, String author, String? name})
-    credits;
-    final StudioSound sound;
-    try {
-      if (kind != noKind) SoundKind.check(kind);
-      credits = parseSoundCredits(words);
-      final file = File(path);
-      if (!file.existsSync()) throw FormatException("No audio file at $path");
-      sound = file
-          .measuredWav(name: credits.name ?? p.basenameWithoutExtension(path))
-          .withCredits(
-            source: credits.source,
-            license: credits.license,
-            author: credits.author,
-          );
-    } on FormatException catch (error) {
-      refuseChange(error);
-      return;
-    }
+    if (kind != noKind) SoundKind.check(kind);
+    final credits = parseSoundCredits(words);
+    final file = File(path);
+    if (!file.existsSync()) throw FormatException("No audio file at $path");
+    final sound = file
+        .measuredWav(name: credits.name ?? p.basenameWithoutExtension(path))
+        .withCredits(
+          source: credits.source,
+          license: credits.license,
+          author: credits.author,
+        );
     _write(
       (held) => StudioChange(
         [
@@ -157,7 +164,7 @@ class _SoundsCommand {
   }
 
   void list() {
-    final library = _read();
+    final library = folder.library;
     if (library.sounds.isEmpty) {
       stdout.writeln(
         "The library has no sounds; add some with presentor sounds add, or "
@@ -189,18 +196,15 @@ class _SoundsCommand {
   }
 
   void rm(String kind, String named) {
-    final group = _read().groupOf(kind);
+    final group = folder.library.groupOf(kind);
     final sound = group
         .where((sound) => sound.name == named || sound.hash == named)
         .firstOrNull;
     if (sound == null) {
-      refuseChange(
-        FormatException(
-          "The $kind group has no sound $named; it has "
-          "${group.isEmpty ? "none" : group.map((sound) => sound.name).join(", ")}",
-        ),
+      throw FormatException(
+        "The $kind group has no sound $named; it has "
+        "${group.isEmpty ? "none" : group.map((sound) => sound.name).join(", ")}",
       );
-      return;
     }
     _write(
       (held) => StudioChange([RowEdit.group(kind, sound.hash, into: false)]),
@@ -211,53 +215,50 @@ class _SoundsCommand {
     );
   }
 
-  void prune() {
+  Future<void> prune({required bool remove}) async {
     if (!StudioStore.exists(folder.libraryFile)) {
       stdout.writeln("The folder has no sound library, so nothing to prune.");
       return;
     }
-    final unsure = _unsure();
-    if (unsure.isNotEmpty) {
-      stderr
-        ..writeln(
-          "Not pruned: these talks hold clips a pin may be in that cannot be "
-          "read yet, so a sound they pin could be lost:",
-        )
-        ..writeln(unsure.map((line) => "  $line").join("\n"))
-        ..writeln(
-          "Resolve each conflict (presentor studio check <talk> names how) "
-          "or remove the rows that do not read, then prune again.",
-        );
-      exitCode = 64;
+    final (ungrouped, sounds) = folder.readLibrary(
+      (store) => (_unpinned(store.pruning), store.sounds),
+    );
+    final named = ungrouped.isEmpty
+        ? NamedSounds.none
+        : NamedSounds.of(
+            folder.talks,
+            report: (await _timeline(const [])).json,
+          );
+    final pruning = named.leaveOut(ungrouped, sounds: sounds);
+    if (pruning.isEmpty) {
+      stdout.writeln(
+        "Every sound of the library is in a group, pinned by a talk or "
+        "played from its code; none removed.",
+      );
       return;
     }
-    final pinned = _pinned();
+    if (!remove) {
+      stdout.writeln(
+        describePrune(
+          pruning,
+          sounds: sounds,
+          command: "presentor sounds prune --yes",
+        ),
+      );
+      return;
+    }
     final store = _writable();
     final List<StudioSound> pruned;
     try {
-      final pruning = StudioChange([
-        for (final edit in store.pruning.edits)
-          if (!pinned.contains(edit.key.first)) edit,
-      ]);
-      pruned = [
-        for (final row
-            in store.apply(pruning).undo.putsInto(StudioTable.sounds))
-          StudioSound.ofRow(row),
-      ];
+      pruned = store.prune(
+        (held) => pruning.within(_unpinned(held.pruning)),
+        folder: folder.libraryFolder,
+      );
       store.writeCredits();
     } finally {
       store.close();
     }
-    if (pruned.isEmpty) {
-      stdout.writeln(
-        "Every sound of the library is in a group or pinned by a talk; "
-        "none removed.",
-      );
-      return;
-    }
     for (final sound in pruned) {
-      final audio = File(p.join(folder.libraryFolder, sound.file));
-      if (audio.existsSync()) audio.deleteSync();
       stdout.writeln("Removed the sound ${sound.name} (${sound.file}).");
     }
   }
@@ -299,6 +300,30 @@ class _SoundsCommand {
     }
   }
 
+  /// Of [pruning], the sounds no talk pins as the talks are now. Refuses
+  /// while a talk may pin one it cannot tell of.
+  StudioChange _unpinned(StudioChange pruning) {
+    final unsure = _unsure();
+    if (unsure.isNotEmpty) {
+      stderr
+        ..writeln(
+          "Not pruned: these talks hold clips a pin may be in that cannot be "
+          "read yet, so a sound they pin could be lost:",
+        )
+        ..writeln(unsure.map((line) => "  $line").join("\n"))
+        ..writeln(
+          "Resolve each conflict (presentor studio check <talk> names how) "
+          "or remove the rows that do not read, then prune again.",
+        );
+      throw const CommandException.reported(64);
+    }
+    final pinned = _pinned();
+    return StudioChange([
+      for (final edit in pruning.edits)
+        if (!pinned.contains(edit.key.first)) edit,
+    ]);
+  }
+
   /// What keeps a prune from knowing every pin, per talk
   /// ([StudioStore.unsettled]).
   List<String> _unsure() => [
@@ -321,10 +346,6 @@ class _SoundsCommand {
           ...note.keeps,
   };
 
-  SoundLibrary _read() => StudioStore.exists(folder.libraryFile)
-      ? folder.readLibrary((store) => store.library)
-      : SoundLibrary.none;
-
   StudioStore _writable() {
     Directory(folder.libraryFolder).createSync(recursive: true);
     return StudioStore.create(folder.libraryFile, schema: StudioSchema.library);
@@ -336,13 +357,13 @@ class _SoundsCommand {
   }) {
     final store = _writable();
     try {
-      final applied = writeStudioChange(
+      writeStudioChange(
         store,
         change,
         said: said,
         folder: folder.libraryFolder,
       );
-      if (applied != null) store.writeCredits();
+      store.writeCredits();
     } finally {
       store.close();
     }

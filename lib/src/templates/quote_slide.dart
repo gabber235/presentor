@@ -81,7 +81,7 @@ class QuoteSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     yield* Reveal.staggered.play(ref, [
       (Entrance.block, [_quoteTransition]),
       if (attribution != null) (Entrance.item, [_attributionTransition]),

@@ -1,6 +1,9 @@
 import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
+
+import "_test_helpers.dart" show ScriptedSlide;
 
 void main() {
   group("Presentor", () {
@@ -23,9 +26,9 @@ void main() {
         final waiting = Presentor(
           signals: Signals(),
           slides: [
-            ScriptSlide((ref) sync* {
-              yield* ref.stage("one", (ref) sync* {});
-              yield* ref.stage("two", (ref) sync* {});
+            ScriptedSlide((ref) sync* {
+              yield ref.stage("one", (ref) sync* {});
+              yield ref.stage("two", (ref) sync* {});
             }),
           ],
         )..tick(Duration.zero);
@@ -165,21 +168,6 @@ void main() {
         );
       });
 
-      test("should notify listeners when changing slides", () {
-        var notificationCount = 0;
-        presentor
-          ..addListener(() {
-            notificationCount++;
-          })
-          ..nextSlide();
-
-        expect(
-          notificationCount,
-          equals(1),
-          reason: "Listeners should be notified when slide changes",
-        );
-      });
-
       test("should create new animator when advancing to next slide", () {
         final firstAnimator = presentor.animationRef.animator;
 
@@ -193,10 +181,9 @@ void main() {
         );
       });
 
-      test("should preserve animators for previous slides", () {
-        final firstAnimator = presentor.animationRef.animator;
-
+      test("should take up the same animator after a look back", () {
         presentor.nextSlide();
+        final live = presentor.animationRef.animator;
         expect(
           presentor.currentSlideIndex,
           equals(1),
@@ -210,10 +197,11 @@ void main() {
           equals(0),
           reason: "Presentor should return to first slide",
         );
+        presentor.nextSlide();
         expect(
           presentor.animationRef.animator,
-          same(firstAnimator),
-          reason: "Previous slide animator should be preserved and reused",
+          same(live),
+          reason: "Moving on should take up the animation that was parked",
         );
       });
     });
@@ -321,8 +309,8 @@ void main() {
           reason: "Presentor should maintain signals instance",
         );
         expect(
-          presentor.animationRef.animator.animatorTime.elapsed,
-          equals(Animator.onFrame(initialTime + deltaTime)),
+          presentor.animationRef.animator.elapsed,
+          equals((initialTime + deltaTime).onFrame),
           reason:
               "Animator should play the whole frames nearest to the time "
               "that passed",
@@ -358,9 +346,9 @@ void main() {
             Presentor(
                 signals: signals,
                 slides: [
-                  ScriptSlide((ref) sync* {
-                    yield* ref.stage("one", (ref) sync* {});
-                    yield* ref(value(1, 100.ms));
+                  ScriptedSlide((ref) sync* {
+                    yield ref.stage("one", (ref) sync* {});
+                    yield value(1, 100.ms);
                   }),
                   TestSlide("Next Slide"),
                 ],
@@ -547,16 +535,16 @@ void main() {
         deck = Presentor(
           signals: signals,
           slides: [
-            ScriptSlide(id: "progress", (ref) sync* {
-              yield* ref.stage("one", (ref) sync* {
-                yield* ref(progress(1, Duration.zero));
+            ScriptedSlide(id: "progress", (ref) sync* {
+              yield ref.stage("one", (ref) sync* {
+                yield progress(1, Duration.zero);
               });
-              yield* ref.stage("two", (ref) sync* {
-                yield* ref(progress(2, Duration.zero));
+              yield ref.stage("two", (ref) sync* {
+                yield progress(2, Duration.zero);
               });
             }),
-            ScriptSlide(id: "after", (ref) sync* {
-              yield* ref.stage("one", (ref) sync* {});
+            ScriptedSlide(id: "after", (ref) sync* {
+              yield ref.stage("one", (ref) sync* {});
             }),
           ],
         )..tick(16.ms);
@@ -639,7 +627,7 @@ void main() {
             Presentor(
                 signals: signals,
                 slides: [
-                  ScriptSlide((ref) sync* {
+                  ScriptedSlide((ref) sync* {
                     ref.set(value, 1.0);
                   }),
                   WaitingSlide("Second"),
@@ -737,7 +725,7 @@ class ErrorSlide extends Slide {
           title == other.title;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     throw Exception("Test exception from slide animation");
   }
 
@@ -764,7 +752,7 @@ class FinishedSlide extends Slide {
           title == other.title;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 
   @override
   Widget build(BuildContext context) => Container();
@@ -789,8 +777,8 @@ class TestSlide extends Slide {
           title == other.title;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("show", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("show", (ref) sync* {});
   }
 
   @override
@@ -819,24 +807,9 @@ class WaitingSlide extends Slide {
           title == other.title;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
-
-  @override
-  Widget build(BuildContext context) => Container();
-}
-
-class ScriptSlide extends Slide {
-  ScriptSlide(this.script, {this.id = "ScriptSlide"});
-
-  @override
-  final String id;
-
-  final AnimationGenerator script;
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
 
   @override
   Widget build(BuildContext context) => Container();

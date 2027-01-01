@@ -6,6 +6,7 @@ import "package:presentor/style.dart";
 import "package:starlink/sky/flight.dart";
 import "package:starlink/sky/flight_art.dart";
 import "package:starlink/sky/tile_planet.dart";
+import "package:starlink/sky/title_controls.dart";
 import "package:starlink/sky/title_planet.dart";
 import "package:starlink/slides/title_slide.dart";
 import "package:starlink/sounds.dart";
@@ -51,8 +52,8 @@ class FlightSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("free_wifi", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("free_wifi", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "Since September, Korean Air flights have been getting free Wi-Fi from Starlink.",
@@ -60,7 +61,7 @@ class FlightSlide extends Slide {
       ref.set(flightTime.speed, 1.0);
 
       ref.set(flightDive, 0.0);
-      yield* ref.beat(
+      yield ref.beat(
         "approach_plane",
         3400.ms,
         (time) => [
@@ -77,11 +78,11 @@ class FlightSlide extends Slide {
       ref.set(skyTime.speed, 0.0);
     });
 
-    yield* ref.stage("satellite", (ref) sync* {
+    yield ref.stage("satellite", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say("That Wi-Fi comes from a satellite about 500 kilometres up.");
 
-      yield* ref.beat(
+      yield ref.beat(
         "reveal",
         1800.ms,
         (time) => [
@@ -91,7 +92,7 @@ class FlightSlide extends Slide {
         marks: const {"fastest": .15},
         sounds: [Sounds.whoosh.at("fastest")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "uplink",
         600.ms,
         (time) => flightUplink(1, time, curve: Curves.easeOut),
@@ -99,19 +100,19 @@ class FlightSlide extends Slide {
       );
     });
 
-    yield* ref.stage("ground_station", (ref) sync* {
+    yield ref.stage("ground_station", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "The satellite relays your traffic down to a ground station, and from there out to the Internet.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "downlink",
         700.ms,
         (time) => flightDownlink(1, time, curve: Curves.easeOut),
         sounds: const [Sounds.linkDown],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "internet",
         600.ms,
         (time) => flightInternet(1, time, curve: Curves.easeOut),
@@ -120,13 +121,13 @@ class FlightSlide extends Slide {
       );
     });
 
-    yield* ref.stage("subscribers", (ref) sync* {
+    yield ref.stage("subscribers", (ref) sync* {
       ref.plan(const Duration(seconds: 13));
       ref.say(
         "That same network serves over 13 million subscribers: homes, ships, and, starting this year, emergency links for Kepco, Korea's power company.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "fleet",
         2.seconds,
         (time) => [
@@ -141,7 +142,7 @@ class FlightSlide extends Slide {
         ("ship", flightShip, Sounds.ship),
         ("office", flightOffice, Sounds.office),
       ]) {
-        yield* ref.beat(
+        yield ref.beat(
           name,
           600.ms,
           (time) => part(1, time, curve: Curves.easeOut),
@@ -151,13 +152,13 @@ class FlightSlide extends Slide {
       }
     });
 
-    yield* ref.stage("home_dishes", (ref) sync* {
+    yield ref.stage("home_dishes", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say(
         "The paper measured dishes at people's homes. It's the same network, just a different dish.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "focus",
         800.ms,
         (time) => flightFocus(1, time, curve: Curves.easeInOut),
@@ -167,9 +168,11 @@ class FlightSlide extends Slide {
       // The house's whole path to the Internet stays lit while the rest
       // fades. The view keeps drifting towards the house, so the click lands right
       // in the next scene.
-      yield ref.loopScript("approach", (ref) sync* {
-        yield* ref(flightApproach(1, 14.seconds, curve: Curves.easeInOutSine));
-      }, times: 1);
+      yield fork(
+        ref.loop("approach", (ref) sync* {
+          yield flightApproach(1, 14.seconds, curve: Curves.easeInOutSine);
+        }, times: 1),
+      );
     });
   }
 
@@ -209,7 +212,8 @@ class _Flight extends ConsumerWidget {
         focus: ref.watch(flightFocus),
         approach: ref.watch(flightApproach),
         dive: dive,
-        skyTime: ref.watch(skyTime),
+        skyTime: ref.watch(skyTime) + ref.watch(skyStart),
+        sun: titleSun(ref),
       ),
     );
     final lift = Curves.easeInCubic.transform(_part(dive, 0, 0.4));
@@ -217,12 +221,13 @@ class _Flight extends ConsumerWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final scale = constraints.maxWidth / skyCanvas.width;
+        final place = ref.watch(titlePlace);
         return Stack(
           children: [
             Positioned.fill(child: painter),
             Positioned(
-              left: 134 * scale,
-              top: (300 - 90 * lift) * scale,
+              left: place.dx * scale,
+              top: (place.dy - 90 * lift) * scale,
               width: (textRight - 134) * scale,
               child: Opacity(opacity: 1 - lift, child: const TitleWords()),
             ),
@@ -277,6 +282,7 @@ class _FlightPainter extends CustomPainter {
     required this.approach,
     required this.dive,
     required this.skyTime,
+    required this.sun,
   });
 
   final SkyLook look;
@@ -298,6 +304,7 @@ class _FlightPainter extends CustomPainter {
   final double approach;
   final double dive;
   final double skyTime;
+  final TitleSun? sun;
 
   /// How visible the parts off the house's path to the Internet stay once
   /// the house is in focus.
@@ -408,6 +415,7 @@ class _FlightPainter extends CustomPainter {
     final title = TitlePlanetPainter(
       time: skyTime,
       look: look,
+      sun: sun,
       extras: 1 - Curves.easeOut.transform(_part(dive, 0, 0.35)),
     );
     canvas.drawFaded(alpha, () {
@@ -459,5 +467,6 @@ class _FlightPainter extends CustomPainter {
       old.approach != approach ||
       old.dive != dive ||
       old.skyTime != skyTime ||
+      old.sun != sun ||
       old.look != look;
 }

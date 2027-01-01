@@ -19,6 +19,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
+  // Presentor: a talk with 3D (package:presentor_3d) draws with Flutter GPU.
+  project.set_enable_flutter_gpu(true);
+
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 

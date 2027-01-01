@@ -1,8 +1,8 @@
-import "dart:async";
-
 import "package:flutter/foundation.dart";
 import "package:presentor/presentor.dart";
-import "package:presentor_launcher/src/studio/live_sound_player.dart";
+import "package:presentor_launcher/src/studio/live_sound_output.dart";
+import "package:presentor_launcher/src/studio/take_store.dart";
+import "package:presentor_launcher/src/studio/talk_code.dart";
 
 /// One talk's studio file as the launcher follows it: its layer, [live],
 /// and how to open the session that writes it ([openSession]), when the
@@ -29,7 +29,7 @@ class TalkStudio {
   final ValueListenable<SoundLibrary>? library;
 
   /// Opens what plays the talk's sound while it is presented, or null where
-  /// there is no audio to play, such as in an exported app or on the web.
+  /// there is no audio to play, such as on a phone.
   final LiveSoundOutput Function()? openSound;
 }
 
@@ -60,6 +60,8 @@ class StudioSession {
     this.previewFile,
     this.previewStream,
     this.filePeaks,
+    this.takes,
+    this.code,
   });
 
   /// Identifier used by the local film command.
@@ -96,6 +98,13 @@ class StudioSession {
   /// How loud a number of equal parts of a local file are, from 0 to 1, or
   /// null when it cannot be read.
   final Future<List<double>?> Function(String path, int count)? filePeaks;
+
+  /// Where the performances of the talk that the presenter records are kept,
+  /// or null where they are not.
+  final TakeStore? takes;
+
+  /// The talk's code, or null where it does not run from source.
+  final TalkCode? code;
 
   /// The talk's studio file.
   final StudioFile file;
@@ -141,6 +150,17 @@ abstract interface class StudioFile {
   /// a play hits pick from.
   SoundLibrary get library;
 
+  /// Why nothing of the file reads, or null when it does or there is none:
+  /// what [events] told last ([StudioFileBroken]).
+  StudioFileBroken? get broken;
+
+  /// Puts the copy Studio keeps of the file in its place, or clears the way
+  /// for a new one without a copy, and keeps the file that did not read
+  /// ([StudioBackup.restore]). What the talk then holds comes on [events].
+  ///
+  /// Throws a [StateError] saying why when it could not.
+  Future<void> repair();
+
   /// The rows the file held when it was last told of, those that do not
   /// read too: what the studio shows an edit on until the file gives its
   /// rows back.
@@ -149,7 +169,8 @@ abstract interface class StudioFile {
   /// What happens to the file, in the order it happens: what another
   /// process wrote ([StudioFileRead]), and for every [apply], in the order
   /// they were sent, what it did ([StudioFileWrote]) or why it could not
-  /// be written ([StudioFileFailed]).
+  /// be written ([StudioFileFailed]). A file that stops reading is told of
+  /// too ([StudioFileBroken]).
   Stream<StudioFileEvent> get events;
 
   /// Sends [change] to be written in one transaction (`StudioStore.apply`);
@@ -178,7 +199,7 @@ abstract interface class StudioFile {
   /// to be no take, such as no WAV.
   void discardTake(String path);
 
-  /// Lets go of the file: [events] ends.
+  /// Lets go of the file once a copy of it is kept: [events] ends.
   Future<void> close();
 }
 
@@ -218,120 +239,19 @@ final class StudioFileFailed extends StudioFileEvent {
   final String reason;
 }
 
-/// The sounds of a talk, loaded once each by the file a placed clip plays
-/// ([AudioFolders.pathOf]): the talk's audio, or for a pick the library's
-/// ([AudioFolders.sourceOf]), or a pick's pitch shift, which [prepare]
-/// renders first. A sound whose file is not
-/// there ([exists]) or does not load is left out and loaded again the next
-/// time it is asked for, so a missing or unpulled file mutes only its own
-/// clips until it is there.
-class SoundLoads<T extends Object> {
-  /// Loads the sounds in [folders] with [load], once each, from the path
-  /// [prepare] makes ready.
-  SoundLoads(
-    this.folders, {
-    required this.prepare,
-    required this.load,
-    required this.exists,
-  });
+/// Nothing of the file reads any more, for [reason], such as after a crash
+/// halfway a save.
+final class StudioFileBroken extends StudioFileEvent {
+  /// The file does not read for [reason], and Studio kept a copy of it at
+  /// [backup], when it has one.
+  const StudioFileBroken(this.reason, {this.backup});
 
-  /// The folders of the talk and of the sound library.
-  final AudioFolders folders;
+  /// What is wrong, in one sentence.
+  final String reason;
 
-  /// Makes the file a placed clip plays ready and gives its path, such as
-  /// by rendering a pick's pitch shift.
-  final Future<String> Function(PlacedClip placed) prepare;
-
-  /// Loads the audio file at a path.
-  final Future<T> Function(String path) load;
-
-  /// Whether a file is at a path.
-  final bool Function(String path) exists;
-
-  final _loaded = <String, T>{};
-  final _loading = <String, Future<T?>>{};
-
-  /// Every sound loaded so far.
-  Iterable<T> get loaded => _loaded.values;
-
-  /// The audio [placed] plays, loaded, or null when its sound's file is
-  /// not there or does not load.
-  Future<T?> of(PlacedClip placed) async {
-    final path = folders.pathOf(placed);
-    if (_loaded[path] case final source?) return source;
-    if (!exists(folders.sourceOf(placed))) return null;
-    return _loading[path] ??= _loadOnce(path, placed);
-  }
-
-  Future<T?> _loadOnce(String path, PlacedClip placed) async {
-    try {
-      return _loaded[path] = await load(await prepare(placed));
-    } on Object catch (error) {
-      debugPrint("studio: cannot load $path: $error");
-      return null;
-    } finally {
-      unawaited(_loading.remove(path));
-    }
-  }
-
-  /// Waits for outstanding loads so a closing session can release them.
-  Future<void> drain() async {
-    await Future.wait(_loading.values.toList());
-  }
-
-  /// Forgets every loaded sound.
-  void clear() {
-    _loaded.clear();
-    _loading.clear();
-  }
-}
-
-/// A short queue of upcoming starts. A delayed voice counts against the
-/// native voice limit even while it is silent. Schedule the next start
-/// across a gap so that the engine clock continues to run.
-class StudioPlaybackQueue {
-  /// Orders the mix once without changing the caller's timeline.
-  StudioPlaybackQueue(Iterable<ClipMix> mix)
-    : _mix = mix.toList()..sort((a, b) => a.delay.compareTo(b.delay));
-
-  static final _ahead = 1500.ms;
-  final List<ClipMix> _mix;
-  int _next = 0;
-
-  /// Number of voices needed for overlapping clips and pending starts.
-  int get capacity {
-    final ends = [for (final play in _mix) play.delay + play.plays]..sort();
-    var finished = 0;
-    var peak = 0;
-    for (final (index, play) in _mix.indexed) {
-      final time = play.delay - _ahead;
-      while (finished < index && ends[finished] < time) {
-        finished++;
-      }
-      final active = index + 1 - finished;
-      if (active > peak) peak = active;
-    }
-    return peak + 2;
-  }
-
-  /// Takes the starts due in the current scheduling window, once each.
-  Iterable<ClipMix> take(Duration elapsed) sync* {
-    if (_next > 0 && _mix[_next - 1].delay > elapsed + _ahead) return;
-    while (_next < _mix.length) {
-      final play = _mix[_next++];
-      if (play.delay + play.plays <= elapsed) continue;
-      yield play;
-      if (play.delay > elapsed + _ahead) break;
-    }
-  }
-
-  /// When to fill the queue again, or null once the last clip was queued.
-  Duration? refillAfter(Duration elapsed) {
-    if (_next == _mix.length) return null;
-    final last = _mix[_next == 0 ? 0 : _next - 1];
-    final wait = last.delay - elapsed - _ahead;
-    return wait < 250.ms ? 250.ms : wait;
-  }
+  /// When the copy [StudioFile.repair] puts back was made, or null when
+  /// there is none.
+  final DateTime? backup;
 }
 
 /// Plays a talk's clips for the studio.
@@ -353,6 +273,12 @@ abstract interface class StudioAudio {
 
   /// Lets go of the audio device and every loaded sound.
   Future<void> dispose();
+}
+
+/// An audio device that can open the pinned files of a recorded performance.
+abstract interface class TakeAudioOutput implements StudioAudio {
+  /// A separately owned player using the same engine and [folders].
+  StudioAudio forFolders(AudioFolders folders);
 }
 
 /// Records voice takes for the studio.

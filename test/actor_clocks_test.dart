@@ -2,6 +2,8 @@ import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
+import "_test_helpers.dart" show ScriptedSlide;
+
 final _time = ClockSignal(debugLabel: "chart time");
 final _other = ClockSignal(debugLabel: "other time");
 
@@ -19,27 +21,13 @@ final _plain = BoxActor(
   (context) => const SizedBox(),
 );
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final AnimationGenerator generator;
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
-}
-
 /// Brings both actors on and starts both clocks.
-Iterable<Performer> _enters(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(
-      [
-        _chart.fadeIn(duration: Duration.zero),
-        _plain.fadeIn(duration: Duration.zero),
-      ].all(),
-    );
+Iterable<Script> _enters(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield [
+      _chart.fadeIn(duration: Duration.zero),
+      _plain.fadeIn(duration: Duration.zero),
+    ].all();
     ref
       ..set(_time.speed, 1.0)
       ..set(_other.speed, 1.0);
@@ -47,9 +35,9 @@ Iterable<Performer> _enters(AnimationRef ref) sync* {
 }
 
 /// Clears the stage without naming anything on it.
-Iterable<Performer> _clears(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref.leaveOthers(const [], duration: 500.ms);
+Iterable<Script> _clears(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield ref.leaveOthers(const [], duration: 500.ms);
   });
 }
 
@@ -65,8 +53,8 @@ extension on Presentor {
 
 void main() {
   const deck = [
-    _Chapter(_enters, id: "enters"),
-    _Chapter(_clears, id: "clears"),
+    ScriptedSlide(_enters, id: "enters", page: null),
+    ScriptedSlide(_clears, id: "clears", page: null),
   ];
 
   Presentor present({PresentationPosition start = PresentationPosition.start}) {

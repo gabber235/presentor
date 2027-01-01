@@ -1,6 +1,7 @@
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 
 /// A panel for tuning slides: where the presentation is, a slider to scrub
 /// through the current stage, and the value of every signal, updated every

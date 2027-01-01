@@ -3,6 +3,8 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
+import "_test_helpers.dart" show ScriptedSlide;
+
 /// A full screen slide that fades in and counts how often its state is
 /// created in [created].
 class _CountingSlide extends Slide {
@@ -19,7 +21,7 @@ class _CountingSlide extends Slide {
       const Turn.fade(duration: Duration(milliseconds: 100));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 
   @override
   Widget build(BuildContext context) => SizedBox.expand(
@@ -221,17 +223,18 @@ void main() {
     const corner = Place.rect(Rect.fromLTWH(500, 300, 50, 50));
 
     await tester.pumpDeck([
-      _Script((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref.all([
+      ScriptedSlide(page: const SizedBox.expand(), (ref) sync* {
+        yield ref.stage("one", (ref) sync* {
+          yield [
             stays.fadeIn(duration: Duration.zero),
             leaves.fadeIn(duration: Duration.zero),
-          ]);
+          ].all();
         });
       }),
-      _Script(
+      ScriptedSlide(
+        page: const SizedBox.expand(),
         (ref) sync* {
-          yield* ref.stage("one", (ref) sync* {});
+          yield ref.stage("one", (ref) sync* {});
         },
         id: "turn",
         turn: (ref) => Turn.slide(
@@ -262,30 +265,6 @@ void main() {
   });
 }
 
-/// A slide with a page that plays [script].
-class _Script extends Slide {
-  _Script(
-    this.script, {
-    this.id = "_Script",
-    Turn Function(AnimationRef ref)? turn,
-  }) : _turn = turn;
-
-  @override
-  final String id;
-
-  final AnimationGenerator script;
-  final Turn Function(AnimationRef ref)? _turn;
-
-  @override
-  Turn turn(AnimationRef ref) => _turn?.call(ref) ?? const Turn.cut();
-
-  @override
-  Widget build(BuildContext context) => const SizedBox.expand();
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
-}
-
 /// A slide that brings [actor] on stage and never takes it off.
 class _Enters extends Slide {
   _Enters(this.actor);
@@ -296,9 +275,9 @@ class _Enters extends Slide {
   final Actor actor;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(actor.fadeIn(duration: Duration.zero));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield actor.fadeIn(duration: Duration.zero);
     });
   }
 }

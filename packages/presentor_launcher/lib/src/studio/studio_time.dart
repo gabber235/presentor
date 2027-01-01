@@ -10,21 +10,63 @@ String studioTime(Duration value) {
   return "${value.isNegative ? "-" : ""}$minutes:$seconds.$ms";
 }
 
-/// Accepts the displayed clock as well as Studio's seconds and milliseconds.
-String studioTimeInput(String text) {
-  if (!text.contains(":")) return text;
+/// The time typed as [text] in a field of Studio, a [StudioValue.duration] or a
+/// [StudioValue.offset]: the displayed clock, seconds or milliseconds.
+///
+/// Throws a [FormatException] with a time to try when it is none. The field
+/// shows the text itself.
+Duration studioTimeInput(
+  String text, [
+  StudioValue kind = StudioValue.duration,
+]) {
+  final time = text.contains(":") ? _clockInput(text) : text;
+  try {
+    return kind.parse(time) as Duration;
+  } on FormatException {
+    throw FormatException(
+      kind == StudioValue.offset ? "Try 1.5s or -0.2s." : "Try 1.5s or 250ms.",
+    );
+  }
+}
+
+/// [studioTimeInput], where a bare number means seconds.
+Duration studioSecondsInput(String raw) {
+  final text = raw.trim();
+  final isBare = RegExp(r"^\d+(?:\.\d+)?$").hasMatch(text);
+  return studioTimeInput(isBare ? "${text}s" : text);
+}
+
+/// How the fields of Studio write a length.
+extension StudioSeconds on Duration {
+  /// This length in seconds with [digits] decimals, such as `1.50 s`.
+  String secondsText(int digits) =>
+      "${(inMilliseconds / 1000).toStringAsFixed(digits)} s";
+}
+
+String _clockInput(String text) {
   final match = RegExp(
     r"^([+-]?)([0-9]+):([0-5]?[0-9](?:\.[0-9]{1,3})?)$",
   ).firstMatch(text);
   if (match == null) {
-    throw const FormatException("Use mm:ss.sss, seconds or ms");
+    throw const FormatException("Try 01:30.500 or 90.5s.");
   }
   final minutes = int.tryParse(match[2]!);
   if (minutes == null || minutes > 153722867279) {
-    throw const FormatException("Time is too large");
+    throw const FormatException("Enter a shorter time.");
   }
   final time = minutes.minutes + double.parse(match[3]!).seconds;
   return "${match[1] == "-" ? "-" : ""}${time.inMilliseconds}ms";
+}
+
+/// How Studio writes a moment something was made.
+extension StudioStamp on DateTime {
+  /// This moment on the clock of this computer, such as `2026-03-04 15:06`.
+  String get stamp {
+    final at = toLocal();
+    String two(int number) => "$number".padLeft(2, "0");
+    return "${at.year}-${two(at.month)}-${two(at.day)} "
+        "${two(at.hour)}:${two(at.minute)}";
+  }
 }
 
 /// How the browser writes the length of a sound.

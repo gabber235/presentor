@@ -72,11 +72,11 @@ class TimestampSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    late final LoopPerformerFactory drift;
-    late final LoopPerformerFactory arrivals;
-    late final LoopPerformerFactory counting;
-    yield* ref.stage("both_ends", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    late final Script drift;
+    late final Script arrivals;
+    late final Script counting;
+    yield ref.stage("both_ends", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say(
         "The problem is, Starlink is a black box. We can't look inside. But the authors do control both ends: a computer behind the dish, and a server in the cloud.",
@@ -90,22 +90,22 @@ class TimestampSlide extends Slide {
 
       // Scene 4's second gives way to the black box that hides it, and the
       // two ends come in on "both ends".
-      yield* ref.beat(
+      yield ref.beat(
         "introduce_probe",
         1400.ms,
         (time) => probeIntro(1, time, curve: Curves.linear),
         marks: const {"fastest": .35},
         sounds: [Sounds.whoosh.at("fastest")],
       );
-      yield* ref.waitFor(2600.ms);
-      yield* ref.beat(
+      yield wait(2600.ms);
+      yield ref.beat(
         "endpoints",
         1.seconds,
         (time) => probeEnds(1, time, curve: Curves.linear),
         marks: const {"lands": .3},
         sounds: [Sounds.pop.at("lands")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "start_stream",
         1200.ms,
         (time) => probeStream(0.35, time, curve: Curves.easeInOut),
@@ -114,11 +114,11 @@ class TimestampSlide extends Slide {
       );
     });
 
-    yield* ref.stage("leaves", (ref) sync* {
+    yield ref.stage("leaves", (ref) sync* {
       ref.plan(const Duration(seconds: 6));
       ref.say("So every packet gets a timestamp when it leaves,");
 
-      yield* ref.beat(
+      yield ref.beat(
         "isolate_packet",
         600.ms,
         (time) => [
@@ -128,7 +128,7 @@ class TimestampSlide extends Slide {
         marks: const {"lit": .2},
         sounds: [Sounds.click.at("lit")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "sent_time",
         700.ms,
         (time) => probeSent(1, time, curve: Curves.linear),
@@ -136,42 +136,42 @@ class TimestampSlide extends Slide {
         sounds: [Sounds.stamp.at("lands")],
       );
       // The stamped packet drifts on towards Starlink until the next click.
-      drift = ref.loopScript(
+      drift = ref.loop(
         "drift",
-        (ref) => ref(probeHeroOut(0.85, 7.seconds, curve: Curves.linear)),
+        (ref) => [probeHeroOut(0.85, 7.seconds, curve: Curves.linear)],
         times: 1,
       );
-      yield drift;
+      yield fork(drift);
     });
 
-    yield* ref.stage("arrives", (ref) sync* {
+    yield ref.stage("arrives", (ref) sync* {
       ref.plan(const Duration(seconds: 7));
       ref.say(
         "and another one when it arrives. The difference between the two is the delay.",
       );
 
       ref.cancel(drift);
-      yield* ref.beat(
+      yield ref.beat(
         "departure",
         400.ms,
         (time) => probeHeroOut(1, time, curve: Curves.easeIn),
         marks: const {"fastest": .6},
         sounds: [Sounds.swish.at("fastest")],
       );
-      yield* ref.waitFor(300.ms);
-      yield* ref.beat(
+      yield wait(300.ms);
+      yield ref.beat(
         "arrival",
         900.ms,
         (time) => probeHeroIn(1, time, curve: Curves.easeOut),
       );
-      yield* ref.beat(
+      yield ref.beat(
         "received_time",
         700.ms,
         (time) => probeReceived(1, time, curve: Curves.linear),
         marks: const {"lands": .24},
         sounds: [Sounds.stamp.at("lands")],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "delay",
         800.ms,
         (time) => probeBracket(1, time, curve: Curves.easeInOut),
@@ -180,7 +180,7 @@ class TimestampSlide extends Slide {
       );
     });
 
-    yield* ref.stage("arrivals", (ref) sync* {
+    yield ref.stage("arrivals", (ref) sync* {
       ref.plan(const Duration(seconds: 8));
       ref.say(
         "At the server, we line the packets up as they come in, one after another. And see those gaps? Some packets never show up at all. Those are the ones that got lost.",
@@ -188,8 +188,8 @@ class TimestampSlide extends Slide {
 
       var heard = -1;
       var afterLoss = false;
-      arrivals = ref.loopScript("arrivals", (ref) sync* {
-        yield* ref.waitUntil(() => ref.read(probeLine) >= .8);
+      arrivals = ref.loop("arrivals", (ref) sync* {
+        yield waitUntil((_) => ref.read(probeLine) >= .8);
         final now = ref.read(probeTime);
         final probes = probesUntil(now + 12 * probeGap);
         final known = _ProbePainter._known(probes);
@@ -199,7 +199,7 @@ class TimestampSlide extends Slide {
             .where((place) => place.$2.isFinite && place.$2 > now - .05)
             .firstOrNull;
         if (next == null) {
-          yield* ref.waitFor(250.ms);
+          yield wait(250.ms);
           return;
         }
         final (probe, at) = next;
@@ -208,32 +208,25 @@ class TimestampSlide extends Slide {
         // it lands, and sounds clear of that landing.
         final inGap = afterLoss;
         afterLoss = probe.lost;
-        yield* ref.waitUntil(() => ref.read(probeTime) >= at);
+        yield waitUntil((_) => ref.read(probeTime) >= at);
         if (!probe.lost) {
-          yield ref(
-            Beat(
-              "land",
-              100.ms,
-              Choreographer.wait,
-              sounds: const [Sounds.arrive],
-            ),
-          );
+          yield fork(Beat("land", 100.ms, wait, sounds: const [Sounds.arrive]));
           return;
         }
         if (inGap) return;
-        yield ref(
+        yield fork(
           Beat(
             "gap",
             100.ms,
-            Choreographer.wait,
+            wait,
             sounds: const [Sounds.missing],
           ).delayed(60.ms),
         );
       });
-      yield arrivals;
+      yield fork(arrivals);
       // The path shrinks out of the way to the top as the arrivals row comes
       // in big under it; it is the point of this step.
-      yield* ref.beat(
+      yield ref.beat(
         "packet_stream",
         1300.ms,
         (time) => [
@@ -254,7 +247,7 @@ class TimestampSlide extends Slide {
       );
     });
 
-    yield* ref.stage("queue_level", (ref) sync* {
+    yield ref.stage("queue_level", (ref) sync* {
       ref.cancel(arrivals);
       ref.plan(const Duration(seconds: 10));
       ref.say(
@@ -263,7 +256,7 @@ class TimestampSlide extends Slide {
 
       // The box opens and grows big enough to read its queue; the row of
       // arrivals stays under it as the packets going out.
-      yield* ref.beat(
+      yield ref.beat(
         "open_queue",
         1.seconds,
         (time) => probeOpen(1, time, curve: Curves.easeInOut),
@@ -284,24 +277,24 @@ class TimestampSlide extends Slide {
         return step.sign == way || step.abs() > 1;
       }
 
-      counting = ref.loopScript("counting", (ref) sync* {
-        yield* ref.waitUntil(moved);
+      counting = ref.loop("counting", (ref) sync* {
+        yield waitUntil((_) => moved());
         final now = inQueue();
         way = (now - counted).sign;
         counted = now;
-        yield ref(
+        yield fork(
           Beat(
             "count",
             100.ms,
-            Choreographer.wait,
+            wait,
             sounds: [Sounds.count.on((counted * NotedSound.full / 12).round())],
           ),
         );
       });
-      yield counting;
+      yield fork(counting);
     });
 
-    yield* ref.stage("chart", (ref) sync* {
+    yield ref.stage("chart", (ref) sync* {
       ref.cancel(counting);
       ref.plan(const Duration(seconds: 8));
       ref.say(
@@ -310,7 +303,7 @@ class TimestampSlide extends Slide {
 
       // The row of arrivals steps down a little to make room for the chart
       // between it and the box.
-      yield* ref.beat(
+      yield ref.beat(
         "draw_chart",
         1200.ms,
         (time) => probeChart(1, time, curve: Curves.easeInOut),
@@ -319,19 +312,19 @@ class TimestampSlide extends Slide {
       );
     });
 
-    yield* ref.stage("three_dishes", (ref) sync* {
+    yield ref.stage("three_dishes", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "They did this from three dishes, one in Munich and one on each U.S. coast, and ended up with about 400 gigabytes of packet traces.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "pin_dishes",
         1100.ms,
         (time) => [
           for (final (index, pin) in probePins.indexed)
             [
-              Choreographer.wait(time * (250 * index / 1100)),
+              wait(time * (250 * index / 1100)),
               pin(1, time * (6 / 11), curve: Curves.linear),
             ].sequence(),
         ].all(),

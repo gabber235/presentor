@@ -183,7 +183,7 @@ void main() {
   test("entering with an entrance puts an actor on stage and lets it "
       "arrive", () {
     final harness = AnimationHarness((ref) sync* {
-      yield* ref(_chip.enter(Entrance.pop));
+      yield _chip.enter(Entrance.pop);
     })..run(100.ms);
 
     expect(harness.read(Cast.onStage).contains(_chip), isTrue);

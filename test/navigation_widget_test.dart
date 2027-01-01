@@ -12,11 +12,11 @@ class _StagedSlide extends Slide {
   String get id => "_StagedSlide";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
       ref.set(_stage, 0);
     });
-    yield* ref.stage("two", (ref) sync* {
+    yield ref.stage("two", (ref) sync* {
       ref.set(_stage, 1);
     });
   }
@@ -41,7 +41,7 @@ class _StaticSlide extends Slide {
       const Turn.slide(duration: Duration(milliseconds: 100));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {}
+  Iterable<Script> script(AnimationRef ref) sync* {}
 
   @override
   Widget build(BuildContext context) =>
@@ -164,6 +164,14 @@ void main() {
       _StaticSlide("one"),
       _StaticSlide("two"),
     ]);
+
+    await tester.fling(find.byType(Swiper), const Offset(-80, -250), 1000);
+    await tester.pump(500.ms);
+    expect(
+      presentor.currentSlideIndex,
+      equals(0),
+      reason: "A mostly vertical movement should stay on the slide",
+    );
 
     await tester.fling(find.byType(Swiper), const Offset(-300, 0), 1000);
     await tester.pump(500.ms);

@@ -59,10 +59,10 @@ class LineFocus {
 /// }
 /// """, debugLabel: "sum");
 ///
-/// yield* ref.stage("loop", (ref) => ref(code.highlight(lines: [2, 3])));
-/// yield* ref.stage("sum", (ref) sync* {
-///   yield* ref(code.highlight(lines: []));
-///   yield* ref(code.morph("final total = prices.sum;", 1.seconds));
+/// yield ref.stage("loop", (ref) => [code.highlight(lines: [2, 3])]);
+/// yield ref.stage("sum", (ref) sync* {
+///   yield code.highlight(lines: []);
+///   yield code.morph("final total = prices.sum;", 1.seconds);
 /// });
 /// ```
 class CodeProperties {
@@ -91,7 +91,7 @@ class CodeProperties {
 
   /// Brings [lines], counted from 1, into focus and dims the other lines,
   /// or brings every line back when [lines] is empty.
-  SignalTweenChoreographer<LineFocus> highlight({
+  TweenScript<LineFocus> highlight({
     required Iterable<int> lines,
     Duration duration = const Duration(milliseconds: 400),
     Curve curve = Curves.easeInOutCubic,
@@ -111,7 +111,7 @@ class CodeProperties {
   ///
   /// The highlight keeps its line numbers, which may point at other code
   /// afterwards; clear it first with `highlight(lines: [])` when lines move.
-  SignalTweenChoreographer<CodeText> morph(
+  TweenScript<CodeText> morph(
     String code,
     Duration duration, {
     Curve curve = Curves.easeInOutCubic,
@@ -128,7 +128,7 @@ class CodeProperties {
 
   /// Changes the code to [code] by typing over only the characters that
   /// differ, with [diffTypingTween].
-  SignalTweenChoreographer<CodeText> type(
+  TweenScript<CodeText> type(
     String code,
     Duration duration, {
     Curve curve = Curves.linear,

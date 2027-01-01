@@ -1,5 +1,6 @@
 import "dart:convert";
 import "dart:io";
+import "dart:isolate";
 
 import "package:crypto/crypto.dart";
 import "package:flutter/services.dart";
@@ -23,9 +24,9 @@ class _Slide extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("launch"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("intro", (ref) sync* {});
-    yield* ref.stage("orbit", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("intro", (ref) sync* {});
+    yield ref.stage("orbit", (ref) sync* {});
   }
 }
 
@@ -82,6 +83,20 @@ void main() {
     );
   });
 
+  test("the folder of a talk may have any name", () {
+    final folders = {"demo": "/work/a, b/talks/demo", "other": "/x=1/other"};
+    expect(
+      talkFoldersFromDefine(jsonEncode(folders)),
+      folders,
+      reason: "a comma or an equals sign should not lose a talk",
+    );
+    expect(
+      talkFoldersFromDefine(""),
+      isEmpty,
+      reason: "a built app knows no folders",
+    );
+  });
+
   test("follows a talk's studio.db in the background", () async {
     final folder = Directory.systemTemp.createTempSync("studio_live");
     addTearDown(() => folder.deleteSync(recursive: true));
@@ -129,6 +144,39 @@ void main() {
       reason: "a committed write should arrive within a few frames",
     );
   });
+
+  test(
+    "a save in a running app waits for another program that writes",
+    () async {
+      final folder = Directory.systemTemp.createTempSync("studio_live_lock");
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final path = "${folder.path}/${StudioStore.file}";
+      final store = StudioStore.create(path);
+      addTearDown(store.close);
+      final other = sqlite3.open(path)..execute("BEGIN IMMEDIATE");
+      addTearDown(other.close);
+
+      final hold = StudioSetting.hold.on("Launch/intro");
+      final saved = Isolate.run(() {
+        final saving = StudioStore.open(path);
+        try {
+          saving.apply(StudioChange([RowEdit.cell(hold, 6.seconds)]));
+        } finally {
+          saving.close();
+        }
+      });
+      await Future.any([saved, Future<void>.delayed(1.seconds)]);
+      other.execute("COMMIT");
+      await saved;
+
+      store.refresh();
+      expect(
+        store.layer.settings,
+        Overrides({hold: 6.seconds}),
+        reason: "the save should land once the other program is done",
+      );
+    },
+  );
 
   test("a take is measured by the owner in the background", () async {
     final folder = Directory.systemTemp.createTempSync("studio_live");
@@ -214,6 +262,149 @@ void main() {
       reason:
           "the rows the studio shows the edit on should be the file's own, "
           "with the clip that does not read and the sound it names",
+    );
+  });
+
+  group("a file that does not read", () {
+    late Directory folder;
+    late String path;
+
+    setUp(() {
+      folder = Directory.systemTemp.createTempSync("studio_live_broken");
+      path = "${folder.path}/${StudioStore.file}";
+      StudioStore.create(path)
+        ..apply(_hold(6.seconds))
+        ..close();
+    });
+    tearDown(() => folder.deleteSync(recursive: true));
+
+    void cutShort() {
+      final bytes = File(path).readAsBytesSync();
+      File(path).writeAsBytesSync(bytes.sublist(0, bytes.length ~/ 2));
+    }
+
+    test("leaves the other talks alone", () async {
+      final bad = "${folder.path}/bad.db";
+      File(path).copySync(bad);
+      sqlite3.open(bad)
+        ..execute(
+          "INSERT INTO conflicts (table_name, row_key, column_name) "
+          "VALUES ('settings', 'oops', 'value')",
+        )
+        ..close();
+      final files = StudioFiles({"bad": bad, "good": path});
+      addTearDown(files.dispose);
+      final followed = files.followed;
+
+      for (final id in ["bad", "good"]) {
+        await _until(() => followed[id]!.live.value.hold == 6.seconds);
+        final writer = files.writerOf(id);
+        final wrote = writer.events.firstWhere(
+          (event) => event is StudioFileWrote,
+        );
+        writer.apply(_hold(7.seconds));
+        await wrote.timeout(
+          5.seconds,
+          onTimeout: () => fail("$id should still be written"),
+        );
+      }
+    });
+
+    test("comes back from the copy the last session kept", () async {
+      final files = StudioFiles(
+        {"intro": path},
+        background: false,
+        every: null,
+      );
+      addTearDown(files.dispose);
+      await pumpEventQueue();
+      final before = files.writerOf("intro")..apply(_hold(7.seconds));
+      await before.close();
+      final writer = files.writerOf("intro");
+      final events = <StudioFileEvent>[];
+      writer.events.listen(events.add);
+      cutShort();
+
+      writer.apply(_hold(8.seconds));
+      await pumpEventQueue();
+      expect(
+        events.whereType<StudioFileFailed>(),
+        hasLength(1),
+        reason: "an edit on a file that does not read is not written",
+      );
+      expect(
+        writer.broken?.backup,
+        isNotNull,
+        reason: "the studio should know there is a copy",
+      );
+
+      await writer.repair();
+      await pumpEventQueue();
+      expect(writer.broken, isNull, reason: "the file should read again");
+      expect(
+        writer.rows.layer.hold,
+        7.seconds,
+        reason: "the copy should hold what the last session wrote",
+      );
+    });
+
+    test("starts a new one where no copy was kept", () async {
+      File(path).writeAsBytesSync(const []);
+      final files = StudioFiles(
+        {"intro": path},
+        background: false,
+        every: null,
+      );
+      addTearDown(files.dispose);
+      await pumpEventQueue();
+      final writer = files.writerOf("intro")..apply(_hold(8.seconds));
+      await pumpEventQueue();
+      expect(
+        writer.broken?.reason,
+        contains("is empty"),
+        reason: "an empty file is no talk without times",
+      );
+      expect(writer.broken?.backup, isNull, reason: "Setup: nothing was kept");
+
+      await writer.repair();
+      writer.apply(_hold(8.seconds));
+      await pumpEventQueue();
+      expect(
+        StudioStore.read(path, (store) => store.layer.hold),
+        8.seconds,
+        reason: "the next edit should make a new file",
+      );
+    });
+  });
+
+  test("an owner that stops tells every edit it did not write", () async {
+    final folder = Directory.systemTemp.createTempSync("studio_live_gone");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final path = "${folder.path}/${StudioStore.file}";
+    final files = StudioFiles({"intro": path});
+    addTearDown(files.dispose);
+    final writer = files.writerOf("intro");
+    final events = <StudioFileEvent>[];
+    writer.events.listen(events.add);
+    writer.apply(_hold(6.seconds));
+    await _until(() => events.whereType<StudioFileWrote>().isNotEmpty);
+
+    files.kill();
+    writer.apply(_hold(7.seconds));
+    await _until(() => events.whereType<StudioFileFailed>().isNotEmpty);
+    writer.apply(_hold(8.seconds));
+    await _until(() => events.whereType<StudioFileFailed>().length == 2);
+    expect(
+      events.whereType<StudioFileFailed>().map((event) => event.reason),
+      everyElement(
+        "Studio stopped saving. Close Presentor and open it again before "
+        "making more edits.",
+      ),
+      reason: "the technical reason is only for the log",
+    );
+    await writer.close().timeout(
+      5.seconds,
+      onTimeout: () => fail("the studio should still close"),
     );
   });
 
@@ -310,7 +501,10 @@ void main() {
     );
     addTearDown(studio.dispose);
     await tester.pumpWidget(
-      LauncherApp(talks: const [_deck], studios: {_deck: TalkStudio(studio)}),
+      LauncherApp(
+        talks: const {"talk": _deck},
+        studios: {_deck: TalkStudio(studio)},
+      ),
     );
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -419,6 +613,14 @@ void main() {
       );
     });
   });
+}
+
+StudioChange _hold(Duration length) =>
+    StudioChange([RowEdit.cell(StudioSetting.hold.on("Launch/intro"), length)]);
+
+extension on StudioLayer {
+  Duration? get hold =>
+      settings.valueOf<Duration>(StudioSetting.hold, "Launch/intro");
 }
 
 Future<void> _until(bool Function() done) async {

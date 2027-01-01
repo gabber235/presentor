@@ -13,17 +13,15 @@ class DerivedSignal extends Slide {
   Widget build(BuildContext context) => const DerivedSignalWidget();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("derive", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("derive", (ref) sync* {
       ref.derive(derivedOpacity, (signals) {
         final value = signals.read(primaryOpacity);
         return 1.0 - value;
       });
     });
-    yield* ref.stage("fade", (ref) sync* {
-      yield* ref(
-        primaryOpacity(1, 1.seconds, curve: Curves.linear).to(0).to(1),
-      );
+    yield ref.stage("fade", (ref) sync* {
+      yield primaryOpacity(1, 1.seconds, curve: Curves.linear).to(0).to(1);
     });
   }
 }

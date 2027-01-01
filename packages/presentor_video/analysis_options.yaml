@@ -1,0 +1,5 @@
+analyzer:
+  exclude:
+    - windows/**
+    - linux/**
+include: ../../analysis_options.yaml

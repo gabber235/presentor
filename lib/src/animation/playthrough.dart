@@ -1,8 +1,11 @@
 import "dart:math";
 
+import "package:flutter/foundation.dart";
 import "package:flutter/scheduler.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/animation/animator.dart";
 import "package:presentor/src/animation/forecast.dart";
+import "package:presentor/src/core/signal.dart";
 
 /// A deck played through once from its first slide, the same way on every
 /// run: the one script of the deck, with each slide as a chapter of it.
@@ -60,13 +63,27 @@ class Playthrough {
             pacing: before.pacing,
           ),
       ] {
-    _pagesOf = before.pages;
-    final kept = min(changed, before._steps.length);
-    if (kept == 0) return;
-    _open();
-    _worlds.addAll(before._worlds.sublist(1, kept + 1));
-    _steps.addAll(before._steps.take(kept));
-    _rests.addAll(before._rests.take(kept));
+    _keep(before, min(changed, before._steps.length));
+  }
+
+  Playthrough._trying(Playthrough before, Overrides overrides, int chapter)
+    : slides = before.slides,
+      pacing = before.pacing,
+      _signals = Signals(overrides: overrides),
+      _start = before._start,
+      _forecast = null {
+    final changed = before._firstChanged(overrides);
+    _keep(before, min(changed, before._steps.length));
+    if (changed < chapter) _rejoins = (before: before, chapter: chapter);
+  }
+
+  Playthrough._opening(Playthrough before, int chapters)
+    : slides = before.slides.sublist(0, chapters),
+      pacing = before.pacing,
+      _signals = Signals(overrides: before.overrides),
+      _start = before._start,
+      _forecast = null {
+    _keep(before, chapters);
   }
 
   /// The play of [slides] with [overrides] and [pacing] that everything
@@ -88,6 +105,16 @@ class Playthrough {
     pacing,
   ), () => Playthrough(slides, overrides: overrides, pacing: pacing));
 
+  void _keep(Playthrough before, int kept) {
+    _pagesOf = before.pages;
+    if (kept == 0) return;
+    _open();
+    _worlds.addAll(before._worlds.sublist(1, kept + 1));
+    _steps.addAll(before._steps.take(kept));
+    _rests.addAll(before._rests.take(kept));
+    _lanes.addAll(before._lanes.take(kept));
+  }
+
   /// This play with [overrides] in place of its own. It keeps the chapters
   /// before the first one they change, which play the same, and has only the
   /// rest to play. Until those are played, [expectedSteps] says what their
@@ -97,8 +124,23 @@ class Playthrough {
     return Playthrough._after(this, overrides, _firstChanged(overrides));
   }
 
-  /// The first chapter that [overrides] could change. A knob and a beat of
-  /// an actor's behaviour can be in any chapter.
+  /// The first chapter whose script reads the knob called [name], also
+  /// through another signal, or none of those played so far.
+  int? _firstReading(String name) {
+    for (final (chapter, world) in _worlds.skip(1).indexed) {
+      for (final signal in world.keys) {
+        if (signal.identity case Knob(name: final read) when read == name) {
+          return chapter;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The first chapter that [overrides] could change. A beat of an actor's
+  /// behaviour can be in any chapter, and a knob changes the chapters from
+  /// the first whose script reads it: one that only widgets read changes
+  /// none.
   int _firstChanged(Overrides overrides) {
     final chapters = {
       for (final (index, slide) in slides.indexed) slide.id: index,
@@ -109,7 +151,11 @@ class Playthrough {
       ...overrides.cells.keys,
     }) {
       if (this.overrides.cells[cell] == overrides.cells[cell]) continue;
-      if (!cell.setting.kind.scripted || cell.key.startsWith("@")) return 0;
+      if (cell.setting == StudioSetting.knob) {
+        first = min(first, _firstReading(cell.key) ?? first);
+        continue;
+      }
+      if (cell.key.startsWith("@")) return 0;
       final id = cell.key.split(RegExp("[/@#]")).first;
       first = min(first, chapters[id] ?? first);
     }
@@ -186,19 +232,6 @@ class Playthrough {
       _pagesOf ??
       [for (final (index, slide) in slides.indexed) SlidePage(slide, index)];
 
-  /// The animation of chapter [chapter]: its slide's script, which turns
-  /// its page in first, on the frames of the talk from [startFrameOf].
-  Animator animatorFor(
-    int chapter, {
-    Map<Signal, SignalData> Function()? start,
-  }) => Animator(
-    pages[chapter].script,
-    page: pages[chapter],
-    start: start,
-    pacing: pacing,
-    origin: () => startFrameOf(chapter),
-  );
-
   /// The frame of the talk chapter [chapter] starts on: where next was
   /// pressed on the last stage of the chapter before it
   /// ([ScriptStep.endFrame]), counted in whole frames.
@@ -222,8 +255,13 @@ class Playthrough {
   final _worlds = <Map<Signal, SignalData>>[];
   final _steps = <List<ScriptStep>>[];
 
-  /// The world at the end of each stage of each chapter played so far.
+  /// What the signals show at the end of each stage of each chapter played
+  /// so far.
   final _rests = <List<Map<Signal, SignalData>>>[];
+
+  /// What the lanes hold during each chapter played so far, on its own clock.
+  final _lanes = <List<LaneMoment>>[];
+  late final _laneRecorder = LaneRecorder(_signals);
 
   /// The world at the start of chapter [chapter]: every signal as the
   /// chapters before it left it, with the page of the chapter before still
@@ -254,8 +292,18 @@ class Playthrough {
     return forecast[chapter];
   }
 
+  /// How many chapters have been played.
+  int get played => _steps.length;
+
   /// Whether every chapter has been played.
-  bool get isPlayed => _steps.length == slides.length;
+  bool get isPlayed => played == slides.length;
+
+  /// The first [chapters] of this play, which have been [played], as a play
+  /// that ends there: what is known of a talk while the rest still plays.
+  Playthrough opening(int chapters) {
+    RangeError.checkValueInInterval(chapters, 0, played, "chapters");
+    return Playthrough._opening(this, chapters);
+  }
 
   /// Plays the chapters that have not been played yet for as long as
   /// [goOn] says, which it asks every few frames, and returns whether all
@@ -288,10 +336,11 @@ class Playthrough {
     return steps[min(stage, steps.length - 1)].key!;
   }
 
-  /// The world once [stage] of chapter [chapter] came to its end, as
-  /// [Animator.skipTo] leaves it when next was pressed on every stage
-  /// before it as [pacing] says. A [stage] past the last gives the last.
-  /// Restore it with [Signals.patchAll].
+  /// What the signals show once [stage] of chapter [chapter] came to its
+  /// end ([Signals.still]), as [Animator.skipTo] leaves it when next was
+  /// pressed on every stage before it as [pacing] says. A [stage] past the
+  /// last gives the last. Restore it with [Signals.patchAll] to look at it;
+  /// playing on from there takes the animation itself.
   ///
   /// It is kept from playing the deck through, so showing a stage costs no
   /// replay of its chapter.
@@ -299,6 +348,35 @@ class Playthrough {
     _playTo(chapter + 1);
     final rests = _rests[chapter];
     return rests[min(stage, rests.length - 1)];
+  }
+
+  /// What the lanes of the talk's sound ([SoundLane]) hold over the whole
+  /// talk, on its clock, in order. Each moment holds until the next, and a
+  /// talk whose lanes stay empty has none. It plays the chapters that have not
+  /// been played yet.
+  late final List<LaneMoment> laneMoments = _laneMoments();
+
+  List<LaneMoment> _laneMoments() {
+    _playTo(slides.length);
+    final moments = <LaneMoment>[];
+    var frame = 0;
+    for (final (chapter, lanes) in _lanes.indexed) {
+      final start = frame.frames;
+      while (moments.isNotEmpty && moments.last.at >= start) {
+        moments.removeLast();
+      }
+      for (final moment in lanes) {
+        final before = moments.lastOrNull ?? const LaneMoment(Duration.zero);
+        final next = moment.movedBy(start);
+        if (mapEquals(before.beds, next.beds) &&
+            mapEquals(before.levels, next.levels)) {
+          continue;
+        }
+        moments.add(next);
+      }
+      if (_steps[chapter].isNotEmpty) frame += _steps[chapter].last.endFrame;
+    }
+    return List.unmodifiable(moments);
   }
 
   /// The generator that makes the random choices of chapter [chapter], for
@@ -348,25 +426,85 @@ class Playthrough {
     if (ended) _underway = null;
   }
 
+  /// The play whose chapters up to one this play takes over after the first
+  /// chapter of its own ([PlaythroughEngine.trying]).
+  ({Playthrough before, int chapter})? _rejoins;
+
+  /// Takes the chapters between the one just played and the one that is tried
+  /// from the play before, with what the played one left another way, wherever
+  /// the chapters between left it alone.
+  void _rejoin() {
+    final rejoins = _rejoins;
+    if (rejoins == null) return;
+    _rejoins = null;
+    final (:before, :chapter) = rejoins;
+    final from = _steps.length;
+    final was = before._worlds[from];
+    final left = {
+      for (final MapEntry(key: signal, value: data) in _worlds[from].entries)
+        if (was[signal]?.value != data.value) signal: data,
+    };
+    for (var next = from; next < chapter; next++) {
+      final world = before._worlds[next + 1];
+      _steps.add(before._steps[next]);
+      _rests.add(before._rests[next]);
+      _lanes.add(before._lanes[next]);
+      _worlds.add({
+        ...world,
+        for (final MapEntry(key: signal, value: data) in left.entries)
+          if (world[signal]?.value == was[signal]?.value) signal: data,
+      });
+    }
+    final start = Signals(overrides: before.overrides)
+      ..patchAll(_worlds[chapter])
+      ..giveKnobs(overrides);
+    _worlds[chapter] = start.clone();
+  }
+
   ({Iterator<void> frames, Random random}) _beginNext() {
     final index = _worlds.length - 1;
     _signals.patchAll(_worlds[index]);
     final animator = animatorFor(index);
     final rests = <Map<Signal, SignalData>>[];
+    _laneRecorder.begin(_worlds[index], () => animator.talkTime);
     final frames = animator.playingThrough(
-      AnimationRef(
-        signals: _signals,
-        presentor: _presentor,
-        animator: animator,
-        scope: "",
-      ),
-      onRest: () => rests.add(_signals.clone()),
+      animator.refIn(_presentor),
+      onRest: () => rests.add(_signals.still()),
       onEnd: (steps) {
         _steps.add(steps);
         _rests.add(rests);
+        _lanes.add(_laneRecorder.end());
         _worlds.add(_signals.clone());
+        _rejoin();
       },
     );
     return (frames: frames.iterator, random: randomFor(index));
   }
+}
+
+/// The engine behind a play, for tools and tests that play a chapter by hand.
+extension PlaythroughEngine on Playthrough {
+  /// The play of [overrides] as chapter [chapter] shows them, for a slide that
+  /// follows while a value is dragged: it plays the first chapter they change
+  /// again and then goes on at [chapter], with what that left another way.
+  /// What a chapter between the two makes of it shows only in the whole play
+  /// ([withOverrides]). A play they do not change up to [chapter], such as when
+  /// only widgets read the value, is at once there.
+  Playthrough trying(Overrides overrides, {required int chapter}) {
+    _playTo(chapter);
+    return Playthrough._trying(this, overrides, chapter);
+  }
+
+  /// The animation of chapter [chapter]: its slide's script, which turns
+  /// its page in first, on the frames of the talk from [startFrameOf].
+  Animator animatorFor(
+    int chapter, {
+    Map<Signal, SignalData> Function()? start,
+  }) => Animator(
+    pages[chapter].script,
+    page: pages[chapter],
+    start: start,
+    pacing: pacing,
+    origin: () => startFrameOf(chapter),
+  );
 }

@@ -3,6 +3,7 @@ import "dart:async";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/studio/freesound_finder.dart";
 import "package:presentor_launcher/src/studio/studio_freesound.dart";
 import "package:presentor_launcher/src/studio/studio_sound_tile.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
@@ -11,7 +12,7 @@ const _well = Color(0xFF101318);
 const _raised = Color(0xFF2A2E38);
 const _panel = Color(0xFF191C23);
 const _soft = Color(0xFFA3ABBC);
-const _iris = Color(0xFFC4B8FF);
+const _iris = StudioColors.accent;
 const _problem = Color(0xFFFFBDAE);
 
 /// Plays a result of a search from a time in it.
@@ -26,7 +27,8 @@ const _ideas = ["whoosh", "click", "pop", "notification", "typing", "applause"];
 ///
 /// Without [lists] it leaves the results themselves to what is around it, and
 /// says only how the search goes. Without a [query] it offers words to start from, through [onSearch].
-/// Without a key it asks for one in place. A result [added] draws is shown
+/// Words that were not searched for yet wait for a press on its button, as
+/// nothing is sent before that. Without a key it asks for one in place. A result [added] draws is shown
 /// as that widget instead, such as the row of the sound it became.
 class FreesoundResults extends StatefulWidget {
   /// Shows [finder] for the words in [query].
@@ -43,6 +45,7 @@ class FreesoundResults extends StatefulWidget {
     this.activeKey,
     this.waves = true,
     this.lists = true,
+    this.searchFocus,
     super.key,
   });
 
@@ -75,6 +78,9 @@ class FreesoundResults extends StatefulWidget {
 
   /// Whether it lists the results.
   final bool lists;
+
+  /// The focus of the button that searches, to reach it with the keyboard.
+  final FocusNode? searchFocus;
 
   /// Whether a row draws its waveform while it is heard.
   final bool waves;
@@ -283,7 +289,7 @@ class _FreesoundResultsState extends State<FreesoundResults> {
         Text("Find a sound", style: 15.0.chrome(weight: 600)),
         const SizedBox(height: 4),
         Text(
-          "Type a sound, or what happens on the slide.",
+          "Type a sound, or what happens on the slide, then press Search.",
           style: 12.0.chrome(weight: 450, color: _soft, height: 1.45),
         ),
         const SizedBox(height: 16),
@@ -302,8 +308,21 @@ class _FreesoundResultsState extends State<FreesoundResults> {
     ),
   );
 
-  /// The words a search can be narrowed to, or the result whose likes are on
-  /// show.
+  Widget _ask() => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: _Chip(
+        key: const ValueKey("freesound:search"),
+        label: "Search Freesound for “${widget.query}”",
+        leading: Icons.search_rounded,
+        focus: widget.searchFocus,
+        onTap: _finder.busy ? null : () => widget.onSearch(widget.query),
+      ),
+    ),
+  );
+
+  /// The words to search for next, or the result whose likes are on show.
   Widget _narrowed() {
     final liked = _finder.liked;
     if (liked == null && _finder.ideas.isEmpty) return const SizedBox();
@@ -314,7 +333,10 @@ class _FreesoundResultsState extends State<FreesoundResults> {
         key: const ValueKey("freesound:ideas"),
         spacing: 6,
         runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (liked == null)
+            Text("Or search for", style: 12.0.chrome(color: _soft)),
           if (liked != null)
             _Chip(
               key: const ValueKey("freesound:liked"),
@@ -342,6 +364,7 @@ class _FreesoundResultsState extends State<FreesoundResults> {
 
   List<Widget> _found() {
     if (widget.query.isEmpty) return [_starts()];
+    if (_finder.awaits(widget.query)) return [_ask()];
     final none = _finder.hits.isEmpty && _finder.problem == null;
     if (none && _finder.searching) {
       return const [
@@ -421,22 +444,41 @@ class _Chip extends StatelessWidget {
     this.strong = false,
     this.small = false,
     this.icon,
+    this.leading,
+    this.focus,
     super.key,
   });
 
   final bool small;
   final IconData? icon;
+  final IconData? leading;
+
+  /// Lets the keyboard reach it and press it with Enter.
+  final FocusNode? focus;
   final String label;
   final VoidCallback? onTap;
   final bool strong;
 
   @override
-  Widget build(BuildContext context) => Material(
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      if (onTap case final press? when focus != null) ...{
+        const SingleActivator(LogicalKeyboardKey.enter): press,
+        const SingleActivator(LogicalKeyboardKey.numpadEnter): press,
+        const SingleActivator(LogicalKeyboardKey.space): press,
+      },
+    },
+    child: _button(),
+  );
+
+  Widget _button() => Material(
     color: strong ? _iris : _raised,
     borderRadius: BorderRadius.circular(8),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
-      canRequestFocus: false,
+      canRequestFocus: focus != null,
+      focusNode: focus,
+      focusColor: _iris.withValues(alpha: .3),
       onTap: onTap,
       child: Padding(
         padding: small
@@ -445,6 +487,10 @@ class _Chip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (leading case final leading?) ...[
+              Icon(leading, size: 16, color: strong ? _panel : _iris),
+              const SizedBox(width: 7),
+            ],
             Flexible(
               child: Text(
                 label,

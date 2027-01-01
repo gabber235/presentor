@@ -44,8 +44,8 @@ class _Waits extends Slide {
   String get id => "_Waits";
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("wait", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("wait", (ref) sync* {});
   }
 }
 
@@ -301,7 +301,9 @@ void main() {
       "smaller flow, and cues every hop", () {
     final hops = <Duration>[];
     final presentor = _scene()..clickThrough(3);
-    presentor.addCueListener((cue) {
+    presentor.listen((event) {
+      if (event is! PresentationCue) return;
+      final cue = event.cue;
       if (cue.key.endsWith("/hop")) hops.add(cue.at);
     });
     final end = presentor.elapsed + 14.seconds;

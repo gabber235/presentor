@@ -10,12 +10,7 @@ name: Publish to pub.dev
 on:
   push:
     tags:
-      - "presentor-v[0-9]+.[0-9]+.[0-9]+*"
-      - "presentor_cli-v[0-9]+.[0-9]+.[0-9]+*"
-      - "presentor_launcher-v[0-9]+.[0-9]+.[0-9]+*"
-      - "presentor_studio-v[0-9]+.[0-9]+.[0-9]+*"
-      - "presentor_test-v[0-9]+.[0-9]+.[0-9]+*"
-      - "presentor_timing-v[0-9]+.[0-9]+.[0-9]+*"
+      - "presentor*-v[0-9]+.[0-9]+.[0-9]+*"
 
 permissions: {}
 
@@ -42,11 +37,10 @@ jobs:
         run: |
           name="${TAG%%-v*}"
           version="${TAG#"$name"-v}"
-          case "$name" in
-            presentor) dir=. ;;
-            presentor_cli | presentor_launcher | presentor_studio | presentor_test | presentor_timing) dir="packages/$name" ;;
-            *) echo "::error::$TAG names no package of this repository"; exit 1 ;;
-          esac
+          if ! dir="$(.github/scripts/package_dir.sh "$name")"; then
+            echo "::error::$TAG names no package of this repository"
+            exit 1
+          fi
           pubspec_name="$(yq '.name' "$dir/pubspec.yaml")"
           pubspec_version="$(yq '.version' "$dir/pubspec.yaml")"
           if [ "$pubspec_name" != "$name" ] || [ "$pubspec_version" != "$version" ]; then
@@ -59,21 +53,30 @@ jobs:
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
 
-      # A version on pub.dev already, such as 0.1.0 that was published by
-      # hand before its tag was made, or a rerun after a successful upload.
+      # A version is on pub.dev already when a new package was published by
+      # hand, or when this runs again after a successful upload.
       - name: Check pub.dev
         id: published
         env:
           NAME: ${{ steps.package.outputs.name }}
           VERSION: ${{ steps.package.outputs.version }}
         run: |
-          if curl -fsS "https://pub.dev/api/packages/$NAME" \
-              | jq -e --arg v "$VERSION" 'any(.versions[]; .version == $v)' > /dev/null; then
+          status="$(curl -sS -o published.json -w "%{http_code}" "https://pub.dev/api/packages/$NAME")"
+          if [ "$status" = 404 ]; then
+            echo "::error::$NAME is not on pub.dev yet. A new package is published by hand once, see \"A new package\" in doc/releasing.md."
+            exit 1
+          fi
+          if [ "$status" != 200 ]; then
+            echo "::error::pub.dev answered $status for $NAME; run this again later"
+            exit 1
+          fi
+          if jq -e --arg v "$VERSION" 'any(.versions[]; .version == $v)' published.json > /dev/null; then
             echo "::notice::$NAME $VERSION is on pub.dev already; nothing to publish"
             echo "done=true" >> "$GITHUB_OUTPUT"
           else
             echo "done=false" >> "$GITHUB_OUTPUT"
           fi
+          rm published.json
 
       - if: steps.published.outputs.done == 'false'
         uses: ./.github/actions/flutter-pinned
@@ -93,11 +96,7 @@ jobs:
         run: |
           deadline=$(( $(date +%s) + 45 * 60 ))
           for dep in $(yq '.dependencies // {} | keys | .[]' pubspec.yaml); do
-            case "$dep" in
-              presentor) dep_dir=. ;;
-              presentor_cli | presentor_launcher | presentor_studio | presentor_test | presentor_timing) dep_dir="packages/$dep" ;;
-              *) continue ;;
-            esac
+            dep_dir="$("$GITHUB_WORKSPACE/.github/scripts/package_dir.sh" "$dep")" || continue
             needed="$(yq '.version' "$GITHUB_WORKSPACE/$dep_dir/pubspec.yaml")"
             echo "Waiting for $dep $needed on pub.dev"
             until curl -fsS "https://pub.dev/api/packages/$dep" \

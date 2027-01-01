@@ -194,11 +194,21 @@ class _SlideOverviewState extends State<SlideOverview> {
                       ],
                     ),
                   ),
-                  const ChromeKeyHint(keys: ["←", "→"], label: "move"),
-                  const SizedBox(width: 20),
-                  const ChromeKeyHint(keys: ["Enter"], label: "open"),
-                  const SizedBox(width: 20),
-                  const ChromeKeyHint(keys: ["Esc"], label: "back"),
+                  if (MediaQuery.sizeOf(context).width > 800) ...[
+                    const ChromeKeyHint(keys: ["←", "→"], label: "move"),
+                    const SizedBox(width: 20),
+                    const ChromeKeyHint(keys: ["Enter"], label: "open"),
+                    const SizedBox(width: 20),
+                  ],
+                  TextButton.icon(
+                    onPressed: widget.onClosed,
+                    icon: const Icon(
+                      Icons.arrow_back_rounded,
+                      color: ChromeColors.text,
+                    ),
+                    label: Text("Back", style: 16.0.chrome(weight: 600)),
+                  ),
+                  const ChromeKeyCap("Esc"),
                 ],
               ),
             ),
@@ -365,7 +375,10 @@ class _OverviewTile extends StatelessWidget {
 /// scaled to fit, as the overview and the presenter view show slides.
 ///
 /// It does not animate or take input, and shows a note in place of a slide
-/// that throws while it is built.
+/// that throws while it is built. In a deck with [Deck.secrets] it is
+/// [SpoilerSafe]: a revealed secret stays covered here until the audience has
+/// seen it, since the picture can show an answer the room has not reached
+/// yet.
 class SlidePicture extends StatelessWidget {
   /// Creates a still of slide [index] of [slides].
   const SlidePicture({
@@ -403,17 +416,20 @@ class SlidePicture extends StatelessWidget {
         child: ExcludeSemantics(
           child: TickerMode(
             enabled: false,
-            child: LiveMode(
-              enabled: false,
-              child: DesignCanvas(
-                designSize: canvasSize,
-                child: SlideAtStage(
-                  slides: slides,
-                  index: index,
-                  stage: stage,
-                  playthrough: playthrough,
-                  title: title,
-                  errorBuilder: (context, _) => _BrokenThumbnail(index: index),
+            child: SpoilerSafe(
+              child: LiveMode(
+                enabled: false,
+                child: DesignCanvas(
+                  designSize: canvasSize,
+                  child: SlideAtStage(
+                    slides: slides,
+                    index: index,
+                    stage: stage,
+                    playthrough: playthrough,
+                    title: title,
+                    errorBuilder: (context, _) =>
+                        _BrokenThumbnail(index: index),
+                  ),
                 ),
               ),
             ),

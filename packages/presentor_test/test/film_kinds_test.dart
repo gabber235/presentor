@@ -23,10 +23,10 @@ class _Short extends _Hits {
   const _Short();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("only", (ref) sync* {
-      ref.plan(Animator.timeOf(62));
-      yield* ref.waitFor(100.ms);
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("only", (ref) sync* {
+      ref.plan(62.frames);
+      yield wait(100.ms);
     });
   }
 }
@@ -49,38 +49,38 @@ class _Hits extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("hits", (ref) sync* {
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("hits", (ref) sync* {
+      yield ref.beat(
         "a",
         150.ms,
         (time) => _height(1.0, time),
         sounds: [_Sounds.pop],
       );
-      yield* ref.beat(
+      yield ref.beat(
         "b",
         150.ms,
         (time) => _height(0.0, time),
         sounds: [_Sounds.pop],
       );
-      yield* ref.waitFor(500.ms);
-      yield* ref.beat(
+      yield wait(500.ms);
+      yield ref.beat(
         "c",
         400.ms,
         (time) => _height(1.0, time),
         sounds: [_Sounds.whoosh],
       );
-      yield* ref.waitFor(300.ms);
-      yield* ref.beat(
+      yield wait(300.ms);
+      yield ref.beat(
         "d",
         400.ms,
         (time) => _height(0.0, time),
         sounds: [_Sounds.impact],
       );
-      yield* ref.waitFor(600.ms);
+      yield wait(600.ms);
     });
-    yield* ref.stage("after", (ref) sync* {
-      yield* ref.waitFor(300.ms);
+    yield ref.stage("after", (ref) sync* {
+      yield wait(300.ms);
     });
   }
 }
@@ -121,6 +121,32 @@ double _frequency(Float64List samples) {
 double _level(Float64List samples) {
   final power = samples.fold<double>(0, (sum, value) => sum + value * value);
   return 10 * log(power / samples.length) / ln10;
+}
+
+class _Handover extends Slide {
+  const _Handover();
+
+  @override
+  String get id => "Handover";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("score", (ref) => [wait(1.seconds)]);
+    yield ref.stage("bed", (ref) sync* {
+      ref.set(
+        SoundLane.music,
+        SoundBed.loop(const SoundTrack("pop"), fade: 100.ms),
+      );
+      yield wait(1.seconds);
+    });
+    yield ref.stage("again", (ref) sync* {
+      ref.set(SoundLane.music, null);
+      yield wait(1.seconds);
+    });
+  }
 }
 
 void main() {
@@ -305,6 +331,73 @@ void main() {
       );
     });
   }
+
+  testWidgets("a film brings the studio's music back after a bed", (
+    tester,
+  ) async {
+    final talk = Directory("${folder.path}/talk")..createSync();
+    final file = File("${folder.path}/score.wav");
+    final result = Process.runSync("ffmpeg", [
+      ...["-loglevel", "error", "-f", "lavfi"],
+      ...["-i", "sine=frequency=700:sample_rate=48000:duration=10"],
+      file.path,
+    ]);
+    if (result.exitCode != 0) throw StateError("${result.stderr}");
+    final sound = file.measured(name: "score");
+    final score = StudioClip(
+      id: "score",
+      key: "Handover/score",
+      track: ClipTrack.music,
+      sound: TalkSound(sound),
+    );
+    final holds = Overrides({
+      for (final stage in ["score", "bed", "again"])
+        StudioSetting.hold.on("Handover/$stage"): 1.seconds,
+    });
+    final db = "${talk.path}/studio.db";
+    StudioStore.create(db)
+      ..apply(
+        StudioChange(
+          StudioLayer.none.changeTo(StudioLayer(holds, [score])).edits,
+          audio: {sound.hash: file.path},
+        ),
+        folder: talk.path,
+      )
+      ..close();
+    final out = "${folder.path}/out";
+    final film = File("${folder.path}/handover.mp4");
+    final request =
+        DeckRequest.parse([
+          ...["film", "handover", "--fps", "30", "--output", film.path],
+        ]).forRun(
+          deck: "handover",
+          out: out,
+          studioFile: db,
+          libraryFile: library(),
+        );
+    await runDeckRequest(tester, {
+      "handover": Deck(
+        title: "Handover",
+        slides: const [_Handover()],
+        designSize: const Size(160, 90),
+      ),
+    }, request);
+    final heard = await tester.runAsync(
+      () async => [
+        for (final (from, to) in [
+          (300.ms, 900.ms),
+          (1500.ms, 1900.ms),
+          (2300.ms, 2900.ms),
+        ])
+          _frequency(_samples(film, from, to)),
+      ],
+    );
+    expect(heard, [
+      closeTo(700, 5),
+      closeTo(1000, 40),
+      closeTo(700, 5),
+    ], reason: "the score should give way to the bed and come back after it");
+  });
 
   for (final (from, to, key, hertz) in [
     (0, 500, "Hits/hits/a", 1000),

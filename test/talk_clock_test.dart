@@ -13,7 +13,7 @@ class _Plain extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) => const [];
+  Iterable<Script> script(AnimationRef ref) => const [];
 }
 
 void main() {

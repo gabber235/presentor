@@ -78,7 +78,7 @@ class BulletPointSlide extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     yield* reveal.play(ref, [(Entrance.item, _bulletTransitions)]);
   }
 

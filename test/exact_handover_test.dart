@@ -1,5 +1,6 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 import "_test_helpers.dart";
@@ -23,14 +24,16 @@ final _clock = ClockSignal(debugLabel: "hand over clock");
 final _moments = Signal.constant(const <Duration>[], debugLabel: "moments");
 
 extension _Note on AnimationRef {
-  /// Notes the moment the script has got to: where its next step starts.
+  /// Notes the exact moment the script has got to, where its next step
+  /// starts. [Animator.elapsed] is the time of the tick instead, which can lie
+  /// after it.
   void note() => update(
     _moments,
-    (moments) => [...moments, animator.animatorTime.nextStart],
+    (moments) => [...moments, animator.openPlayers.single.now],
   );
 }
 
-BoxActor _actor(String name, AnimationGenerator behaviour) => BoxActor(
+BoxActor _actor(String name, ScriptGenerator behaviour) => BoxActor(
   name,
   const Place.rect(Rect.fromLTWH(0, 0, 10, 10)),
   (context) => const SizedBox(),
@@ -39,7 +42,7 @@ BoxActor _actor(String name, AnimationGenerator behaviour) => BoxActor(
 
 /// Moves for 250 ms the moment it comes on stage, then says it landed.
 final _mover = _actor("mover", (ref) sync* {
-  yield* ref(_x(1, 250.ms));
+  yield _x(1, 250.ms);
   ref.set(_landed, 1);
 });
 
@@ -47,26 +50,26 @@ final _mover = _actor("mover", (ref) sync* {
 final _follower = _actor("follower", (ref) sync* {
   while (true) {
     final seen = ref.read(_go);
-    yield* ref.waitUntil(() => ref.read(_go) > seen);
-    yield* ref(_x(ref.read(_go).toDouble(), 170.ms));
+    yield waitUntil((_) => ref.read(_go) > seen);
+    yield _x(ref.read(_go).toDouble(), 170.ms);
     ref.update(_landed, (landed) => landed + 1);
   }
 });
 
 /// Rests for ten seconds unless [_go] is raised, then moves for 250 ms.
 final _rester = _actor("rester", (ref) sync* {
-  yield* ref.waitFor(10.seconds, unless: () => ref.read(_go) > 0);
-  yield* ref(_x(1, 250.ms));
+  yield waitUntil((_) => ref.read(_go) > 0, timeout: 10.seconds);
+  yield _x(1, 250.ms);
   ref.note();
 });
 
 /// Raises [_landed] for 5 ms, 100 ms after it came on stage.
 final _blinker = _actor("blinker", (ref) sync* {
-  yield* ref.waitFor(100.ms);
+  yield wait(100.ms);
   ref.set(_landed, 1);
-  yield* ref.waitFor(5.ms);
+  yield wait(5.ms);
   ref.set(_landed, 0);
-  yield* ref.waitFor(10.seconds);
+  yield wait(10.seconds);
 });
 
 extension on AnimationHarness {
@@ -91,7 +94,7 @@ extension on AnimationHarness {
 }
 
 /// The moments [script] notes when it is played at every frame rate.
-Map<String, List<Duration>> _play(AnimationGenerator script) => {
+Map<String, List<Duration>> _play(ScriptGenerator script) => {
   for (final MapEntry(key: rate, value: frame) in _frames.entries)
     rate: AnimationHarness(script).play(frame),
 };
@@ -99,11 +102,11 @@ Map<String, List<Duration>> _play(AnimationGenerator script) => {
 void main() {
   test("a script that waits for a move of an actor goes on where it ended", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
-        yield* ref(_mover.fadeIn(duration: Duration.zero));
-        yield* ref.waitUntil(() => ref.read(_landed) > 0);
+      yield ref.stage("one", (ref) sync* {
+        yield _mover.fadeIn(duration: Duration.zero);
+        yield waitUntil((_) => ref.read(_landed) > 0);
         ref.note();
-        yield* ref(_y(1, 250.ms));
+        yield _y(1, 250.ms);
         ref.note();
       });
     });
@@ -121,11 +124,11 @@ void main() {
 
   test("an actor that waits for a script goes on where the script set it", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
-        yield* ref(_rester.fadeIn(duration: Duration.zero));
-        yield* ref(_y(1, 250.ms));
+      yield ref.stage("one", (ref) sync* {
+        yield _rester.fadeIn(duration: Duration.zero);
+        yield _y(1, 250.ms);
         ref.set(_go, 1);
-        yield* ref.waitUntil(() => ref.read(_moments).isNotEmpty);
+        yield waitUntil((_) => ref.read(_moments).isNotEmpty);
       });
     });
 
@@ -143,12 +146,12 @@ void main() {
   test("a talk of many hand overs lasts as long at any frame rate", () {
     const rounds = 7;
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
-        yield* ref(_follower.fadeIn(duration: Duration.zero));
+      yield ref.stage("one", (ref) sync* {
+        yield _follower.fadeIn(duration: Duration.zero);
         for (var round = 1; round <= rounds; round++) {
-          yield* ref(_y(round.toDouble(), 130.ms));
+          yield _y(round.toDouble(), 130.ms);
           ref.set(_go, round);
-          yield* ref.waitUntil(() => ref.read(_landed) >= round);
+          yield waitUntil((_) => ref.read(_landed) >= round);
           ref.note();
         }
       });
@@ -167,10 +170,10 @@ void main() {
 
   test("an actor that comes on stage inside a tick starts at that moment", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
-        yield* ref(_y(1, 130.ms));
-        yield* ref(_mover.fadeIn(duration: 400.ms));
-        yield* ref.waitUntil(() => ref.read(_landed) > 0);
+      yield ref.stage("one", (ref) sync* {
+        yield _y(1, 130.ms);
+        yield _mover.fadeIn(duration: 400.ms);
+        yield waitUntil((_) => ref.read(_landed) > 0);
         ref.note();
       });
     });
@@ -188,9 +191,9 @@ void main() {
 
   test("a wait sees a value that only holds for part of a tick", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
-        yield* ref(_blinker.fadeIn(duration: Duration.zero));
-        yield* ref.waitUntil(() => ref.read(_landed) > 0);
+      yield ref.stage("one", (ref) sync* {
+        yield _blinker.fadeIn(duration: Duration.zero);
+        yield waitUntil((_) => ref.read(_landed) > 0);
         ref.note();
       });
     });
@@ -208,12 +211,12 @@ void main() {
 
   test("a wait for a step of a group ends when that step did", () {
     final moments = _play((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
-        yield ref.stagger([_x.set(1), _y.set(1)], stagger: 100.ms);
-        yield ref.all([_z(1, 130.ms), _landed(1, 900.ms)]);
-        yield* ref.waitUntil(() => ref.read(_y) == 1);
+      yield ref.stage("one", (ref) sync* {
+        yield fork([_x.set(1), _y.set(1)].stagger(100.ms));
+        yield fork([_z(1, 130.ms), _landed(1, 900.ms)].all());
+        yield waitUntil((_) => ref.read(_y) == 1);
         ref.note();
-        yield* ref.waitUntil(() => ref.read(_z) == 1);
+        yield waitUntil((_) => ref.read(_z) == 1);
         ref.note();
       });
     });
@@ -232,9 +235,9 @@ void main() {
   test("a wait for a clock ends at the tick in which the clock got there", () {
     const frame = Duration(microseconds: 16667);
     final noted = AnimationHarness((ref) sync* {
-      yield* ref.stage("one", (ref) sync* {
+      yield ref.stage("one", (ref) sync* {
         ref.set(_clock.speed, 1.0);
-        yield* ref.waitUntil(() => ref.read(_clock) >= 0.1);
+        yield waitUntil((_) => ref.read(_clock) >= 0.1);
         ref.note();
       });
     }).play(frame);
@@ -247,17 +250,15 @@ void main() {
   test("the same ticks always play the same way", () {
     List<Object?> world() {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref(
-            [
-              _follower.fadeIn(duration: Duration.zero),
-              _blinker.fadeIn(duration: Duration.zero),
-            ].all(),
-          );
+        yield ref.stage("one", (ref) sync* {
+          yield [
+            _follower.fadeIn(duration: Duration.zero),
+            _blinker.fadeIn(duration: Duration.zero),
+          ].all();
           for (var round = 1; round <= 3; round++) {
-            yield* ref(_y(round.toDouble(), 130.ms));
+            yield _y(round.toDouble(), 130.ms);
             ref.set(_go, round);
-            yield* ref.waitUntil(() => ref.read(_landed) >= round);
+            yield waitUntil((_) => ref.read(_landed) >= round);
             ref.note();
           }
         });
@@ -275,13 +276,15 @@ void main() {
     final ping = Signal.constant(0, debugLabel: "ping");
     final pong = Signal.constant(0, debugLabel: "pong");
     final harness = AnimationHarness((ref) sync* {
-      yield ref.loopScript("pong", (ref) sync* {
-        yield* ref.waitUntil(() => ref.read(ping) > ref.read(pong));
-        ref.set(pong, ref.read(ping));
-      });
+      yield fork(
+        ref.loop("pong", (ref) sync* {
+          yield waitUntil((_) => ref.read(ping) > ref.read(pong));
+          ref.set(pong, ref.read(ping));
+        }),
+      );
       while (true) {
         ref.update(ping, (ping) => ping + 1);
-        yield* ref.waitUntil(() => ref.read(pong) == ref.read(ping));
+        yield waitUntil((_) => ref.read(pong) == ref.read(ping));
       }
     })..tick();
 
@@ -298,7 +301,7 @@ void main() {
       greaterThan(afterOne),
       reason: "What a tick cut off should play on in the ticks after it",
     );
-    expect(harness.animator.animatorTime.elapsed, 100.ms);
+    expect(harness.animator.elapsed, 100.ms);
   });
 
   test("an actor that takes over from another in no time, next to a move "
@@ -307,20 +310,18 @@ void main() {
     final after = _actor("after", (ref) sync* {});
     for (final MapEntry(key: rate, value: frame) in _frames.entries) {
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref(before.fadeIn(duration: Duration.zero));
-          yield* ref(
+        yield ref.stage("one", (ref) sync* {
+          yield before.fadeIn(duration: Duration.zero);
+          yield [
+            _x(1, 900.ms),
             [
-              _x(1, 900.ms),
               [
-                [
-                  before.leave(duration: Duration.zero),
-                  after.fadeIn(duration: Duration.zero),
-                ].all(),
-                _y(1, 400.ms),
-              ].sequence().delayed(500.ms),
-            ].all(),
-          );
+                before.leave(duration: Duration.zero),
+                after.fadeIn(duration: Duration.zero),
+              ].all(),
+              _y(1, 400.ms),
+            ].sequence().delayed(500.ms),
+          ].all();
         });
       })..tick();
       for (var played = Duration.zero; played < 1.seconds; played += frame) {

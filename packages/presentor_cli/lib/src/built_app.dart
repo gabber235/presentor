@@ -1,71 +1,115 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/command_exception.dart";
+
+/// A platform `presentor build` makes an app for.
+enum BuildPlatform {
+  /// An app bundle for macOS.
+  macos,
+
+  /// A folder with an executable for Linux.
+  linux,
+
+  /// A folder with an executable for Windows.
+  windows,
+
+  /// A folder with a web page.
+  web;
+
+  /// The one called [name], or `null`.
+  static BuildPlatform? named(String name) =>
+      values.where((platform) => platform.name == name).firstOrNull;
+
+  /// The platform of this computer.
+  static BuildPlatform get ofThisComputer =>
+      named(Platform.operatingSystem) ?? linux;
+}
 
 /// An app that `flutter build` made in the launcher, and where
 /// `presentor build` puts its copy, named after the talk.
 class BuiltApp {
   BuiltApp._({
+    required this.platform,
     required this.from,
     required this.to,
-    required this.rename,
-    this.macApp,
+    required this.launches,
+    this.rename,
+    this.macProduct,
   });
 
   /// The app [platform] built from [launcher] (its folder [launcherPath])
   /// in the build mode of [flags], copied to `build/apps/<name>/<platform>`
-  /// in the talks folder at [root].
-  ///
-  /// `null` for a platform whose output stays where Flutter puts it, such
-  /// as `apk` or `ios`.
-  static BuiltApp? of({
-    required String platform,
+  /// in the talks folder at [root]. On macOS the bundle is called [product].
+  factory BuiltApp.of({
+    required BuildPlatform platform,
     required String launcher,
     required String launcherPath,
     required String root,
     required String name,
     required Iterable<String> flags,
+    String? product,
   }) {
     final mode = flags.contains("--debug")
         ? "debug"
         : flags.contains("--profile")
         ? "profile"
         : "release";
-    final to = p.join(root, "build", "apps", name, platform);
+    final to = p.join(root, "build", "apps", name, platform.name);
     final build = p.join(launcherPath, "build");
     switch (platform) {
-      case "linux":
-        // Flutter builds for the machine's own architecture.
-        final arch = ["x64", "arm64"].firstWhere(
-          (arch) => Directory(p.join(build, "linux", arch)).existsSync(),
-          orElse: () => "x64",
-        );
+      case BuildPlatform.linux:
         return BuiltApp._(
-          from: p.join(build, "linux", arch, mode, "bundle"),
+          platform: platform,
+          from: p.join(_ofThisMachine(build, "linux"), mode, "bundle"),
           to: to,
-          rename: (launcher, name),
+          launches: name,
+          rename: launcher,
         );
-      case "windows":
+      case BuildPlatform.windows:
         return BuiltApp._(
-          from: p.join(build, "windows", "x64", "runner", _title(mode)),
+          platform: platform,
+          from: p.join(
+            _ofThisMachine(build, "windows"),
+            "runner",
+            _title(mode),
+          ),
           to: to,
-          rename: ("$launcher.exe", "$name.exe"),
+          launches: "$name.exe",
+          rename: "$launcher.exe",
         );
-      case "macos":
-        // The bundle carries the launcher's product name, which may differ
-        // from its package name, so the copy finds the one .app there.
-        final products = p.join(build, "macos", "Build", "Products");
+      case BuildPlatform.macos:
         return BuiltApp._(
-          from: p.join(products, _title(mode)),
+          platform: platform,
+          from: p.join(build, "macos", "Build", "Products", _title(mode)),
           to: to,
-          rename: null,
-          macApp: "$name.app",
+          launches: "$name.app",
+          macProduct: "${product ?? name}.app",
         );
-      case "web":
-        return BuiltApp._(from: p.join(build, "web"), to: to, rename: null);
+      case BuildPlatform.web:
+        return BuiltApp._(
+          platform: platform,
+          from: p.join(build, "web"),
+          to: to,
+          launches: "index.html",
+        );
     }
-    return null;
   }
+
+  /// The folder of the architecture Flutter built [platform] for, which is
+  /// the machine's own.
+  static String _ofThisMachine(String build, String platform) {
+    final folders = [
+      for (final arch in ["x64", "arm64"]) p.join(build, platform, arch),
+    ];
+    return folders.firstWhere(
+      (folder) => Directory(folder).existsSync(),
+      orElse: () => folders.first,
+    );
+  }
+
+  /// The platform it runs on.
+  final BuildPlatform platform;
 
   /// The folder Flutter wrote the app to.
   final String from;
@@ -73,41 +117,85 @@ class BuiltApp {
   /// The folder the copy goes to.
   final String to;
 
-  /// The executable's name in [from] and its name in the copy.
-  final (String, String)? rename;
+  /// The name in the copy of what opens the app.
+  final String launches;
 
-  /// The name of the copied macOS app bundle, such as `starlink.app`.
-  final String? macApp;
+  /// The name in [from] of the executable that is called [launches] in the
+  /// copy.
+  final String? rename;
+
+  /// The name of the macOS app bundle in [from].
+  final String? macProduct;
 
   /// The app itself in the copy: the executable, the app bundle or, for the
-  /// web, the folder.
-  String get app => switch ((rename, macApp)) {
-    ((_, final name), _) => p.join(to, name),
-    (_, final bundle?) => p.join(to, bundle),
-    _ => to,
-  };
+  /// web, the folder to serve.
+  String get app => platform == BuildPlatform.web ? to : p.join(to, launches);
 
-  /// Replaces [to] with a fresh copy of the app.
+  /// Replaces [to] with a fresh copy of the app, once that is whole; until
+  /// then the last copy stays.
+  ///
+  /// Throws a [CommandException] when there is no app to copy, or when the
+  /// last one cannot be replaced, such as while it runs on Windows.
   Future<void> copy() async {
     final target = Directory(to);
-    if (target.existsSync()) target.deleteSync(recursive: true);
-    target.createSync(recursive: true);
-    if (macApp case final bundle?) {
-      final apps = Directory(from)
-          .listSync()
-          .whereType<Directory>()
-          .where((dir) => dir.path.endsWith(".app"))
-          .toList();
-      if (apps.length != 1) {
-        throw StateError("Expected one .app in $from, found ${apps.length}");
+    final fresh = Directory("$to.new-$pid");
+    final last = Directory("$to.old-$pid");
+    if (!Directory(from).existsSync()) {
+      throw CommandException("Flutter left no app in $from");
+    }
+    try {
+      fresh.createSync(recursive: true);
+      await _fill(fresh.path);
+      if (target.existsSync()) target.renameSync(last.path);
+      try {
+        fresh.renameSync(to);
+      } on FileSystemException {
+        if (last.existsSync()) last.renameSync(to);
+        rethrow;
       }
-      await _copyTree(apps.single.path, p.join(to, bundle));
+    } on FileSystemException catch (error) {
+      throw CommandException(
+        "Could not put the new app in $to: ${error.osError ?? error.message}. "
+        "Close the app when it is open and build again; an app built earlier "
+        "is still there.",
+      );
+    } finally {
+      for (final left in [fresh, if (target.existsSync()) last]) {
+        if (left.existsSync()) left.deleteSync(recursive: true);
+      }
+    }
+  }
+
+  Future<void> _fill(String fresh) async {
+    if (macProduct case final product?) {
+      await _copyTree(p.join(from, _bundle(product)), p.join(fresh, launches));
       return;
     }
-    await _copyTree(from, to, contents: true);
-    if (rename case (final old, final name) when old != name) {
-      File(p.join(to, old)).renameSync(p.join(to, name));
+    await _copyTree(from, fresh, contents: true);
+    final opens = p.join(fresh, launches);
+    if (rename case final old? when old != launches) {
+      final built = File(p.join(fresh, old));
+      if (built.existsSync()) built.renameSync(opens);
     }
+    if (File(opens).existsSync()) return;
+    throw CommandException(
+      "Flutter left no ${rename ?? launches} in $from, so there is no app to "
+      "copy.",
+    );
+  }
+
+  /// The app bundle [product] in [from], or the only one there.
+  String _bundle(String product) {
+    final bundles = [
+      for (final folder in Directory(from).listSync().whereType<Directory>())
+        if (folder.path.endsWith(".app")) p.basename(folder.path),
+    ];
+    if (bundles.contains(product)) return product;
+    if (bundles.length == 1) return bundles.single;
+    throw CommandException(
+      "Expected $product in $from, found "
+      "${bundles.isEmpty ? "no app" : bundles.join(", ")}",
+    );
   }
 
   static String _title(String mode) =>
@@ -127,9 +215,8 @@ Future<void> _copyTree(String from, String to, {bool contents = false}) async {
     if (contents) "$from/." else from,
     to,
   ]);
-  if (result.exitCode != 0) {
-    throw ProcessException("cp", [from, to], "${result.stderr}");
-  }
+  if (result.exitCode == 0) return;
+  throw CommandException("Could not copy $from: ${result.stderr}");
 }
 
 void _copyDirectory(Directory from, Directory to) {

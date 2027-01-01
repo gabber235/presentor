@@ -1,13 +1,10 @@
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
-/// A made up sha256 of the audio called [name], the same for one name.
-String _hashOf(String name) => [
-  for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
-].join().padRight(64, "0").substring(0, 64);
+import "sound_hash.dart";
 
 StudioSound _sound(String name) => StudioSound(
-  hash: _hashOf(name),
+  hash: hashOf(name),
   name: name,
   format: "wav",
   length: 400.ms,
@@ -352,7 +349,7 @@ void main() {
 
   group("a pinned pick's cut", () {
     final short = StudioSound(
-      hash: _hashOf("whoosh_short"),
+      hash: hashOf("whoosh_short"),
       name: "whoosh_short",
       format: "wav",
       length: 200.ms,

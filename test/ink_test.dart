@@ -18,11 +18,11 @@ class _Slide extends Slide {
   final int number;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
       ref.set(_stage, 0);
     });
-    yield* ref.stage("two", (ref) sync* {
+    yield ref.stage("two", (ref) sync* {
       ref.set(_stage, 1);
     });
   }
@@ -107,7 +107,7 @@ extension on WidgetTester {
     find.byWidgetPredicate(
       (widget) => widget is DockButton && widget.label == label,
     ),
-  ).active;
+  ).active!;
 
   SlideInk get ink => widget<InkLayer>(find.byType(InkLayer)).ink;
 
@@ -211,6 +211,73 @@ void main() {
       isEmpty,
       reason: "C should clear the drawing of the current slide",
     );
+  });
+
+  testWidgets("after the end the last slide is still the one drawn on", (
+    tester,
+  ) async {
+    await tester.pumpDeck();
+    for (var step = 0; step < 4; step++) {
+      await tester.pressKey(LogicalKeyboardKey.pageDown);
+    }
+    await tester.pressKey(LogicalKeyboardKey.keyD);
+    await tester.dragFrom(const Offset(100, 100), const Offset(50, 0));
+    await tester.pump();
+    expect(
+      tester.ink.strokesOf(1),
+      hasLength(1),
+      reason: "The presenter view and the audience both go on showing it",
+    );
+    expect(
+      tester.widget<InkLayer>(find.byType(InkLayer)).slide,
+      1,
+      reason: "The audience should see what is drawn in the presenter view",
+    );
+    await tester.pressKey(LogicalKeyboardKey.keyC);
+    expect(
+      tester.ink.strokesOf(1),
+      isEmpty,
+      reason: "C should clear what is shown",
+    );
+  });
+
+  testWidgets("a view of its own offers to clear the slide it is on", (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(960, 540)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final presentor = Presentor(
+      signals: Signals(),
+      slides: const [_Slide(1), _Slide(2)],
+    );
+    addTearDown(presentor.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PresentationData(
+          presentor: presentor,
+          signals: presentor.signals,
+          child: PresentationView(
+            presentor: presentor,
+            fullscreen: _Fullscreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tapAt(const Offset(100, 520));
+    await tester.pump(300.ms);
+    presentor.jumpTo(const PresentationPosition(1));
+    await tester.pump();
+    tester.ink.startStroke(1, const Offset(12, 14));
+    await tester.pump();
+    expect(
+      find.tooltip("Clear drawing (C)"),
+      findsOneWidget,
+      reason: "The bar should look at the slide shown now",
+    );
+    await tester.pump(3.seconds);
   });
 
   testWidgets("Escape puts the tool away before leaving fullscreen", (

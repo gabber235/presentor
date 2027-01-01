@@ -1,17 +1,22 @@
 import "dart:async";
 import "dart:math";
+import "dart:typed_data";
 import "dart:ui" as ui;
 
 import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_launcher/src/opening/stored_picture.dart";
 
 const _settleTime = Duration(seconds: 2);
 
 /// The widest a still of a stage is captured, in logical pixels: twice the
 /// stage row thumbnails, so they stay sharp without holding full size images.
 const _stageStillWidth = 320.0;
+
+/// How many dots wide the picture a talk opens with is read for its cover.
+const _coverWidth = 1280;
 
 /// What the launcher shows about a deck besides its slides.
 extension DeckDetails on Deck {
@@ -43,6 +48,14 @@ typedef SlideStill = (Deck deck, int slide, int? stage);
 /// new stills, stage counts and released slides. The owner disposes the
 /// images with [dispose].
 class SlideStills extends ChangeNotifier {
+  /// Creates an empty set of stills. The cover of a talk in [openings] shows
+  /// the picture it opened with the last time.
+  SlideStills({this.openings = const {}});
+
+  /// The picture each talk with 3D opens with.
+  final Map<Deck, StoredPicture> openings;
+  final _openings = <Deck, Future<Uint8List?>>{};
+
   final _images = <SlideStill, ui.Image>{};
   final _stageCounts = <DeckSlide, int>{};
   final _live = <DeckSlide>{};
@@ -58,6 +71,13 @@ class SlideStills extends ChangeNotifier {
     _images[key] = image;
     _notifyLater();
   }
+
+  /// The picture [deck] opened with the last time, as a PNG file. Null for a
+  /// talk that keeps none, and it gives null for one that never opened.
+  Future<Uint8List?>? openingOf(Deck deck) => switch (openings[deck]) {
+    null => null,
+    final picture => _openings[deck] ??= picture.glance(),
+  };
 
   /// How many stages [slide] has, once a thumbnail has played it through.
   int? stageCount(DeckSlide slide) => _stageCounts[slide];
@@ -122,7 +142,10 @@ class SlideStills extends ChangeNotifier {
 /// the same slide, this one shows the still, or a blank slide until the still
 /// is ready. A slide that hosts a native view (a web view or a video) is
 /// never rendered here; it and any slide that fails to build or capture show
-/// a cover with the deck title instead.
+/// a cover instead. So does one that leaves something out for a list of talks
+/// ([DrawnFor.glance]). The cover of the first slide is the picture the talk
+/// opened with the last time ([SlideStills.openingOf]); any other shows the
+/// deck title.
 class SlideThumbnail extends StatefulWidget {
   /// Creates a thumbnail of [slide] of [deck].
   const SlideThumbnail({
@@ -156,8 +179,16 @@ class SlideThumbnail extends StatefulWidget {
 class _SlideThumbnailState extends State<SlideThumbnail> {
   final _boundary = GlobalKey();
   Timer? _settle;
+
+  /// Looks again whether the slide is ready, which it may never paint.
+  Timer? _readyCheck;
+  ReadyWait? _readyWait;
   var _building = false;
   var _failed = false;
+
+  /// Whether the cover hides the slide, which is only built still to learn how
+  /// many stages it has.
+  var _isCovered = false;
 
   /// Receives the next image of the boundary, while one is asked for.
   ValueChanged<ui.Image>? _onImage;
@@ -202,7 +233,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
     if (!widget.live && (hasStill || widget.stage != null)) return;
     if (!widget.stills.claim(_slide)) return;
     _building = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _rejectNativeViews());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _coverWhatIsMissing());
     _settle = Timer(
       _settleTime,
       () => hasStill ? _captureStages() : _capture(_storeStill),
@@ -211,6 +242,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
 
   void _stopBuilding() {
     _settle?.cancel();
+    _readyCheck?.cancel();
     if (!_building) return;
     _building = false;
     widget.stills.release(_slide);
@@ -267,6 +299,10 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
   void _onSettled(int? stageCount) {
     if (stageCount != null) widget.stills.recordStageCount(_slide, stageCount);
     if (!mounted) return;
+    if (_isCovered) {
+      if (stageCount != null) _showCover();
+      return;
+    }
     if (_frozen == null) {
       final settleTimePassed = !(_settle?.isActive ?? true);
       if (stageCount != null && settleTimePassed && _onImage == null) {
@@ -286,14 +322,21 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
       ..scheduleFrame();
   }
 
-  void _rejectNativeViews() {
+  /// Shows the cover instead of a slide that never shows here as it is.
+  void _coverWhatIsMissing() {
     final slide = _boundary.currentContext;
-    if (!mounted || slide is! Element || !slide.hostsNativeView) return;
-    setState(() {
-      _stopBuilding();
-      _failed = true;
-    });
+    if (!mounted || slide is! Element) return;
+    if (slide.hostsNativeView) return _showCover();
+    if (slide.findRenderObject()?.readyError == null) return;
+    if (widget.stills.stageCount(_slide) != null) return _showCover();
+    _settle?.cancel();
+    setState(() => _isCovered = true);
   }
+
+  void _showCover() => setState(() {
+    _stopBuilding();
+    _failed = true;
+  });
 
   /// Asks for the image once the slide has settled. It is taken as soon as
   /// the boundary holds a freshly painted layer, which may be much later for
@@ -309,6 +352,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
     if (!mounted || !_building) return;
     _onImage = onImage;
     _imageWidth = maxWidth;
+    _readyWait = null;
     _takeImageIfClean();
   }
 
@@ -323,13 +367,19 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
     final boundary = _boundary.currentContext?.findRenderObject();
     final shown = context.size;
     if (boundary is! _RenderStillBoundary || shown == null) {
-      setState(() {
-        _stopBuilding();
-        _failed = true;
-      });
-      return;
+      return _showCover();
     }
     if (!boundary.isClean) return;
+    final wait = _readyWait ??= ReadyWait(boundary);
+    try {
+      if (wait.goesOn()) {
+        _readyCheck?.cancel();
+        _readyCheck = Timer(1.seconds, _takeImageIfClean);
+        return;
+      }
+    } on NotReady {
+      return _showCover();
+    }
     _onImage = null;
     final pixelRatio =
         min(shown.width, _imageWidth) *
@@ -340,11 +390,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
       if (!mounted) return image.dispose();
       onImage(image);
     } on Exception {
-      if (!mounted) return;
-      setState(() {
-        _stopBuilding();
-        _failed = true;
-      });
+      if (mounted) _showCover();
     }
   }
 
@@ -356,7 +402,7 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
       aspectRatio: canvas.aspectRatio,
       child: ClipRect(
         child: switch ((_failed, _building, image)) {
-          (true, _, _) => _Cover(deck: widget.deck, slide: widget.slide),
+          (true, _, _) => _Cover(slide: _slide, stills: widget.stills),
           (_, true, _) => Stack(
             fit: StackFit.expand,
             children: [
@@ -372,12 +418,13 @@ class _SlideThumbnailState extends State<SlideThumbnail> {
                         stage: _settledStage,
                         onSettled: _onSettled,
                         errorBuilder: (context, _) =>
-                            _Cover(deck: widget.deck, slide: widget.slide),
+                            _Cover(slide: _slide, stills: widget.stills),
                       ),
                     ),
                   ),
                 ),
               ),
+              if (_isCovered) _Cover(slide: _slide, stills: widget.stills),
               if (_frozen case final frozen?)
                 RawImage(image: frozen, fit: BoxFit.fill),
             ],
@@ -447,7 +494,41 @@ class _RenderStillBoundary extends RenderRepaintBoundary {
 }
 
 class _Cover extends StatelessWidget {
-  const _Cover({required this.deck, required this.slide});
+  const _Cover({required this.slide, required this.stills});
+
+  final DeckSlide slide;
+  final SlideStills stills;
+
+  @override
+  Widget build(BuildContext context) {
+    final (deck, index) = slide;
+    final title = _TitleCover(deck: deck, slide: index);
+    final opening = index == 0 ? stills.openingOf(deck) : null;
+    if (opening == null) return title;
+    return FutureBuilder(
+      future: opening,
+      builder: (context, read) => switch (read) {
+        AsyncSnapshot(:final data?) => Image.memory(
+          data,
+          fit: BoxFit.cover,
+          cacheWidth: _coverWidth,
+          excludeFromSemantics: true,
+          errorBuilder: (context, _, _) => title,
+        ),
+        AsyncSnapshot(connectionState: ConnectionState.done) => title,
+        _ => ColoredBox(
+          color: deck
+              .themeFor(Theme.of(context).brightness)
+              .colorScheme
+              .surface,
+        ),
+      },
+    );
+  }
+}
+
+class _TitleCover extends StatelessWidget {
+  const _TitleCover({required this.deck, required this.slide});
 
   final Deck deck;
   final int slide;

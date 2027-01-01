@@ -19,11 +19,11 @@ class _TwoStepSlide extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("switch"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("frame_starts_left", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("frame_starts_left", (ref) sync* {
       ref.say("A frame starts at the left computer.");
     });
-    yield* ref.stage("switch_reads_mac", (ref) sync* {
+    yield ref.stage("switch_reads_mac", (ref) sync* {
       ref.say("The switch reads the MAC address.");
     });
   }
@@ -42,8 +42,8 @@ class _QuietSlide extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("router"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -59,10 +59,10 @@ class _MovingSlide extends Slide {
   Widget build(BuildContext context) => const Center(child: _Progress());
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_progress(10.0, 1000.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {
+      yield _progress(10.0, 1000.ms);
     });
   }
 }
@@ -93,13 +93,13 @@ class _RoomSlide extends Slide {
   Widget build(BuildContext context) => SlotBox(_roomSlot);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref.all([
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield [
         _room.to(_roomSlot.inside(ref.page), Duration.zero),
         for (final actor in [_room, _anchor, _note])
           actor.fadeIn(duration: Duration.zero),
-      ]);
+      ].all();
     });
   }
 }
@@ -114,13 +114,13 @@ class _TimedSlide extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("frame_leaves_computer", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("frame_leaves_computer", (ref) sync* {
       ref.say("A frame leaves the computer.");
-      yield* ref.waitFor(2.seconds);
+      yield wait(2.seconds);
       ref.say("It reaches the switch.");
-      yield* ref.waitFor(1.seconds);
+      yield wait(1.seconds);
     });
   }
 }
@@ -138,11 +138,11 @@ class _PlannedSlide extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
       ref.plan(10.seconds);
     });
-    yield* ref.stage("two", (ref) sync* {
+    yield ref.stage("two", (ref) sync* {
       ref.plan(20.seconds);
     });
   }
@@ -160,12 +160,40 @@ class _HistoryLog implements RehearsalLog {
   Future<void> save(RehearsalHistory history) async {}
 }
 
+class _NoLog implements RehearsalLog {
+  @override
+  Future<RehearsalHistory> load() async => throw const FormatException("Lost");
+
+  @override
+  Future<void> save(RehearsalHistory history) async {}
+}
+
 class _Progress extends ConsumerWidget {
   const _Progress();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
       Text("progress ${ref.watch(_progress).round()}");
+}
+
+class _AnswerSlide extends Slide {
+  const _AnswerSlide();
+
+  @override
+  String get id => "_AnswerSlide";
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("question", (ref) sync* {
+      ref.say("Where was this?");
+    });
+    yield ref.stage("answer", (ref) sync* {
+      ref.say("It was Paris!", secret: true);
+    });
+  }
 }
 
 /// The intents the presenter view sent to the presentation around it.
@@ -178,6 +206,8 @@ extension on WidgetTester {
     SlideInk? ink,
     TalkTiming Function(Presentor presentor)? timing,
     Clock? clock,
+    bool hidden = false,
+    Size canvasSize = const Size(1920, 1080),
   }) async {
     final presentor = Presentor(
       signals: Signals(),
@@ -213,11 +243,14 @@ extension on WidgetTester {
             presentor: presentor,
             signals: presentor.signals,
             talkTiming: timing?.call(presentor),
-            child: PresenterView(
-              presentor: presentor,
-              canvasSize: const Size(1920, 1080),
-              audience: audience,
-              ink: ink,
+            child: SecretMode(
+              hidden: hidden,
+              child: PresenterView(
+                presentor: presentor,
+                canvasSize: canvasSize,
+                audience: audience,
+                ink: ink,
+              ),
             ),
           ),
         ),
@@ -456,6 +489,62 @@ void main() {
     );
   });
 
+  testWidgets("the card after the last step has the shape of the slides", (
+    tester,
+  ) async {
+    final (presentor, _) = await tester.pumpPresenterView(
+      slides: const [_QuietSlide()],
+      canvasSize: const Size(2100, 900),
+    );
+    await tester.next(presentor);
+    final card = tester.getSize(
+      find
+          .ancestor(
+            of: find.byIcon(Icons.flag_rounded),
+            matching: find.byType(AspectRatio),
+          )
+          .first,
+    );
+    expect(
+      card.aspectRatio,
+      closeTo(21 / 9, .01),
+      reason: "It stands where the next picture was",
+    );
+  });
+
+  for (final (shape, size, width) in [
+    ("wide", const Size(1920, 1080), closeTo(115, .1)),
+    ("square", const Size(1200, 900), inExclusiveRange(80, 115)),
+  ]) {
+    testWidgets("the row of slides has room for the names of $shape ones", (
+      tester,
+    ) async {
+      await tester.pumpPresenterView(canvasSize: size);
+      final strip = find.byType(PresenterSlideStrip);
+      final picture = tester.getSize(
+        find.descendant(of: strip, matching: find.byType(AspectRatio)).first,
+      );
+      expect(
+        picture.width,
+        width,
+        reason: "Only slides that are too high for the row should be narrower",
+      );
+      expect(
+        picture.aspectRatio,
+        closeTo(size.aspectRatio, .01),
+        reason: "A small slide should keep the shape of the slides",
+      );
+      final name = tester.getRect(
+        find.descendant(of: strip, matching: find.textContaining("1")).first,
+      );
+      expect(
+        name.bottom,
+        lessThanOrEqualTo(tester.getRect(strip).bottom),
+        reason: "The name should fit under its picture",
+      );
+    });
+  }
+
   testWidgets("its toolbar has the presenter's tools", (tester) async {
     final (_, sent) = await tester.pumpPresenterView(
       audience: const AudienceView(tool: PresenterTool.pen),
@@ -535,6 +624,39 @@ void main() {
       find.bySemanticsLabel(RegExp("Next note in")),
       findsNothing,
       reason: "Once the step reaches a note it is due and needs no countdown",
+    );
+    semantics.dispose();
+  });
+
+  testWidgets("after the end the last step stays, fully played", (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final (presentor, _) = await tester.pumpPresenterView(
+      slides: const [_TwoStepSlide(), _TimedSlide()],
+    );
+    presentor.jumpTo(const PresentationPosition(1, 1));
+    await tester.next(presentor);
+    expect(presentor.hasEnded, isTrue, reason: "Setup: it should be over");
+    expect(
+      find.byIcon(Icons.flag_rounded),
+      findsOneWidget,
+      reason: "Nothing comes after the end",
+    );
+    expect(
+      tester.fontSizeOf("It reaches the switch."),
+      greaterThan(tester.fontSizeOf("No notes")),
+      reason: "The notes should stay at the last step",
+    );
+    expect(
+      find.bySemanticsLabel(RegExp("Next note in")),
+      findsNothing,
+      reason: "Every note was due",
+    );
+    expect(
+      find.bySemanticsLabel(RegExp("Step has played")),
+      findsOneWidget,
+      reason: "The last step does not play again",
     );
     semantics.dispose();
   });
@@ -639,6 +761,21 @@ void main() {
     );
   });
 
+  testWidgets("says when a rehearsal is not saved", (tester) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpPresenterView(
+      slides: const [_PlannedSlide()],
+      timing: (presentor) => TalkTiming(presentor: presentor, log: _NoLog()),
+    );
+    await tester.pump();
+    expect(
+      find.bySemanticsLabel(RegExp("Rehearsals are not saved")),
+      findsOneWidget,
+      reason: "The presenter should see it without opening the clock",
+    );
+    semantics.dispose();
+  });
+
   testWidgets("says what the audience sees", (tester) async {
     await tester.pumpPresenterView();
     expect(
@@ -733,6 +870,52 @@ void main() {
       tester.fontSizeOf("A frame starts at the left computer."),
       greaterThan(before),
       reason: "The presenter should be able to read the script from afar",
+    );
+  });
+
+  testWidgets("a secret note is covered while the secrets are hidden", (
+    tester,
+  ) async {
+    final (presentor, _) = await tester.pumpPresenterView(
+      slides: const [_AnswerSlide()],
+      hidden: true,
+    );
+    await tester.next(presentor);
+
+    expect(
+      find.text("Where was this?"),
+      findsOneWidget,
+      reason: "a note that gives nothing away should stay readable",
+    );
+    expect(
+      find.text("It was Paris!"),
+      findsNothing,
+      reason: "the answer should stay covered even on its own step",
+    );
+    expect(
+      find.text("A secret note"),
+      findsOneWidget,
+      reason: "the presenter should see that there is something to say",
+    );
+  });
+
+  testWidgets("a revealed secret note waits for its step", (tester) async {
+    final (presentor, _) = await tester.pumpPresenterView(
+      slides: const [_AnswerSlide()],
+    );
+
+    expect(
+      find.text("It was Paris!"),
+      findsNothing,
+      reason: "a presenter who plays along should not read the answer early",
+    );
+
+    await tester.next(presentor);
+
+    expect(
+      find.text("It was Paris!"),
+      findsOneWidget,
+      reason: "the note should show once its step is reached",
     );
   });
 }

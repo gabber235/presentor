@@ -1,5 +1,6 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/presentation/still_frame.dart";
 
 /// Wraps the [Presentation] of a [Deck], for example to add providers or an
 /// extra [Theme] around it.
@@ -20,16 +21,50 @@ class Deck {
     this.darkTheme,
     this.colors = SlideColors.sky,
     this.background,
-    this.designSize,
+    this.designSize = const Size(1920, 1080),
     this.group,
     this.builder,
     this.plannedDuration,
     this.rehearsals,
     this.credit = true,
     this.autoplay,
+    this.reviewAdvance = ReviewAdvance.resume,
     this.overrides = Overrides.none,
     this.studio,
+    this.extensions = const [],
+    this.secrets = false,
+    this.reducesMotion,
+    this.presenter = PresenterInterface.standard,
+    this.controls = const [],
   });
+
+  Deck._copy(
+    Deck deck, {
+    required this.colors,
+    required this.background,
+    required this.studio,
+    RehearsalLog? rehearsals,
+    Autoplay? autoplay,
+    Overrides? overrides,
+    bool? secrets,
+  }) : title = deck.title,
+       slides = deck.slides,
+       theme = deck.theme,
+       darkTheme = deck.darkTheme,
+       designSize = deck.designSize,
+       group = deck.group,
+       builder = deck.builder,
+       plannedDuration = deck.plannedDuration,
+       rehearsals = rehearsals ?? deck.rehearsals,
+       credit = deck.credit,
+       autoplay = autoplay ?? deck.autoplay,
+       reviewAdvance = deck.reviewAdvance,
+       overrides = overrides ?? deck.overrides,
+       extensions = deck.extensions,
+       secrets = secrets ?? deck.secrets,
+       reducesMotion = deck.reducesMotion,
+       presenter = deck.presenter,
+       controls = deck.controls;
 
   /// The name of the deck, used as the app title.
   final String title;
@@ -55,7 +90,10 @@ class Deck {
   /// or [darkTheme] is given.
   final SlideBackground? background;
 
-  /// See [Presentation.designSize].
+  /// The logical size every slide is designed for, 1920 by 1080 unless the
+  /// deck says otherwise, so it looks the same on a projector, a laptop and
+  /// a phone. With `null` the slides fill the window directly and each has to
+  /// fit every size by itself. See [Presentation.designSize].
   final Size? designSize;
 
   /// The time planned for the whole deck. See
@@ -78,6 +116,9 @@ class Deck {
   /// own, such as a film or a loop on a screen. See [Autoplay].
   final Autoplay? autoplay;
 
+  /// What Forward does on reaching the saved visit unless a slide overrides it.
+  final ReviewAdvance reviewAdvance;
+
   /// The values of the deck's knobs and the times of its stages, beats and
   /// marks, by key, in place of those of their code, as its code gives
   /// them. See [Overrides].
@@ -90,6 +131,44 @@ class Deck {
   /// carries ([withStudio]). Kept apart from [overrides], so a report can
   /// tell what comes from the code and what from the studio.
   final StudioLayer? studio;
+
+  /// Optional domain behavior attached to this presentation.
+  final List<PresentationExtension> extensions;
+
+  /// Whether the deck keeps secrets: content marked with [Secret], such as
+  /// photos or the answers of a quiz, that the presenter must not see yet.
+  ///
+  /// With secrets, every [Secret] shows a stand-in each time the app
+  /// starts, so the presenter can run the deck to feel its flow; Shift + H,
+  /// pressed twice, reveals them, and once more hides them again. Stills,
+  /// thumbnails and golden tests draw them hidden; `presentor deck --reveal`
+  /// draws them as they are ([copyWith] with `secrets: false`). Without
+  /// secrets, the default, every [Secret] shows its content.
+  final bool secrets;
+
+  /// Whether moves are cut to their end ([Presentor.reducesMotion]), or null,
+  /// the default, to follow what the system asks for
+  /// ([MediaQueryData.disableAnimations]).
+  final bool? reducesMotion;
+
+  /// What the deck adds to the presenter's tools: actions with a button and
+  /// a shortcut, panels in the presenter view, or a layout of its own.
+  final PresenterInterface presenter;
+
+  /// What the presenter can change in Studio of the talk as a whole, such as
+  /// an accent colour. What belongs to one slide is in its
+  /// [Slide.controls].
+  final List<StudioControl> controls;
+
+  /// Every knob Studio offers, each once: those of the talk and then those of
+  /// each slide.
+  Set<Knob<Object>> get knobs => {
+    for (final control in [
+      ...controls,
+      for (final slide in slides) ...slide.controls,
+    ])
+      ...control.knobs,
+  };
 
   /// What the deck plays with: [overrides] with the overrides of [studio]
   /// ([StudioLayer.overrides]) merged over them.
@@ -110,52 +189,48 @@ class Deck {
     _ => playedOverrides,
   };
 
-  /// This deck with [rehearsals], [autoplay] or [overrides] in place of
-  /// its own, such as the [RehearsalFile] a host app records it in, the
-  /// autoplay `presentor deck film` films it with, or knobs to try. What it
-  /// is not given stays as it is.
+  /// This deck with [rehearsals], [autoplay], [overrides] or [secrets] in
+  /// place of its own, such as the [RehearsalFile] a host app records it
+  /// in, the autoplay `presentor deck film` films it with, knobs to try, or
+  /// its secrets shown. What it is not given stays as it is.
   Deck copyWith({
     RehearsalLog? rehearsals,
     Autoplay? autoplay,
     Overrides? overrides,
-  }) => _copy(
-    rehearsals: rehearsals ?? this.rehearsals,
-    autoplay: autoplay ?? this.autoplay,
-    overrides: overrides ?? this.overrides,
+    bool? secrets,
+  }) => Deck._copy(
+    this,
+    colors: colors,
+    background: background,
+    rehearsals: rehearsals,
+    autoplay: autoplay,
+    overrides: overrides,
     studio: studio,
+    secrets: secrets,
   );
 
   /// This deck with [studio] as its studio layer in place of the one it
   /// has, such as what the talk's studio file gives as it is now.
-  Deck withStudio(StudioLayer? studio) => _copy(
-    rehearsals: rehearsals,
-    autoplay: autoplay,
-    overrides: overrides,
-    studio: studio,
-  );
+  Deck withStudio(StudioLayer? studio) =>
+      Deck._copy(this, colors: colors, background: background, studio: studio);
 
-  Deck _copy({
-    required RehearsalLog? rehearsals,
-    required Autoplay? autoplay,
-    required Overrides overrides,
-    required StudioLayer? studio,
-  }) => Deck(
-    title: title,
-    slides: slides,
-    theme: theme,
-    darkTheme: darkTheme,
-    colors: colors,
-    background: background,
-    designSize: designSize,
-    group: group,
-    builder: builder,
-    plannedDuration: plannedDuration,
-    rehearsals: rehearsals,
-    credit: credit,
-    autoplay: autoplay,
-    overrides: overrides,
-    studio: studio,
-  );
+  /// This deck with the given colours and background. Explicit themes
+  /// still take precedence over the colours.
+  Deck withStyle({
+    required SlideColors colors,
+    required SlideBackground? background,
+  }) =>
+      Deck._copy(this, colors: colors, background: background, studio: studio);
+
+  /// The sounds input during the show can start, as the [extensions] tell
+  /// ([PresentationExtension.liveEffects]). No play of the scripts reaches
+  /// them, so a host gets them ready beside those of [ScriptStep.sounds].
+  Set<SoundTrack> get liveEffects => {
+    for (final extension in extensions) ...[
+      ...extension.liveEffects(this),
+      ...extension.recurringEffects(this).keys,
+    ],
+  };
 
   /// The group the deck belongs to, such as the series it is part of. Hosts
   /// that list several decks show the decks of one group together.
@@ -187,6 +262,12 @@ class Deck {
   /// a thumbnail: [designSize], or 1920 by 1080 without one.
   Size get canvasSize => designSize ?? const Size(1920, 1080);
 
+  /// Whether nothing but its slides, Studio and the screen decides what it opens
+  /// with, so that a picture from an earlier time may stand in for that
+  /// ([FirstPicture]). A deck that keeps [secrets] may have shown them then, and
+  /// [extensions] or a [builder] may show what they remember, such as scores.
+  bool get opensAlike => !secrets && extensions.isEmpty && builder == null;
+
   /// Builds the [Presentation] for this deck, wrapped by [builder] when set.
   ///
   /// The result needs a [MaterialApp] above it. Each call creates a
@@ -203,25 +284,38 @@ class Deck {
       plannedDuration: plannedDuration,
       rehearsals: rehearsals,
       autoplay: autoplay,
+      reviewAdvance: reviewAdvance,
       overrides: presentedOverrides,
+      extensions: extensions,
+      secrets: secrets,
+      reducesMotion: reducesMotion,
     );
     final builder = this.builder;
-    return PresentorCreditScope(
+    final presented = PresentorCreditScope(
       enabled: credit,
-      child: builder == null ? presentation : builder(context, presentation),
+      child: PresenterInterfaceScope(
+        interface: presenter,
+        child: builder == null ? presentation : builder(context, presentation),
+      ),
     );
+    final hasPicture =
+        context.getInheritedWidgetOfExactType<FirstPictureScope>() != null;
+    if (opensAlike || !hasPicture) return presented;
+    return FirstPictureScope(null, child: presented);
   }
 
   /// Builds slide [slide] on its own, the way the presentation shows it at
   /// [stage], or at its last stage when [stage] is `null`. See
-  /// [SlideAtStage] for [time], [playthrough], [onSettled], [errorBuilder]
-  /// and [slice]. Without a [playthrough], the slide plays with the
+  /// [SlideAtStage] for [time], [playthrough], [onSettled], [errorBuilder],
+  /// [slice] and [overlay]. Without a [playthrough], the slide plays with the
   /// deck's [playedOverrides] and those of [overrides] merged over them
   /// ([Overrides.merge]), such as a knob to try.
   ///
   /// The slide is laid out at [canvasSize] in [themeFor] [brightness], or
   /// the brightness of the theme around [context], and wrapped by [builder]
-  /// when set, so it looks the same as in the presentation. Scale the result
+  /// when set, so it looks the same as in the presentation. With [secrets], each
+  /// [Secret] follows the [SecretMode] around [context], hidden without
+  /// one; without secrets, they show. Scale the result
   /// to show it smaller, for example with a [FittedBox]. Like [build], it
   /// needs a [MaterialApp] above it.
   Widget buildSlide(
@@ -235,37 +329,27 @@ class Deck {
     ValueChanged<int>? onSettled,
     Widget Function(BuildContext context, Exception error)? errorBuilder,
     Duration? slice,
+    Widget? overlay,
   }) {
-    final still = SlideAtStage(
-      slides: slides,
-      index: slide,
-      stage: stage,
-      time: time,
-      overrides: playthrough == null
-          ? playedOverrides.merge(overrides ?? Overrides.none)
-          : Overrides.none,
-      playthrough: playthrough,
-      title: title,
-      onSettled: onSettled,
-      errorBuilder: errorBuilder,
-      slice: slice,
-    );
-    final builder = this.builder;
-    return SizedBox.fromSize(
-      size: canvasSize,
-      child: MediaQuery(
-        data: MediaQuery.of(context).copyWith(size: canvasSize),
-        child: Theme(
-          data: themeFor(brightness ?? Theme.of(context).brightness),
-          child: PresentorCreditScope(
-            enabled: credit,
-            child: builder == null
-                ? still
-                : Builder(builder: (context) => builder(context, still)),
-          ),
-        ),
+    final still = Builder(
+      builder: (context) => SlideAtStage(
+        slides: slides,
+        index: slide,
+        stage: stage,
+        time: time,
+        overrides: playthrough == null
+            ? playedOverrides.merge(overrides ?? Overrides.none)
+            : Overrides.none,
+        playthrough: playthrough,
+        title: title,
+        onSettled: onSettled,
+        errorBuilder: errorBuilder,
+        slice: slice,
+        overlay: overlay,
+        state: PresentationContributions.stateOf(context),
       ),
     );
+    return framed(context, still, brightness: brightness);
   }
 
   /// Runs this deck as the whole app, in a [DeckApp], with [runPresentor] so

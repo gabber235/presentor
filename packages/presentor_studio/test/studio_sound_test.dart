@@ -8,6 +8,8 @@ import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
+import "windows_files.dart";
+
 /// A mono 16 bit WAV at [rate] of [silent] silence, [loud] of a tone and
 /// [silent] silence again.
 Uint8List _wav({int rate = 48000, Duration? silent, Duration? loud}) {
@@ -95,8 +97,10 @@ void main() {
     );
     expect(
       sound.end.inMilliseconds,
-      closeTo(800, 5),
-      reason: "Silence at the end can be trimmed for effects",
+      closeTo(800, 13),
+      reason:
+          "Silence at the end can be trimmed for effects, to half the 26 ms "
+          "of an MP3 frame, which ffmpeg releases decode to different ends",
     );
     expect(
       sound.loudness,
@@ -108,6 +112,49 @@ void main() {
       () => mislabeled.measured(name: "Wrong"),
       throwsFormatException,
       reason: "An invalid WAV must fail on import before film export",
+    );
+  });
+
+  test("a compressed WAV that is imported can be stretched", () {
+    final folders = AudioFolders(
+      talk: folder.path,
+      library: "${folder.path}/library",
+    );
+    final wav = File("${folder.path}/plain.wav")..writeAsBytesSync(_wav());
+    final compressed = File("${folder.path}/compressed.wav");
+    final encoded = Process.runSync("ffmpeg", [
+      ...["-loglevel", "error", "-i", wav.path],
+      ...["-c:a", "pcm_mulaw", compressed.path],
+    ]);
+    expect(encoded.exitCode, 0, reason: "The fixture must encode");
+    final sound = compressed.measured(name: "Take");
+    Directory("${folder.path}/audio").createSync();
+    compressed.copySync("${folder.path}/${sound.file}");
+    final placed = PlacedClip(
+      StudioClip(
+        id: "take",
+        track: ClipTrack.narration,
+        key: StudioClip.fixed,
+        sound: TalkSound(sound),
+        cutIn: 200.ms,
+        cutOut: 700.ms,
+        fit: ClipFit.stretch,
+        length: 1.seconds,
+      ),
+      sound,
+      StudioClip.fixed,
+      Duration.zero,
+    );
+    final ready = File(folders.readyPathOf(placed));
+    expect(
+      ready.measuredWav(name: "Ready").length,
+      2.seconds,
+      reason: "What Studio accepts it should also play slower",
+    );
+    expect(
+      ready.parent.listSync(),
+      hasLength(1),
+      reason: "No half made file should stay behind",
     );
   });
 
@@ -275,5 +322,5 @@ void main() {
       isFalse,
       reason: "audio copied for a clip that was not written is removed",
     );
-  });
+  }, skip: replacedWhileOpen);
 }

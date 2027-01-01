@@ -76,13 +76,13 @@ ScriptStep _forecast(
     for (final beat in own)
       _retimed(beat, before, after, by: movedBy(beat.start - beat.wait)),
   ];
-  var rest = faster == 1 ? step.restFrames : Animator.frameOf(rested);
+  var rest = faster == 1 ? step.restFrames : rested.inFrames;
   if (!listEquals(beats, own)) {
-    rest = max(0, rest + Animator.frameOf(movedBy(rested)));
+    rest = max(0, rest + movedBy(rested).inFrames);
     for (final (index, beat) in beats.indexed) {
       final was = own[index];
       if (beat.length == was.length && beat.wait == was.wait) continue;
-      rest = max(rest, Animator.frameOf(beat.end));
+      rest = max(rest, beat.end.inFrames);
     }
   }
 
@@ -93,17 +93,14 @@ ScriptStep _forecast(
   final length = hold == step.hold && rest == step.restFrames
       ? step.lengthFrames
       : pacing.pressAt(rest: rest, hold: hold, planned: step.planned);
-  final later = Animator.timeOf(length) - Animator.timeOf(step.lengthFrames);
+  final later = length.frames - step.lengthFrames.frames;
   final exit = step.exit;
   final leaves = exit == null
       ? null
       : ScriptExit(
           start: exit.start + later,
           duration: exit.duration,
-          notes: [
-            for (final note in exit.notes)
-              ScriptNote(note.text, at: note.at + later),
-          ],
+          notes: [for (final note in exit.notes) note.movedTo(note.at + later)],
           beats: [
             for (final beat in exit.beats)
               _retimed(beat, before, after, by: later),
@@ -118,8 +115,6 @@ ScriptStep _forecast(
     restFrames: rest,
     planned: step.planned,
     moves: step.moves,
-    plants: step.plants,
-    payoffs: step.payoffs,
     key: key,
     origin: step.origin,
     startFrame: step.startFrame + shift,
@@ -127,6 +122,7 @@ ScriptStep _forecast(
     hold: hold,
     speed: speed,
     beats: [...beats, ...?leaves?.beats],
+    sounds: step.sounds,
     exit: leaves,
   );
 }
@@ -146,6 +142,7 @@ ScriptBeat _paced(
   required double faster,
 }) => ScriptBeat(
   key: beat.key,
+  cut: beat.cut,
   start: start,
   length: beat.length * (1 / faster),
   wait: beat.wait * (1 / faster),
@@ -155,7 +152,7 @@ ScriptBeat _paced(
 );
 
 /// Whether [a] and [b] are the same moment, give or take a frame.
-bool _meet(Duration a, Duration b) => (a - b).abs() <= Animator.timeOf(1);
+bool _meet(Duration a, Duration b) => (a - b).abs() <= 1.frames;
 
 Duration _lengthOf(ScriptBeat beat, Overrides before, Overrides after) {
   final was = before.valueOf<Duration>(StudioSetting.length, beat.key);
@@ -189,6 +186,7 @@ ScriptBeat _retimed(
 
   return ScriptBeat(
     key: beat.key,
+    cut: beat.cut,
     start: beat.start + by + wait - beat.wait,
     length: length,
     wait: wait,

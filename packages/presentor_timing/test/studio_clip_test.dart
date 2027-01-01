@@ -1,24 +1,21 @@
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
+import "sound_hash.dart";
+
 StudioSound _sound(
   String name, {
   Duration length = const Duration(seconds: 4),
   Duration start = Duration.zero,
   Duration? end,
 }) => StudioSound(
-  hash: _hashOf(name),
+  hash: hashOf(name),
   name: name,
   format: "wav",
   length: length,
   start: start,
   end: end,
 );
-
-/// A made up sha256 of the audio called [name], the same for one name.
-String _hashOf(String name) => [
-  for (final unit in name.codeUnits) unit.toRadixString(16).padLeft(2, "0"),
-].join().padRight(64, "0").substring(0, 64);
 
 StudioClip _voice(
   String key, {
@@ -123,7 +120,7 @@ void main() {
     test("a sound checks what was measured of it", () {
       expect(
         () => StudioSound(
-          hash: _hashOf("a"),
+          hash: hashOf("a"),
           name: "a",
           format: "wav",
           length: Duration.zero,
@@ -133,7 +130,7 @@ void main() {
       );
       expect(
         () => StudioSound(
-          hash: _hashOf("a"),
+          hash: hashOf("a"),
           name: "a",
           format: "wav",
           length: 1.seconds,
@@ -461,6 +458,44 @@ void main() {
             "music should start once, at the first round, and play on "
             "until it ends, never again per round",
       );
+    });
+
+    group("music of two stages that start at one moment", () {
+      const cues = [
+        (key: "Launch/one", kind: StudioKind.stage, at: Duration.zero),
+        (key: "Launch/two", kind: StudioKind.stage, at: Duration.zero),
+        (key: "Launch/three", kind: StudioKind.stage, at: Duration(seconds: 5)),
+      ];
+      StudioClip music(String id, String key, {String? until}) => StudioClip(
+        id: id,
+        track: ClipTrack.music,
+        key: key,
+        sound: TalkSound(_sound(id, length: 30.seconds)),
+        until: until,
+      );
+      List<String> heard(List<StudioClip> clips) => [
+        for (final mix in placeClips(cues, clips).mixFrom(Duration.zero))
+          mix.placed.clip.id,
+      ];
+
+      test("only that of the later stage is heard", () {
+        expect(
+          heard([music("late", "Launch/two"), music("early", "Launch/one")]),
+          ["late"],
+          reason: "the first stage takes no time in a film, so nothing plays",
+        );
+      });
+
+      test("stops where it says, also when that takes no time", () {
+        expect(
+          heard([music("early", "Launch/one", until: "Launch/two")]),
+          isEmpty,
+          reason: "the stage that stops it comes at the same moment",
+        );
+        expect(heard([music("late", "Launch/two", until: "Launch/one")]), [
+          "late",
+        ], reason: "a stage before the music starts never stops it");
+      });
     });
 
     test("a later music clip takes over with a short fade", () {

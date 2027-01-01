@@ -25,10 +25,9 @@ class _Media extends StatefulWidget {
 
 class _MediaState extends State<_Media> {
   StudioController get studio => widget.studio;
-  String get root => studio.session.file.folders.library;
-  final profiles = <String, MediaProfile>{};
-  final labels = <String, MediaLabels>{};
-  final failed = <String>{};
+  SoundSearch get index => studio.sounds;
+  Map<String, MediaProfile> get profiles => index.profiles;
+  Map<String, MediaLabels> get labels => index.labels;
   final checked = <String>{};
   late final search = TextEditingController(text: widget.words);
   final searchFocus = FocusNode(debugLabel: "studio media search");
@@ -37,36 +36,14 @@ class _MediaState extends State<_Media> {
   late SoundLibrary library;
   late Map<String, StudioSound> sounds;
   late List<StudioSound> sorted;
-  late Map<String, Set<String>> suggestions;
-  late Map<String, Set<String>> memberships;
   late Map<String, Set<ClipTrack>> tracks;
 
   void _read() {
     local = {for (final s in studio.assets) s.hash};
     library = studio.layer.library;
-    sounds = {...library.sounds, for (final s in studio.assets) s.hash: s};
+    sounds = index.sounds;
     sorted = sounds.values.byName;
-    suggestions = {for (final s in sorted) s.hash: mediaWords(s.name)};
-    memberships = _memberships();
-    tracks = _tracks();
-  }
-
-  Map<String, Set<String>> _memberships() {
-    final groups = <String, Set<String>>{};
-    for (final g in library.groups.entries) {
-      for (final s in g.value) {
-        (groups[s.hash] ??= {}).add(g.key);
-      }
-    }
-    return groups;
-  }
-
-  Map<String, Set<ClipTrack>> _tracks() {
-    final used = <String, Set<ClipTrack>>{for (final h in sounds.keys) h: {}};
-    for (final p in studio.timeline.clips) {
-      used[p.sound.hash]?.add(p.clip.track);
-    }
-    return used;
+    tracks = {for (final h in sounds.keys) h: index.tracksOf(h)};
   }
 
   late String? current = widget.initial ?? sorted.firstOrNull?.hash;
@@ -77,7 +54,6 @@ class _MediaState extends State<_Media> {
   String filter = "All";
   String? similar;
   String? tag;
-  final unavailable = <String>{};
   bool busy = false;
   int done = 0;
   String? error;
@@ -90,13 +66,13 @@ class _MediaState extends State<_Media> {
     _read();
     studio.addListener(_previewChanged);
     finder?.addListener(_found);
-    if (widget.words.isNotEmpty) unawaited(finder?.search(widget.words));
+    finder?.type(widget.words);
     _load();
   }
 
   void _found() => setState(() {});
 
-  /// Whether what is typed is searched for on Freesound too.
+  /// Whether what is typed can be searched for on Freesound too.
   bool get asksOnline =>
       finder != null &&
       similar == null &&
@@ -113,16 +89,12 @@ class _MediaState extends State<_Media> {
     finder?.type(asksOnline ? search.text : "");
   }
 
-  StudioSound? _soundOf(FreesoundHit hit) => library.sounds.values
-      .where((sound) => sound.source == hit.source)
-      .firstOrNull;
-
   /// What the search found on Freesound, a result that was saved as the sound
   /// it became.
   List<_Item> get online => [
     if (showsOnline)
       for (final hit in finder!.hits)
-        switch (_soundOf(hit)) {
+        switch (index.savedFrom(hit)) {
           null => (sound: null, hit: hit),
           final sound => (sound: sound, hit: null),
         },
@@ -156,7 +128,7 @@ class _MediaState extends State<_Media> {
       hitId = null;
       current = sound.hash;
     });
-    unawaited(_label(sound.hash).then((_) => _index(sound)));
+    unawaited(index.readLabelsOf(sound.hash).then((_) => _measure(sound)));
     return sound;
   }
 
@@ -185,42 +157,22 @@ class _MediaState extends State<_Media> {
   }
 
   Future<void> _load() async {
-    for (final h in sounds.keys) {
-      if (!mounted) return;
-      await _label(h);
-    }
+    await index.readLabels();
     if (!mounted) return;
     setState(() {});
     for (final s in sounds.values) {
+      await _measure(s);
       if (!mounted) return;
-      await _index(s);
     }
   }
 
-  Future<void> _label(String h) async {
-    try {
-      labels[h] = await readLabels(root, h);
-    } on Object {
-      failed.add(h);
-    }
-  }
-
-  Future<void> _index(StudioSound s) async {
-    final folder = local.contains(s.hash)
-        ? studio.session.file.folders.talk
-        : root;
-    if (s.length <= 60.seconds) {
-      try {
-        profiles[s.hash] = await indexAudio(root, s.hash, "$folder/${s.file}");
-      } on Object {
-        unavailable.add(s.hash);
-      }
-    }
+  Future<void> _measure(StudioSound s) async {
+    await index.measure(s);
     if (mounted) setState(() => done++);
   }
 
-  Set<String> kinds(String h) => memberships[h] ?? const {};
-  Set<String> tags(String h) => labels[h]?.tags ?? suggestions[h]!;
+  Set<String> kinds(String h) => index.groupsOf(h);
+  Set<String> tags(String h) => index.tagsOf(h);
   String location(String h) => local.contains(h)
       ? library.sounds.containsKey(h)
             ? "Talk + Library"
@@ -230,12 +182,11 @@ class _MediaState extends State<_Media> {
     final all = similar == null
         ? sorted
         : [for (final h in profiles[similar]!.nearest(profiles)) sounds[h]!];
-    final query = search.text.toLowerCase().trim().split(RegExp(r"\s+"));
-    final result = all.where((s) {
+    final result = index.find(search.text, all).where((s) {
       final h = s.hash;
       if (tag != null && !tags(h).contains(tag)) return false;
       final collections = labels[h]?.collections ?? <String>{};
-      final match = switch (filter) {
+      return switch (filter) {
         "All" => true,
         _online => false,
         "Talk" => local.contains(h),
@@ -244,16 +195,6 @@ class _MediaState extends State<_Media> {
         "Untagged" => tags(h).isEmpty,
         _ => collections.contains(filter.substring(2)),
       };
-      if (!match || search.text.trim().isEmpty) return match;
-      final words = [
-        s.name,
-        ...tags(h),
-        ...?profiles[h]?.descriptors,
-        ...kinds(h),
-        ...collections,
-        ...tracks[h]!.map((t) => t.label),
-      ].join(" ").toLowerCase();
-      return query.every(words.contains);
     }).toList();
     if (similar != null) return result;
     if (order != "Recording") {
@@ -269,93 +210,93 @@ class _MediaState extends State<_Media> {
     return descending ? result.reversed.toList() : result;
   }
 
-  Future<String?> _ask(String title, String initial) async {
-    var value = initial;
-    return showDialog<String>(
+  /// Asks for a text, starting with [initial], and has [onAnswer] save it.
+  void _ask(
+    String title,
+    String initial,
+    Future<void> Function(String answer) onAnswer,
+  ) => unawaited(
+    showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: _panel,
-        title: Text(title, style: 16.0.chrome(weight: 600)),
-        content: TextFormField(
-          initialValue: initial,
-          autofocus: true,
-          style: 14.0.chrome(),
-          onChanged: (v) => value = v,
-          onFieldSubmitted: (v) => Navigator.pop(context, v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel"),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, value),
-            child: const Text("Save"),
-          ),
-        ],
+      builder: (_) => _AskDialog(
+        studio: widget.studio,
+        title: title,
+        initial: initial,
+        onAnswer: onAnswer,
       ),
-    );
-  }
+    ),
+  );
 
   Future<void> _save(
     Set<String> ids,
     MediaLabels Function(String, MediaLabels) change,
   ) async {
     if (busy || !mounted) return;
-    setState(() => busy = true);
-    try {
-      for (final h in ids) {
-        final old = labels[h];
-        if (old == null) throw StateError("Metadata unavailable");
-        final updated = change(h, old);
-        await writeLabels(root, h, updated);
-        labels[h] = updated;
-      }
-    } on Object {
-      error =
-          "Could not save all changes. Check permissions in the sounds folder.";
-    } finally {
-      if (mounted) {
-        setState(() {
-          busy = false;
-          if (tag != null && !sounds.keys.any((h) => tags(h).contains(tag))) {
-            tag = null;
-          }
-          if (filter.startsWith("★ ") &&
-              !labels.values.any(
-                (l) => l.collections.contains(filter.substring(2)),
-              )) {
-            filter = "All";
-          }
-        });
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final unsaved = <String, Object>{};
+    for (final h in ids) {
+      try {
+        await index.label(h, (kept) => change(h, kept));
+      } on Object catch (problem) {
+        unsaved[h] = problem;
       }
     }
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (unsaved.isNotEmpty) _keepUnsaved(ids, unsaved);
+      if (tag != null && !sounds.keys.any((h) => tags(h).contains(tag))) {
+        tag = null;
+      }
+      if (filter.startsWith("★ ") &&
+          !labels.values.any(
+            (l) => l.collections.contains(filter.substring(2)),
+          )) {
+        filter = "All";
+      }
+    });
   }
 
-  Future<void> _edit(Set<String> ids, {bool collections = false}) async {
+  void _keepUnsaved(Set<String> ids, Map<String, Object> unsaved) {
+    final names = [for (final h in unsaved.keys) sounds[h]!.name].join(", ");
+    final saved = ids.length - unsaved.length;
+    final reason = unsaved.values.any((problem) => problem is FormatException)
+        ? "A labels file in the sounds folder is damaged."
+        : "Check that the sounds folder can be written to.";
+    error = "${saved == 0 ? "" : "Saved $saved. "}Not saved: $names. $reason";
+    if (selecting) checked.retainAll(unsaved.keys);
+  }
+
+  void _edit(Set<String> ids, {bool collections = false}) {
     final batch = ids.length > 1;
     final first = ids.first;
     final initial = collections ? labels[first]!.collections : tags(first);
     final name = collections ? "collections" : "tags";
-    final answer = await _ask(
+    _ask(
       "${batch ? 'Add' : 'Edit'} $name · comma separated",
       batch ? "" : initial.join(", "),
-    );
-    if (answer == null || !mounted) return;
-    final words = answer
-        .split(",")
-        .map((v) => v.trim())
-        .where((v) => v.isNotEmpty)
-        .toSet();
-    await _save(
-      ids,
-      (h, l) => MediaLabels(
-        tags: collections ? l.tags : {if (batch) ...tags(h), ...words},
-        collections: collections
-            ? {if (batch) ...l.collections, ...words}
-            : l.collections,
-        saved: l.saved,
-      ),
+      (answer) async {
+        final words = answer
+            .split(",")
+            .map((v) => v.trim())
+            .where((v) => v.isNotEmpty)
+            .toSet();
+        final removed = batch ? const <String>{} : initial.difference(words);
+        final added = batch ? words : words.difference(initial);
+        await _save(ids, (h, kept) {
+          if (collections) {
+            return kept.copyWith(
+              collections: {...kept.collections.difference(removed), ...added},
+            );
+          }
+          return kept.copyWith(
+            tags: {...index.tagsIn(h, kept).difference(removed), ...added},
+          );
+        });
+      },
     );
   }
 
@@ -391,11 +332,6 @@ class _MediaState extends State<_Media> {
 
   String order = "Recording";
   bool descending = false;
-  double _rowHeight(double height) {
-    if (height < 100) return 54;
-    final count = (height / 54).round();
-    return (height / count).clamp(48.0, 66.0);
-  }
 
   bool selecting = false;
   bool allTags = false;
@@ -461,89 +397,6 @@ class _MediaState extends State<_Media> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _rail() {
-    final counts = <String, int>{};
-    final collections = <String, int>{};
-    for (final h in sounds.keys) {
-      for (final t in tags(h)) {
-        counts[t] = (counts[t] ?? 0) + 1;
-      }
-      for (final c in labels[h]?.collections ?? const <String>{}) {
-        collections[c] = (collections[c] ?? 0) + 1;
-      }
-    }
-    final words = counts.keys.toList()..sort();
-    Widget heading(String title) => Padding(
-      padding: const EdgeInsets.fromLTRB(10, 21, 0, 9),
-      child: Text(title, style: 12.0.chrome(color: _soft, weight: 600)),
-    );
-    return ColoredBox(
-      color: _ink,
-      child: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 5, 0, 22),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.library_music_outlined,
-                  color: _iris,
-                  size: 22,
-                ),
-                const SizedBox(width: 10),
-                Text("Media", style: 21.0.chrome(weight: 600)),
-              ],
-            ),
-          ),
-          _nav(
-            "All",
-            Icons.graphic_eq_rounded,
-            sounds.length,
-            title: "All audio",
-          ),
-          _nav(
-            "Talk",
-            Icons.slideshow_rounded,
-            local.length,
-            title: "This talk",
-          ),
-          _nav(
-            "Library",
-            Icons.folder_open_rounded,
-            library.sounds.length,
-            title: "Library",
-          ),
-          if (finder != null) _nav(_online, Icons.public_rounded, null),
-          _nav(
-            "Unused",
-            Icons.layers_clear_outlined,
-            tracks.values.where((t) => t.isEmpty).length,
-          ),
-          if (collections.isNotEmpty) heading("Collections"),
-          for (final c in collections.keys.toList()..sort())
-            _nav("★ $c", Icons.folder_outlined, collections[c], title: c),
-          heading("Tags"),
-          _nav(
-            "Untagged",
-            Icons.label_off_outlined,
-            sounds.keys.where((h) => tags(h).isEmpty).length,
-          ),
-          for (final t in allTags ? words : {...words.take(3), ?tag})
-            _nav("All", Icons.tag, counts[t] ?? 0, title: t, word: t),
-          if (words.length > 3)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _action(
-                allTags ? "Show fewer tags" : "Show all ${words.length} tags",
-                () => setState(() => allTags = !allTags),
-              ),
-            ),
-        ],
       ),
     );
   }
@@ -644,7 +497,7 @@ class _MediaState extends State<_Media> {
                     onChanged: (_) => _typed(),
                     onEditingComplete: () {},
                     onSubmitted: (words) {
-                      if (asksOnline) unawaited(finder?.search(words));
+                      if (filter == _online) unawaited(finder?.search(words));
                     },
                     style: 14.0.chrome(),
                     textAlignVertical: TextAlignVertical.center,
@@ -664,9 +517,7 @@ class _MediaState extends State<_Media> {
                       ),
                       hintText: filter == _online
                           ? "Search Freesound"
-                          : finder == null
-                          ? "Search audio, tags or collections"
-                          : "Search audio, tags or Freesound",
+                          : "Search audio, tags or collections",
                       hintStyle: 13.0.chrome(color: _soft),
                       suffixIcon: search.text.isEmpty
                           ? null
@@ -725,95 +576,6 @@ class _MediaState extends State<_Media> {
 
   bool get _roomy => MediaQuery.sizeOf(context).width >= 660;
 
-  Widget _columns({
-    required Widget name,
-    required Widget preview,
-    required Widget track,
-    required Widget length,
-  }) => Row(
-    children: [
-      Expanded(flex: 5, child: name),
-      if (_roomy)
-        Expanded(
-          flex: 4,
-          child: Padding(
-            padding: const EdgeInsets.only(right: 24),
-            child: preview,
-          ),
-        ),
-      if (_roomy) SizedBox(width: 104, child: track),
-      SizedBox(
-        width: 64,
-        child: Align(alignment: Alignment.centerRight, child: length),
-      ),
-      const SizedBox(width: 20),
-    ],
-  );
-
-  /// The frame of a row: its play button, its name over [detail], and the
-  /// other columns.
-  Widget _row({
-    required Key key,
-    required _Item item,
-    required bool selected,
-    required String name,
-    required SoundPlayback playback,
-    required Widget detail,
-    required Widget preview,
-    required Widget track,
-    required Duration length,
-    Widget? check,
-  }) => Material(
-    color: selected ? _chosen : Colors.transparent,
-    child: InkWell(
-      key: key,
-      onTap: () => _choose(item),
-      child: Row(
-        children: [
-          Container(width: 3, color: selected ? _iris : Colors.transparent),
-          const SizedBox(width: 7),
-          ?check,
-          IconButton(
-            tooltip: "Preview $name",
-            icon: _playIcon(
-              playback,
-              selected || playback != SoundPlayback.silent ? _iris : _soft,
-            ),
-            onPressed: () => _play(item),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: _columns(
-              name: Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: 14.0.chrome(weight: 600),
-                    ),
-                    const SizedBox(height: 2),
-                    detail,
-                  ],
-                ),
-              ),
-              preview: SizedBox(height: 28, child: preview),
-              track: track,
-              length: Text(
-                length.browserLabel,
-                style: 13.0.chrome(color: _soft),
-              ),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-
   static Widget _playIcon(SoundPlayback playback, [Color? color]) =>
       switch (playback) {
         SoundPlayback.silent => Icon(
@@ -833,690 +595,6 @@ class _MediaState extends State<_Media> {
       };
 
   static const _unused = Color(0xFFD4C9FF);
-
-  Widget _hitRow(FreesoundHit hit, bool selected) {
-    final adding = finder!.adding == hit.id;
-    return _row(
-      key: ValueKey("media:hit:${hit.id}"),
-      item: (sound: null, hit: hit),
-      selected: selected,
-      name: audioTitle(hit.name),
-      playback: finder!.playbackOf(hit),
-      detail: Text(
-        hit.author,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: 12.0.chrome(color: _soft),
-      ),
-      preview: FutureBuilder(
-        key: ValueKey(hit.id),
-        future: finder!.waveOf(hit),
-        builder: (_, drawn) => switch (drawn.data) {
-          null => const Divider(color: _line),
-          final peaks => Stack(
-            fit: StackFit.expand,
-            children: [
-              Center(
-                child: Container(
-                  height: 1,
-                  color: _unused.withValues(alpha: .25),
-                ),
-              ),
-              CustomPaint(
-                painter: StudioWavePainter(
-                  color: _unused,
-                  strokeWidth: 1.55,
-                  peaks: peaks,
-                  from: 0,
-                  to: 1,
-                ),
-              ),
-            ],
-          ),
-        },
-      ),
-      track: Align(
-        alignment: Alignment.centerLeft,
-        child: Tooltip(
-          message: "Save to Library",
-          child: InkWell(
-            key: ValueKey("media:save:${hit.id}"),
-            borderRadius: BorderRadius.circular(7),
-            canRequestFocus: false,
-            onTap: finder!.busy ? null : () => _keep(hit),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 7, 10, 7),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.bookmark_add_outlined,
-                    size: 17,
-                    color: _iris,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    adding ? "Saving" : "Save",
-                    style: 13.0.chrome(color: _iris),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-      length: hit.length,
-    );
-  }
-
-  Widget _list(List<StudioSound> rows, List<_Item> online, _Item? chosen) {
-    if (rows.isEmpty && !showsOnline) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.library_music_outlined, size: 34, color: _soft),
-            const SizedBox(height: 12),
-            Text(
-              sounds.isEmpty
-                  ? "Import audio in Studio to get started."
-                  : "No matching recordings",
-              style: 15.0.chrome(),
-            ),
-            if (sounds.isNotEmpty)
-              _action("Show all audio", () => _browse("All")),
-          ],
-        ),
-      );
-    }
-    Widget title(String name) {
-      final label = Text(name, style: 12.0.chrome(color: _soft));
-      if (name == "Waveform" || similar != null) return label;
-      return Align(
-        alignment: name == "Length"
-            ? Alignment.centerRight
-            : Alignment.centerLeft,
-        child: InkWell(
-          onTap: () => setState(() {
-            descending = order == name && !descending;
-            order = name;
-          }),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(child: label),
-              if (order == name)
-                Icon(
-                  descending
-                      ? Icons.arrow_downward_rounded
-                      : Icons.arrow_upward_rounded,
-                  size: 14,
-                  color: _iris,
-                ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(selecting ? 112 : 68, 4, 0, 10),
-          child: _columns(
-            name: title("Recording"),
-            preview: title("Waveform"),
-            track: title("Track"),
-            length: title("Length"),
-          ),
-        ),
-        const Divider(height: 1, color: _line),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (_, box) {
-              final extent = _rowHeight(box.maxHeight);
-              return Scrollbar(
-                controller: scroll,
-                thumbVisibility: true,
-                thickness: 4,
-                child: CustomScrollView(
-                  controller: scroll,
-                  key: ValueKey((
-                    filter,
-                    similar,
-                    tag,
-                    search.text,
-                    order,
-                    descending,
-                  )),
-                  slivers: [
-                    SliverFixedExtentList.builder(
-                      itemExtent: extent,
-                      itemCount: rows.length,
-                      itemBuilder: (_, index) => _soundRow(
-                        rows[index],
-                        rows[index].hash == chosen?.sound?.hash,
-                      ),
-                    ),
-                    if (showsOnline)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          key: onlineHead,
-                          padding: const EdgeInsets.fromLTRB(12, 6, 20, 0),
-                          child: FreesoundResults(
-                            finder: finder!,
-                            query: search.text.trim(),
-                            lists: false,
-                            onSearch: (words) {
-                              search.text = words;
-                              setState(() {});
-                              unawaited(finder!.search(words));
-                            },
-                            onListen: (_) {},
-                            onAdd: (_) {},
-                            added: (_) => null,
-                          ),
-                        ),
-                      ),
-                    SliverFixedExtentList.builder(
-                      itemExtent: extent,
-                      itemCount: online.length,
-                      itemBuilder: (_, index) => switch (online[index]) {
-                        (:final sound?, hit: _) => _soundRow(
-                          sound,
-                          sound.hash == chosen?.sound?.hash,
-                        ),
-                        (sound: _, :final hit?) => _hitRow(
-                          hit,
-                          hit.id == chosen?.hit?.id,
-                        ),
-                        _ => const SizedBox(),
-                      },
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _soundRow(StudioSound s, bool selected) {
-    final h = s.hash;
-    final mark = studio.sourceRange(s);
-    final track = tracks[h]!.firstOrNull;
-    final color = track?.tint ?? _unused;
-    return _row(
-      key: ValueKey("media:row:$h"),
-      item: (sound: s, hit: null),
-      selected: selected,
-      name: s.name,
-      playback: studio.auditioning?.hash == h
-          ? SoundPlayback.sounding
-          : SoundPlayback.silent,
-      length: s.length,
-      check: !selecting
-          ? null
-          : SizedBox(
-              width: 44,
-              child: Checkbox(
-                value: checked.contains(h),
-                activeColor: _iris,
-                checkColor: _panel,
-                side: const BorderSide(color: _soft),
-                onChanged: busy || labels[h] == null
-                    ? null
-                    : (v) => setState(() {
-                        if (v ?? false) {
-                          checked.add(h);
-                        } else {
-                          checked.remove(h);
-                        }
-                      }),
-              ),
-            ),
-      detail: Row(
-        children: [
-          Icon(
-            local.contains(h)
-                ? Icons.slideshow_rounded
-                : Icons.folder_open_rounded,
-            size: 13,
-            color: _soft,
-          ),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              location(h),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: 12.0.chrome(color: _soft),
-            ),
-          ),
-          if (tags(h).isNotEmpty) ...[
-            Container(
-              height: 11,
-              width: 1,
-              color: const Color(0xFF515563),
-              margin: const EdgeInsets.symmetric(horizontal: 9),
-            ),
-            Flexible(
-              flex: 3,
-              child: Text(
-                tags(h).join("  ·  "),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: 12.0.chrome(color: _soft, weight: 400),
-              ),
-            ),
-          ],
-        ],
-      ),
-      preview: FutureBuilder(
-        key: ValueKey(h),
-        future: previews.putIfAbsent(h, () => studio.sourcePeaks(s)),
-        builder: (_, snapshot) {
-          final data = snapshot.data;
-          if (data == null || data.isEmpty) {
-            return const Divider(color: _line);
-          }
-          final bounds = mark == null && !selected
-              ? _audible.putIfAbsent(h, () => _bounds(data))
-              : (0.0, 1.0);
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Center(
-                child: Container(
-                  height: 1,
-                  color: color.withValues(alpha: .14),
-                ),
-              ),
-              if (mark != null)
-                LayoutBuilder(
-                  builder: (_, box) => Padding(
-                    padding: EdgeInsets.only(
-                      left:
-                          box.maxWidth *
-                          mark.start.inMicroseconds /
-                          s.length.inMicroseconds,
-                      right:
-                          box.maxWidth *
-                          (1 -
-                              mark.end.inMicroseconds /
-                                  s.length.inMicroseconds),
-                    ),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: .17),
-                        border: Border.symmetric(
-                          vertical: BorderSide(color: color),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              CustomPaint(
-                painter: StudioWavePainter(
-                  color: color,
-                  strokeWidth: 1.55,
-                  peaks: data,
-                  from: bounds.$1,
-                  to: bounds.$2,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-      track: Text(
-        track == null ? "Unused" : tracks[h]!.map((t) => t.label).join(", "),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: 13.0.chrome(
-          color: track == null ? const Color(0xFFBBC1CF) : color,
-        ),
-      ),
-    );
-  }
-
-  Widget _details(StudioSound s, bool wide) {
-    final h = s.hash;
-    final l = labels[h];
-    final p = profiles[h];
-    final range = studio.sourceRange(s);
-    final canEdit = l != null && !busy;
-    final protected =
-        tracks[h]!.any((t) => t != ClipTrack.sound && t != ClipTrack.pick) ||
-        tags(
-          h,
-        ).any({"music", "voice", "speech", "narration", "dialogue"}.contains);
-    final regions = protected ? const <MediaRange>[] : p?.ranges ?? [];
-    final groups = kinds(h);
-    final playing = studio.auditioning?.hash == h;
-    Widget take(String name, MediaRange r) => _action(name, () {
-      studio.markSource(s, r.start.ms, r.end.ms);
-      focus.requestFocus();
-      setState(() {});
-    }, active: range?.start == r.start.ms && range?.end == r.end.ms);
-    Future<void> save() async {
-      if (l == null || range == null) return;
-      final name = (await _ask(
-        "Name this range",
-        "Take ${l.saved.length + 1}",
-      ))?.trim();
-      if (name == null || name.isEmpty || !mounted) return;
-      await _save(
-        {h},
-        (_, old) => MediaLabels(
-          tags: old.tags,
-          collections: old.collections,
-          saved: {
-            ...old.saved,
-            name: (
-              start: range.start.inMilliseconds,
-              end: range.end.inMilliseconds,
-            ),
-          },
-        ),
-      );
-    }
-
-    final track =
-        destinations[h] ??
-        tracks[h]!.where(insertTracks.contains).firstOrNull ??
-        (tracks[h]!.contains(ClipTrack.voice)
-            ? ClipTrack.narration
-            : ClipTrack.sound);
-    void findSimilar() {
-      tag = null;
-      similar = h;
-      filter = "All";
-      search.clear();
-      _typed();
-    }
-
-    final more = PopupMenuButton<String>(
-      tooltip: "Recording options",
-      icon: const Icon(Icons.more_horiz, color: _soft),
-      color: _field,
-      shape: _menuShape,
-      onSelected: (action) {
-        switch (action) {
-          case "Edit tags":
-            _edit({h});
-          case "Edit collections":
-            _edit({h}, collections: true);
-          case "Reset suggestions":
-            _save(
-              {h},
-              (_, old) =>
-                  MediaLabels(collections: old.collections, saved: old.saved),
-            );
-          case "Show in sidebar":
-            Navigator.pop(context, h);
-          case "Find similar":
-            findSimilar();
-        }
-      },
-      itemBuilder: (_) => [
-        for (final action in [
-          "Show in sidebar",
-          if (p != null && p.features.isNotEmpty) "Find similar",
-          if (canEdit) ...[
-            "Edit tags",
-            "Edit collections",
-            if (l.tags != null) "Reset suggestions",
-          ],
-        ])
-          PopupMenuItem(
-            value: action,
-            height: 38,
-            child: Text(action, style: 13.0.chrome()),
-          ),
-      ],
-    );
-    final title = Row(
-      children: [
-        Expanded(
-          child: Text(
-            s.name,
-            style: 19.0.chrome(weight: 600),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        more,
-      ],
-    );
-    final cue = Text(
-      groups.isEmpty
-          ? "${location(h)}   ${s.length.browserLabel}"
-          : "Auto sound   /   ${groups.join(', ')}",
-      style: 12.0.chrome(color: _soft),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    );
-    final info = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        title,
-        const SizedBox(height: 8),
-        cue,
-        const SizedBox(height: 16),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final word in tags(h))
-              Material(
-                color: _button,
-                borderRadius: BorderRadius.circular(6),
-                child: InkWell(
-                  onTap: () => _browse("All", word: word),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(9, 5, 5, 5),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            word,
-                            style: 12.0.chrome(),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        IconButton(
-                          tooltip: "Remove $word",
-                          style: IconButton.styleFrom(
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            minimumSize: Size.zero,
-                            maximumSize: const Size(25, 28),
-                          ),
-                          constraints: const BoxConstraints.tightFor(
-                            width: 26,
-                            height: 28,
-                          ),
-                          padding: EdgeInsets.zero,
-                          icon: const Icon(Icons.close, size: 13, color: _soft),
-                          onPressed: !canEdit
-                              ? null
-                              : () => _save(
-                                  {h},
-                                  (_, old) => MediaLabels(
-                                    tags: {...tags(h)}..remove(word),
-                                    collections: old.collections,
-                                    saved: old.saved,
-                                  ),
-                                ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            Tooltip(
-              message: "Edit tags",
-              child: wide || tags(h).isEmpty
-                  ? _action("+ Tag", canEdit ? () => _edit({h}) : null)
-                  : SizedBox.square(
-                      dimension: 28,
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        onPressed: canEdit ? () => _edit({h}) : null,
-                        icon: const Icon(Icons.add, size: 17, color: _iris),
-                      ),
-                    ),
-            ),
-          ],
-        ),
-        if (l != null && l.collections.isNotEmpty)
-          Text(l.collections.join(", "), style: 12.0.chrome(color: _soft)),
-        if (failed.contains(h))
-          Text("Cannot read metadata", style: 12.0.chrome(color: _soft)),
-        if (unavailable.contains(h))
-          Text("Analysis unavailable", style: 12.0.chrome(color: _soft)),
-      ],
-    );
-    final insert = _insertButton(
-      track,
-      onInsert: () {
-        studio.insert(s, track, studio.playhead);
-        Navigator.pop(context);
-      },
-      onTrack: (t) => setState(() => destinations[h] = t),
-    );
-    final wave = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            _playButton(
-              playing ? SoundPlayback.sounding : SoundPlayback.silent,
-              () => studio.audition(s),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    if (l?.saved.isNotEmpty != true && wide)
-                      Text(
-                        range == null ? "Full recording" : "Preview selection",
-                        style: 13.0.chrome(color: _soft),
-                      ),
-
-                    for (final e
-                        in l?.saved.entries ??
-                            const <MapEntry<String, MediaRange>>[]) ...[
-                      take(e.key, e.value),
-                      _tool(
-                        "Remove range",
-                        Icons.close,
-                        canEdit
-                            ? () => _save(
-                                {h},
-                                (_, old) => MediaLabels(
-                                  tags: old.tags,
-                                  collections: old.collections,
-                                  saved: {...old.saved}..remove(e.key),
-                                ),
-                              )
-                            : null,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            if (range != null)
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Color(0xFF57596C)),
-                  foregroundColor: _iris,
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                ),
-                onPressed: canEdit ? save : null,
-                icon: const Icon(Icons.bookmark_border_rounded, size: 16),
-                label: Text("Save range", style: 13.0.chrome(color: _iris)),
-              ),
-            const SizedBox(width: 8),
-            insert,
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (regions.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(7, 0, 7, 5),
-            child: LayoutBuilder(
-              builder: (_, box) {
-                double left(MediaRange r) =>
-                    ((r.start + r.end) /
-                                2 /
-                                s.length.inMilliseconds *
-                                box.maxWidth -
-                            36)
-                        .clamp(
-                          0.0,
-                          box.maxWidth > 72 ? box.maxWidth - 72 : 0.0,
-                        );
-                final spaced =
-                    box.maxWidth >= 72 &&
-                    List.generate(
-                      regions.length - 1,
-                      (i) => left(regions[i + 1]) - left(regions[i]),
-                    ).every((v) => v >= 74);
-                if (!spaced) {
-                  return SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final (i, r) in regions.indexed)
-                          take("Take ${i + 1}", r),
-                      ],
-                    ),
-                  );
-                }
-                return SizedBox(
-                  height: 32,
-                  child: Stack(
-                    children: [
-                      for (final (i, r) in regions.indexed)
-                        Positioned(
-                          left: left(r),
-                          width: 72,
-                          child: take("Take ${i + 1}", r),
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
-        if (s.length >= 1.ms)
-          _SourceEditor(
-            key: editor,
-            studio: studio,
-            sound: s,
-            onChanged: () => setState(() {}),
-            onFocus: focus.requestFocus,
-            waveHeight: regions.isEmpty ? (wide ? 80 : 62) : (wide ? 66 : 54),
-          ),
-      ],
-    );
-    return _frame(info, wave, wide);
-  }
 
   Widget _insertButton(
     ClipTrack track, {
@@ -1568,92 +646,6 @@ class _MediaState extends State<_Media> {
       ],
     ),
   );
-
-  Widget _playButton(SoundPlayback playback, VoidCallback? onTap) =>
-      IconButton.outlined(
-        tooltip: "Play selection",
-        style: IconButton.styleFrom(
-          shape: const CircleBorder(),
-          side: const BorderSide(color: _iris),
-          foregroundColor: _iris,
-        ),
-        onPressed: onTap,
-        icon: _playIcon(playback),
-      );
-
-  /// The details of a Freesound result: who made it, and its waveform to
-  /// listen from.
-  Widget _hitDetails(FreesoundHit hit, bool wide) {
-    final finder = this.finder!;
-    final track = destinations[hit.source] ?? ClipTrack.sound;
-    final info = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          audioTitle(hit.name),
-          style: 19.0.chrome(weight: 600),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          "${hit.length.browserLabel} by ${hit.author}",
-          style: 12.0.chrome(color: _soft),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            const Icon(Icons.public_rounded, size: 15, color: _iris),
-            const SizedBox(width: 6),
-            Text("Freesound, CC0", style: 12.0.chrome(color: _soft)),
-          ],
-        ),
-        const SizedBox(height: 12),
-      ],
-    );
-    final wave = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            _playButton(
-              finder.playbackOf(hit),
-              finder.busy ? null : () => _play((sound: null, hit: hit)),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                finder.problem ?? "",
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: 12.0.chrome(color: const Color(0xFFFFBDAE)),
-              ),
-            ),
-            MoreLikeButton(hit: hit, finder: finder),
-            _action("Save", finder.busy ? null : () => _keep(hit)),
-            const SizedBox(width: 8),
-            _insertButton(
-              track,
-              onInsert: finder.busy ? null : () => _keepAndInsert(hit, track),
-              onTrack: (t) => setState(() => destinations[hit.source] = t),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        FreesoundWave(
-          hit: hit,
-          finder: finder,
-          onJump: (hit, from) => _play((sound: null, hit: hit), from: from),
-          height: wide ? 80 : 62,
-        ),
-        const SizedBox(height: 4),
-        SoundRuler(hit.length),
-        const SizedBox(height: 8),
-      ],
-    );
-    return _frame(info, wave, wide);
-  }
 
   Widget _frame(Widget info, Widget wave, bool wide) => DecoratedBox(
     decoration: const BoxDecoration(
@@ -1710,8 +702,7 @@ class _MediaState extends State<_Media> {
               if (e is KeyDownEvent) _play(chosen);
             } else if (key == LogicalKeyboardKey.keyI ||
                 key == LogicalKeyboardKey.keyO) {
-              if (HardwareKeyboard.instance.isAltPressed &&
-                  key == LogicalKeyboardKey.keyI) {
+              if (HardwareKeyboard.instance.isAltPressed) {
                 editor.currentState?.clear();
               } else {
                 editor.currentState?.mark(
@@ -1744,8 +735,20 @@ class _MediaState extends State<_Media> {
                           child: Column(
                             children: [
                               _toolbar(wide, rows.length),
-                              if (error != null)
-                                Text(error!, style: 12.0.chrome(color: _soft)),
+                              if (error case final error?)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    20,
+                                    0,
+                                    20,
+                                    8,
+                                  ),
+                                  child: Text(
+                                    error,
+                                    key: const ValueKey("media:error"),
+                                    style: 12.0.chrome(color: _wrong),
+                                  ),
+                                ),
                               SizedBox(
                                 height: 2,
                                 child: done < sounds.length
@@ -1791,4 +794,70 @@ class _MediaState extends State<_Media> {
       ),
     );
   }
+
+  void _redraw(VoidCallback change) => setState(change);
+}
+
+/// Asks for one text. It is saved on Enter and by the button, and when the
+/// studio closes around it with another text than it opened with.
+class _AskDialog extends StatefulWidget {
+  const _AskDialog({
+    required this.studio,
+    required this.title,
+    required this.initial,
+    required this.onAnswer,
+  });
+
+  final StudioController studio;
+  final String title;
+  final String initial;
+  final Future<void> Function(String answer) onAnswer;
+
+  @override
+  State<_AskDialog> createState() => _AskDialogState();
+}
+
+class _AskDialogState extends State<_AskDialog> with TypedDialog {
+  late final _text = TextEditingController(text: widget.initial);
+  bool _isSaved = false;
+
+  @override
+  StudioController get typedFor => widget.studio;
+
+  @override
+  String get typedLabel => widget.title;
+
+  @override
+  FutureOr<void> keepTyped(String text) =>
+      _isSaved || _text.text != widget.initial
+      ? widget.onAnswer(_text.text)
+      : null;
+
+  void _save() {
+    _isSaved = true;
+    typed.keep();
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    backgroundColor: _panel,
+    title: Text(widget.title, style: 16.0.chrome(weight: 600)),
+    content: TextField(
+      controller: _text,
+      autofocus: true,
+      style: 14.0.chrome(),
+      onEditingComplete: () {},
+      onSubmitted: (_) => _save(),
+    ),
+    actions: [
+      TextButton(onPressed: typed.drop, child: const Text("Cancel")),
+      TextButton(onPressed: _save, child: const Text("Save")),
+    ],
+  );
 }

@@ -1,34 +1,20 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Launch extends Slide {
-  const _Launch(this.script);
-
-  final AnimationGenerator script;
-
-  @override
-  String get id => "Launch";
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 final _fade = Signal.constant(0.0, debugLabel: "fade");
 
 /// Stage `a` climbs for a second, then the slide's exit fades out over
 /// half a second, saying goodbye a quarter second into it.
-Iterable<Performer> _climbThenLeave(AnimationRef ref) sync* {
-  yield* ref.stage("a", (ref) sync* {
-    yield* ref.beat("in", 1.seconds, (time) => _height(1.0, time));
+Iterable<Script> _climbThenLeave(AnimationRef ref) sync* {
+  yield ref.stage("a", (ref) sync* {
+    yield ref.beat("in", 1.seconds, (time) => _height(1.0, time));
   });
-  yield* ref.waitFor(250.ms);
+  yield wait(250.ms);
   ref.say("Goodbye.");
-  yield* ref.beat("leave", 500.ms, (time) => _fade(1.0, time));
+  yield ref.beat("leave", 500.ms, (time) => _fade(1.0, time));
 }
 
 void main() {
@@ -39,12 +25,12 @@ void main() {
   test("a beat after the last stage block starts on the last stage's clock, "
       "when next is pressed on it", () {
     final [step] = Playthrough([
-      const _Launch(_climbThenLeave),
+      const ScriptedSlide(_climbThenLeave, id: "Launch"),
     ], overrides: held).steps(0);
     final leave = step.beats.singleWhere((beat) => beat.key == "Launch/leave");
     expect(
       leave.start,
-      Animator.onFrame(3.seconds) + 250.ms,
+      3.seconds.onFrame + 250.ms,
       reason:
           "The exit starts at the 3 second hold of stage a, and its beat a "
           "quarter second later, on the clock of stage a",
@@ -58,7 +44,9 @@ void main() {
   });
 
   test("without a hold the exit starts when the last stage comes to rest", () {
-    final [step] = Playthrough([const _Launch(_climbThenLeave)]).steps(0);
+    final [step] = Playthrough([
+      const ScriptedSlide(_climbThenLeave, id: "Launch"),
+    ]).steps(0);
     expect(
       step.beats.singleWhere((beat) => beat.key == "Launch/leave").start,
       step.length + 250.ms,
@@ -68,7 +56,7 @@ void main() {
 
   test("the exit is a phase of its own on the last step", () {
     final [step] = Playthrough([
-      const _Launch(_climbThenLeave),
+      const ScriptedSlide(_climbThenLeave, id: "Launch"),
     ], overrides: held).steps(0);
     final exit = step.exit;
     expect(exit, isNotNull, reason: "The last step carries the slide's exit");
@@ -79,7 +67,7 @@ void main() {
     );
     expect(
       exit.duration,
-      Animator.onFrame(750.ms),
+      750.ms.onFrame,
       reason: "The exit plays its wait and its beat",
     );
     expect(
@@ -93,7 +81,7 @@ void main() {
       reason: "Exit beats are timed on the clock of the last stage",
     );
     expect(exit.notes, [
-      ScriptNote("Goodbye.", at: step.length + Animator.onFrame(250.ms)),
+      ScriptNote("Goodbye.", at: step.length + 250.ms.onFrame),
     ], reason: "An exit note is said on the frame the exit reaches it");
     expect(
       step.notes.last,
@@ -105,9 +93,9 @@ void main() {
 
   test("only the last step has an exit", () {
     final steps = Playthrough([
-      _Launch((ref) sync* {
-        yield* ref.stage("a", (ref) sync* {});
-        yield* ref.stage("b", (ref) sync* {});
+      ScriptedSlide(id: "Launch", (ref) sync* {
+        yield ref.stage("a", (ref) sync* {});
+        yield ref.stage("b", (ref) sync* {});
       }),
     ]).steps(0);
     expect(

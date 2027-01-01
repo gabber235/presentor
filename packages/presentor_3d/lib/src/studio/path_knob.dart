@@ -1,0 +1,396 @@
+import "dart:convert";
+import "dart:math";
+
+import "package:flutter/foundation.dart" show listEquals;
+import "package:material_ui/material_ui.dart" hide Matrix4;
+import "package:presentor/presentor.dart";
+import "package:presentor_3d/src/render/space_view.dart";
+import "package:presentor_3d/src/shot.dart";
+import "package:presentor_3d/src/space.dart";
+import "package:presentor_3d/src/studio/number_words.dart";
+import "package:presentor_3d/src/studio/path_control.dart";
+import "package:presentor_3d/src/studio/path_handle.dart";
+import "package:presentor_3d/src/studio/space_handle.dart";
+
+/// What Studio changes of the path the camera of [space] takes.
+class PathKnob extends Knob<PathEdits> implements TimelineControl {
+  /// Creates the knob of [space], whose camera goes along [path].
+  ///
+  /// Throws an [ArgumentError] when a leg of it has no [ShotLeg.id].
+  PathKnob(this.space, String name, ShotPath path, {super.label})
+    : super(name, const PathEdits(), kind: PathKind(space, path)) {
+    path.checkIds();
+  }
+
+  /// The space whose camera it is.
+  final Space space;
+
+  @override
+  Widget buildHandle(BuildContext context, KnobEdit<KnobValues> edit) =>
+      SpaceHandle(
+        space: space,
+        signal: space.camera,
+        knob: this,
+        builder: (context, look, isChosen) =>
+            PathHandle(space, edit.of(this), look, isChosen: isChosen),
+      );
+
+  @override
+  KnobTrack? trackOf(SignalReader read, KnobEdit<KnobValues> edit) {
+    final moment = read(space.camera).moment;
+    if (moment == null) return null;
+    final path = moment.path.code;
+    final mine = edit.of(this);
+    final nearest = moment.nearest;
+    return KnobTrack(
+      clock: _seconds,
+      chosen: nearest == 0 ? null : nearest - 1,
+      looksAt: (leg) => path.edited(mine.value).fullestOf(leg),
+      spans: [
+        for (var leg = 0; leg < path.legs.length; leg++)
+          mine.part(
+            (edits) => path.edited(edits).spanOf(leg),
+            (edits, span) => path.timed(edits, leg, span),
+            label: path.nameOf(path.legs[leg].id!),
+          ),
+      ],
+    );
+  }
+
+  late final _seconds = Signal.derived(
+    (signals) => signals.read(space.camera).moment?.seconds ?? 0,
+    initialValue: 0.0,
+    debugLabel: "$name seconds",
+  );
+}
+
+/// When the ways of a path begin and end, as Studio shows and changes it.
+extension PathTimes on ShotPath {
+  /// From when to when the way [leg] takes.
+  KnobSpan spanOf(int leg) =>
+      KnobSpan(legs[leg].start, legs[leg].start + legs[leg].length);
+
+  /// The second at which there is most of the shot of [leg] in the picture.
+  double fullestOf(int leg) {
+    final span = spanOf(leg);
+    const steps = 60;
+    var (best, most) = (span.end, 0.0);
+    for (var step = 0; step <= steps; step++) {
+      final at = span.start + (span.end - span.start) * step / steps;
+      final share = sharesAt(at)[leg + 1];
+      if (share > most + 1e-3) (best, most) = (at, share);
+    }
+    return best;
+  }
+
+  /// [edits] with [leg] going on in [span]. It does not leave before the way
+  /// before it does, nor after the one that comes next.
+  PathEdits timed(PathEdits edits, int leg, KnobSpan span) {
+    final now = edited(edits);
+    final before = now.spanOf(leg);
+    final start = span.start.clamp(
+      leg == 0 ? double.negativeInfinity : now.legs[leg - 1].start,
+      leg == legs.length - 1 ? double.infinity : now.legs[leg + 1].start,
+    );
+    final isMoved =
+        (span.end - span.start - before.end + before.start).abs() < 1e-6;
+    final length = isMoved
+        ? before.end - before.start
+        : max(ShotPath.shortest, span.end - start);
+    double short(double value) => (value * 100).roundToDouble() / 100;
+    final id = legs[leg].id!;
+    return edits.having(
+      id,
+      edits
+          .of(id)
+          .copyWith(
+            start: short(start - legs[leg].start),
+            length: short(length - legs[leg].length),
+          ),
+    );
+  }
+}
+
+extension on KnobSpan {
+  /// Whether it is [other], but for what is lost in counting.
+  bool _isAt(KnobSpan other) =>
+      (start - other.start).abs() < 1e-6 && (end - other.end).abs() < 1e-6;
+}
+
+/// How two changes of one path meet, where its ways go on at [times].
+///
+/// Two shots that both keep their place in the picture can still be in the way
+/// of each other in time: a shot does not leave before the one it comes after.
+/// Where the two cannot both go on when they were put, the times are one thing
+/// to choose, and everything else of the shots still goes together.
+class PathRule extends PartsRule {
+  /// The rule of [path], with nothing of it but its times.
+  PathRule(ShotPath path)
+    : this._([
+        for (final ShotLeg(:id, :start, :length) in path.legs)
+          (id: id!, start: start, length: length),
+      ]);
+
+  const PathRule._(this.times);
+
+  /// When each way of the path begins and how long it takes, in order.
+  final List<({String id, double start, double length})> times;
+
+  @override
+  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
+    Map<String, Object?> was,
+    Map<String, Object?> ours,
+    Map<String, Object?> theirs,
+  ) {
+    final met = super.meet(was, ours, theirs);
+    final List<PathEdits> read;
+    try {
+      read = [
+        was,
+        ours,
+        theirs,
+        met.ours,
+        met.theirs,
+      ].map(PathEdits.fromJson).toList();
+    } on FormatException {
+      return (ours: ours, theirs: theirs);
+    }
+    final [before, mine, other, one, two] = read;
+    final apart = {
+      for (final id in {...one.byId.keys, ...two.byId.keys})
+        if (one.of(id) != two.of(id)) id,
+    };
+    if (_keeps(one, before, mine, other, apart) &&
+        _keeps(two, before, other, mine, apart)) {
+      return met;
+    }
+    return (
+      ours: _timedAs(one, mine).toJson(),
+      theirs: _timedAs(two, other).toJson(),
+    );
+  }
+
+  /// Whether [met] has every way go on when [first] and [second] have it, who
+  /// both changed [was]: each where it was moved to, and the ways of [apart],
+  /// by their ids, as [first] has them.
+  bool _keeps(
+    PathEdits met,
+    PathEdits was,
+    PathEdits first,
+    PathEdits second,
+    Set<String> apart,
+  ) {
+    const nowhere = Shot.page();
+    final path = ShotPath(nowhere, [
+      for (final (:id, :start, :length) in times)
+        ShotLeg(start, length, nowhere, id: id),
+    ]);
+    final [now, before, one, other] = [
+      for (final edits in [met, was, first, second]) path.edited(edits),
+    ];
+    return times.indexed.every((it) {
+      final (at, (:id, start: _, length: _)) = it;
+      final span = one.spanOf(at);
+      final asked = apart.contains(id) || !span._isAt(before.spanOf(at))
+          ? span
+          : other.spanOf(at);
+      return now.spanOf(at)._isAt(asked);
+    });
+  }
+
+  /// [edits] with every way going on when [timed] has it.
+  PathEdits _timedAs(PathEdits edits, PathEdits timed) =>
+      times.fold(edits, (all, leg) {
+        final LegEdit(:start, :length) = timed.of(leg.id);
+        return all.having(
+          leg.id,
+          all.of(leg.id).copyWith(start: start, length: length),
+        );
+      });
+
+  @override
+  bool operator ==(Object other) =>
+      other is PathRule && listEquals(other.times, times);
+
+  @override
+  int get hashCode => Object.hashAll(times);
+}
+
+/// Changes a path from what its camera shows at one moment.
+class PathTool {
+  /// Creates the tool for [moment] in [view].
+  PathTool(this.view, this.moment) : at = moment.nearest;
+
+  /// The space that shows the path.
+  final RenderSpace view;
+
+  /// The moment.
+  final PathMoment moment;
+
+  /// The shot that is changed: the one there is most of.
+  final int at;
+
+  /// With so little of a shot in the picture the shot would go much further
+  /// than what is dragged.
+  static const _least = .4;
+
+  /// The id of that shot.
+  String get id => moment.path.ids[at]!;
+
+  /// [from] with the camera showing now what [change] makes of its picture.
+  PathEdits made(PathEdits from, Sight Function(Sight now) change) {
+    final code = moment.path.code;
+    final path = code.edited(from);
+    final now = view.sightOf(path.placeAt(moment.seconds));
+    final share = max(_least, path.sharesAt(moment.seconds)[at]);
+    final shot = view.sightOf(path.shots[at]);
+    return from.having(
+      id,
+      LegEdit.between(
+        view.sightOf(code.shots[at]),
+        shot.plusWay(now, change(now), 1 / share),
+        timed: from.of(id),
+      ),
+    );
+  }
+
+  /// The part of the path that is told of now: from the way before the one to
+  /// this shot until the camera is at the next. Farther along it can be
+  /// anywhere, and its way there would only cross the one that is looked at.
+  KnobSpan get nearby {
+    final path = moment.path;
+    if (path.legs.isEmpty) return KnobSpan(moment.seconds, moment.seconds);
+    return KnobSpan(
+      path.spanOf(max(0, at - 2)).start,
+      path.spanOf(min(path.legs.length - 1, at)).end,
+    );
+  }
+
+  /// Where the camera is at the second [seconds] of the path of now, as the
+  /// space has it.
+  Sight sightAt(double seconds) =>
+      view.sightOf(moment.seen(moment.path.placeAt(seconds)));
+}
+
+/// The changes of a path, and the control that shows the shot of now.
+class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
+  /// Creates the kind for the camera of [space], which goes along [path].
+  const PathKind(this.space, this.path);
+
+  /// The space.
+  final Space space;
+
+  /// The path as the code gives it to Studio, for what its shots are called.
+  final ShotPath path;
+
+  @override
+  PathEdits load(Object saved) =>
+      PathEdits.fromJson(saved, nameOf: path.nameOf);
+
+  @override
+  Map<String, Object?> save(PathEdits value) => value.toJson();
+
+  /// The times are those of the path the slide shows, which a change is made
+  /// on. They can be others than where the code gives the path to Studio, for a
+  /// path that is worked out anew as the slide goes on.
+  @override
+  PartsRule ruleIn(SignalReader? read) {
+    final shown = read?.call(space.camera).moment?.path.code;
+    return PathRule(shown != null && shown.hasShotsOf(path) ? shown : path);
+  }
+
+  @override
+  String show(PathEdits value) => switch (partsOf(value)) {
+    null => "Talk default",
+    final said => [
+      for (final (:name, :words) in said.parts) "$name: $words",
+    ].join("; "),
+  };
+
+  /// What was changed of each shot, in the order of the path, and then of those
+  /// the path has no longer.
+  @override
+  SaidParts? partsOf(PathEdits value) {
+    if (value.byId.isEmpty) return null;
+    final moves = value.byId.values.any(
+      (it) => it.aside != 0 || it.up != 0 || it.back != 0,
+    );
+    return (
+      parts: [
+        for (final id in [...path.ids.nonNulls, ...path.lostIn(value)])
+          if (value.byId[id] case final edit?)
+            (name: path.nameOf(id), words: edit.words),
+      ],
+      note: moves
+          ? "1 × is the original distance from the camera to the point it "
+                "looks at."
+          : null,
+    );
+  }
+
+  @override
+  Widget control(BuildContext context, KnobEdit<PathEdits> edit) =>
+      ConsumerBuilder(
+        builder: (context, ref) {
+          final moment = ref.watch(space.camera).moment;
+          if (moment == null) return const SizedBox.shrink();
+          return PathControl(space, edit, moment);
+        },
+      );
+}
+
+/// What Studio calls the shots of a path.
+extension PathNames on ShotPath {
+  /// What the shot with [id] is called in Studio, so that no two shots read the
+  /// same: with the id where another shot is called the same or the name has
+  /// signs that stand for something on a card, and only the id where the code
+  /// has no such shot any more.
+  String nameOf(String id) {
+    final at = ids.indexOf(id);
+    if (at < 0) return "${id._asWord} (missing shot)";
+    final name = names[at];
+    final isAlone = names.where((it) => it == name).length == 1;
+    final line = name.replaceAllMapped(
+      RegExp(r"[\\\n\r]"),
+      (sign) => switch (sign[0]) {
+        "\n" => r"\n",
+        "\r" => r"\r",
+        _ => r"\\",
+      },
+    );
+    return isAlone && !name.contains(RegExp('[(":;]'))
+        ? line
+        : "$line (${id._asWord})";
+  }
+}
+
+extension on String {
+  /// It as the file has it, in quotes when it is no plain word.
+  String get _asWord =>
+      RegExp(r"^[\w-]+$").hasMatch(this) ? this : jsonEncode(this);
+}
+
+extension on LegEdit {
+  /// What it changes, in the words of the settings of a shot, and as the file
+  /// has it where this version of Presentor knows nothing of it.
+  String get words => [
+    if (start != 0)
+      "Starts ${start.abs().inFull} s ${start > 0 ? "later" : "earlier"}",
+    if (length != 0)
+      "Lasts ${length.abs().inFull} s ${length > 0 ? "longer" : "less"}",
+    for (final (by, more, less) in [
+      (aside, "Right", "Left"),
+      (up, "Up", "Down"),
+      (back, "Back", "Forward"),
+    ])
+      if (by != 0) "${by > 0 ? more : less} ${by.abs().inFull} ×",
+    for (final (label, by) in [("Turn", -turn), ("Tilt", tilt), ("Lean", lean)])
+      if (by != 0) "$label ${by > 0 ? "+" : ""}${by.inFull}°",
+    if (far != 1) "Distance ${far.inFull} ×",
+    if (lens != 0)
+      "Lens ${lens.abs().inFull}° ${lens > 0 ? "wider" : "narrower"}",
+    for (final MapEntry(:key, :value) in unread.entries)
+      "${key._asWord} ${jsonEncode(value)}",
+    if (this == const LegEdit()) "no change",
+  ].join(", ");
+}

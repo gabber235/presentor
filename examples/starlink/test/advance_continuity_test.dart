@@ -60,12 +60,8 @@ void main() {
     // the rest of scene 7 still fades out.
     final take = await tester.take(starlinkDeck, 7);
     final missing = <Duration>[];
-    for (
-      var time = Duration.zero;
-      time <= 1.seconds;
-      time = Animator.frameAfter(time)
-    ) {
-      await take.seek(stage: 0, time: Animator.onFrame(time));
+    for (var time = Duration.zero; time <= 1.seconds; time = time.frameAfter) {
+      await take.seek(stage: 0, time: time.onFrame);
       if (!_uploadRailShows(take)) missing.add(take.time);
     }
     expect(
@@ -92,19 +88,18 @@ void main() {
       for (final (stage, step) in play.steps(slide).indexed) {
         for (
           var time = Duration.zero;
-          time <= step.duration + _hold &&
-              Animator.onFrame(time) <= step.length;
+          time <= step.duration + _hold && time.onFrame <= step.length;
           time += 100.ms
         ) {
           presentor.jumpTo(
             PresentationPosition(slide, stage),
-            time: Animator.onFrame(time),
+            time: time.onFrame,
           );
           final now = _counters(presentor.signals);
           _expectOnward(
             last,
             now,
-            "scene ${slide + 1} stage ${stage + 1}, ${Animator.onFrame(time)}",
+            "scene ${slide + 1} stage ${stage + 1}, ${time.onFrame}",
           );
           last = now;
         }
@@ -133,7 +128,7 @@ void main() {
     for (final (index, step) in steps.indexed) {
       final pressAt = presentor.elapsed + step.duration + _hold;
       while (presentor.elapsed < pressAt) {
-        final next = Animator.frameAfter(presentor.elapsed);
+        final next = presentor.elapsed.frameAfter;
         presentor.tick(next < pressAt ? next : pressAt);
         final now = _counters(presentor.signals);
         _expectOnward(last, now, "step ${index + 1} at ${presentor.elapsed}");

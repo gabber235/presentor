@@ -4,6 +4,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/deck_list.dart";
 import "package:presentor_launcher/src/deck_stage.dart";
 import "package:presentor_launcher/src/handouts.dart";
+import "package:presentor_launcher/src/opening/stored_picture.dart";
 import "package:presentor_launcher/src/picker_chrome.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 import "package:presentor_launcher/src/style_choice.dart";
@@ -29,6 +30,8 @@ class DeckPicker extends StatefulWidget {
     required this.decks,
     required this.onStart,
     this.talksFolder,
+    this.talkFolders = const {},
+    this.pictures = const {},
     super.key,
   });
 
@@ -43,12 +46,18 @@ class DeckPicker extends StatefulWidget {
   /// style picker shows what to paste instead.
   final String? talksFolder;
 
+  /// Source folders where individual talks may override the folder style.
+  final Map<Deck, String> talkFolders;
+
+  /// The picture each talk with 3D opens with, which the list shows too.
+  final Map<Deck, StoredPicture> pictures;
+
   @override
   State<DeckPicker> createState() => _DeckPickerState();
 }
 
 class _DeckPickerState extends State<DeckPicker> {
-  final _stills = SlideStills();
+  late final _stills = SlideStills(openings: widget.pictures);
   final _search = TextEditingController();
   final _searchFocus = FocusNode(debugLabel: "deck search");
   final _listFocus = FocusNode(debugLabel: "deck list");
@@ -58,6 +67,7 @@ class _DeckPickerState extends State<DeckPicker> {
   final _collapsed = <String>{};
 
   late DeckSelection _selection = DeckSelection(widget.decks.first);
+  DeckSelection? _beforeSearch;
 
   /// Whether the handout is being exported, which takes the place of the
   /// stage.
@@ -111,6 +121,13 @@ class _DeckPickerState extends State<DeckPicker> {
   /// deck is filtered out, the first result is selected instead.
   void _onSearchChanged(String _) {
     setState(() {
+      if (_search.text.isEmpty) {
+        _selection = _beforeSearch ?? _selection;
+        _cursor = _selection.deck;
+        _beforeSearch = null;
+        return;
+      }
+      _beforeSearch ??= _selection;
       final results = _searchResults;
       if (results.isEmpty || results.contains(_selection.deck)) return;
       _selection = DeckSelection(results.first);
@@ -120,6 +137,7 @@ class _DeckPickerState extends State<DeckPicker> {
 
   void _moveCursorTo(DeckListEntry entry) {
     setState(() {
+      _beforeSearch = null;
       _cursor = entry.id;
       if (entry case DeckEntry(:final deck) when deck != _selection.deck) {
         _selection = DeckSelection(deck);
@@ -216,6 +234,8 @@ class _DeckPickerState extends State<DeckPicker> {
     }
     final entry = _entries.where((entry) => entry.id == _cursor).firstOrNull;
     switch (event.logicalKey) {
+      case LogicalKeyboardKey.escape when _search.text.isNotEmpty:
+        _leaveSearch();
       case LogicalKeyboardKey.arrowDown:
         _step(1);
       case LogicalKeyboardKey.arrowUp:
@@ -368,15 +388,12 @@ class _DeckPickerState extends State<DeckPicker> {
     _filmstripFocus.requestFocus();
   }
 
-  /// Saves the folder style into [DeckPicker.talksFolder], where the
-  /// launcher can write it.
-  StyleSaver? get _styleSaver => switch (widget.talksFolder) {
-    final folder? when canSaveFolderStyle => (choice) => saveFolderStyle(
-      folder,
-      choice,
-    ),
-    _ => null,
-  };
+  StyleSaver? get _styleSaver {
+    final folder = widget.talksFolder;
+    if (folder == null || !canSaveFolderStyle) return null;
+    final talk = widget.talkFolders[_selection.deck];
+    return (choice) => saveStyle(folder, choice, talk: talk);
+  }
 
   void _closeStyle() {
     setState(() => _styling = false);
@@ -402,63 +419,79 @@ class _DeckPickerState extends State<DeckPicker> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final scale = constraints.pickerScale;
-            final listWidth = (constraints.maxWidth * 0.33).clamp(
-              380 * scale,
+            final size = BoxConstraints(
+              minWidth: 640,
+              minHeight: 360 * scale,
+            ).constrain(constraints.biggest);
+            final listWidth = (size.width * 0.33).clamp(
+              (size.width * .42).clamp(0.0, 380 * scale),
               500 * scale,
             );
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  width: listWidth,
-                  child: ColoredBox(
-                    color: PickerColors.panel,
-                    child: SafeArea(right: false, child: _buildPanel(scale)),
-                  ),
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox.fromSize(
+                size: size,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: listWidth,
+                      child: ColoredBox(
+                        color: PickerColors.panel,
+                        child: SafeArea(
+                          right: false,
+                          child: _buildPanel(scale),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: SafeArea(
+                        left: false,
+                        child: switch ((
+                          _searchResults.isEmpty,
+                          _exporting,
+                          _styling,
+                        )) {
+                          (true, _, _) => EmptyStage(scale: scale),
+                          (_, _, true) => StylePicker(
+                            key: ValueKey(_selection.deck),
+                            deck: _selection.deck,
+                            slide: _selection.slide,
+                            scale: scale,
+                            save: _styleSaver,
+                            onClosed: _closeStyle,
+                          ),
+                          (_, true, _) => handoutExport(
+                            key: ValueKey(_selection.deck),
+                            deck: _selection.deck,
+                            scale: scale,
+                            onClosed: () => setState(() => _exporting = false),
+                          ),
+                          _ => DrawingFor(
+                            DrawnFor.glance,
+                            child: DeckStage(
+                              selection: _selection,
+                              stills: _stills,
+                              scale: scale,
+                              filmstripFocus: _filmstripFocus,
+                              onFilmstripKey: _onFilmstripKey,
+                              onSelectSlide: _tapSlide,
+                              stageFocus: _stageFocus,
+                              onStageKey: _onStageKey,
+                              onSelectStage: _tapStage,
+                              onStart: _start,
+                              onExport: canExportHandouts
+                                  ? () => setState(() => _exporting = true)
+                                  : null,
+                              onStyle: () => setState(() => _styling = true),
+                            ),
+                          ),
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-                Expanded(
-                  child: SafeArea(
-                    left: false,
-                    child: switch ((
-                      _searchResults.isEmpty,
-                      _exporting,
-                      _styling,
-                    )) {
-                      (true, _, _) => EmptyStage(scale: scale),
-                      (_, _, true) => StylePicker(
-                        key: ValueKey(_selection.deck),
-                        deck: _selection.deck,
-                        slide: _selection.slide,
-                        scale: scale,
-                        save: _styleSaver,
-                        onClosed: _closeStyle,
-                      ),
-                      (_, true, _) => handoutExport(
-                        key: ValueKey(_selection.deck),
-                        deck: _selection.deck,
-                        scale: scale,
-                        onClosed: () => setState(() => _exporting = false),
-                      ),
-                      _ => DeckStage(
-                        selection: _selection,
-                        stills: _stills,
-                        scale: scale,
-                        filmstripFocus: _filmstripFocus,
-                        onFilmstripKey: _onFilmstripKey,
-                        onSelectSlide: _tapSlide,
-                        stageFocus: _stageFocus,
-                        onStageKey: _onStageKey,
-                        onSelectStage: _tapStage,
-                        onStart: _start,
-                        onExport: canExportHandouts
-                            ? () => setState(() => _exporting = true)
-                            : null,
-                        onStyle: () => setState(() => _styling = true),
-                      ),
-                    },
-                  ),
-                ),
-              ],
+              ),
             );
           },
         ),
@@ -525,14 +558,17 @@ class _DeckPickerState extends State<DeckPicker> {
                               atCursor: listFocused && entry.id == _cursor,
                               onTap: () => _tapGroup(entry),
                             ),
-                            DeckEntry(:final deck) => DeckRow(
-                              deck: deck,
-                              stills: _stills,
-                              scale: scale,
-                              selected: deck == _selection.deck,
-                              atCursor: listFocused && deck == _cursor,
-                              indented: deck.group != null,
-                              onTap: () => _tapDeck(deck),
+                            DeckEntry(:final deck) => DrawingFor(
+                              DrawnFor.glance,
+                              child: DeckRow(
+                                deck: deck,
+                                stills: _stills,
+                                scale: scale,
+                                selected: deck == _selection.deck,
+                                atCursor: listFocused && deck == _cursor,
+                                indented: deck.group != null,
+                                onTap: () => _tapDeck(deck),
+                              ),
                             ),
                           },
                         ),

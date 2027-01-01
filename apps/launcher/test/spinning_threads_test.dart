@@ -6,6 +6,7 @@ library;
 import "package:flutter/foundation.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:launcher/talks.g.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
 void main() {

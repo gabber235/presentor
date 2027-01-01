@@ -282,14 +282,12 @@ void main() {
     ], reason: "a clean change in another table should still merge");
   });
 
-  test("every side is brought to this schema before the merge", () {
-    sides("PRAGMA user_version = 1", "PRAGMA user_version = 2");
-    merge();
-    expect(
-      _pragma(at("ours.db"), "user_version"),
-      StudioStore.schemaVersion,
-      reason: "the merged file should be of this Presentor's schema",
+  test("a side that lacks a column is given it before the merge", () {
+    sides(
+      "ALTER TABLE clips DROP COLUMN muted",
+      "UPDATE settings SET value = 1100 WHERE key = 'S1' AND setting = 'hold'",
     );
+    merge();
     final store = StudioStore.open(at("ours.db"));
     try {
       expect(
@@ -302,63 +300,43 @@ void main() {
     }
   });
 
-  test("a schema 2 file merges with a schema 3 file into a readable one", () {
-    void schema2(String path, String hold) {
-      final db = sqlite3.open(path);
-      try {
-        db.execute("PRAGMA journal_mode = DELETE");
-        StudioStore.migrate(db, to: 2);
-        db.execute(
-          "INSERT INTO settings VALUES ('Launch/intro', 'hold', $hold)",
-        );
-      } finally {
-        db.close();
-      }
-    }
-
-    schema2(at("base.db"), "1000");
-    schema2(at("ours.db"), "2000");
-    File(at("base.db")).copySync(at("theirs.db"));
-    final tick = StudioSound(
-      hash: "a" * 64,
-      name: "tick",
-      format: "wav",
-      length: 400.ms,
+  test("a side of an older schema stops the merge", () {
+    sides("", "PRAGMA user_version = ${StudioStore.schemaVersion - 1}");
+    final before = File(at("ours.db")).readAsBytesSync();
+    expect(
+      merge,
+      throwsStateError,
+      reason: "a file no released Presentor made should not be merged",
     );
-    final clip = StudioClip(
-      id: "tick",
-      track: ClipTrack.sound,
-      key: "Launch/intro",
-      sound: TalkSound(tick),
+    expect(
+      File(at("ours.db")).readAsBytesSync(),
+      before,
+      reason: "ours should stay as it was",
     );
-    StudioStore.create(at("theirs.db"))
-      ..apply(StudioChange([RowEdit.clip(clip.id, clip)]))
-      ..close();
+  });
 
-    expect(merge(), isEmpty, reason: "the two sides changed different rows");
-    final store = StudioStore.open(at("ours.db"));
-    try {
-      expect(
-        store.error,
-        isNull,
-        reason: "the merged file should read, conflicts table and all",
-      );
-      expect(
-        [
-          store.settings.valueOf<Duration>(StudioSetting.hold, "Launch/intro"),
-          store.clips,
-          store.broken,
-        ],
-        [
-          2.seconds,
-          [clip],
-          isEmpty,
-        ],
-        reason: "ours' setting and theirs' clip should both be in it",
-      );
-    } finally {
-      store.close();
-    }
+  test("a merge that fails leaves every side as it was", () {
+    sides(
+      "ALTER TABLE clips DROP COLUMN muted",
+      "CREATE TABLE mine (id INTEGER PRIMARY KEY)",
+    );
+    final names = ["base.db", "ours.db", "theirs.db"];
+    final before = [for (final name in names) File(at(name)).readAsBytesSync()];
+    expect(
+      merge,
+      throwsStateError,
+      reason: "a table no description has should stop the merge",
+    );
+    expect(
+      [for (final name in names) File(at(name)).readAsBytesSync()],
+      before,
+      reason: "a side that was brought up to date first should not show it",
+    );
+    expect(
+      folder.listSync().map((entry) => p.basename(entry.path)).toSet(),
+      names.toSet(),
+      reason: "nothing should be left next to the file",
+    );
   });
 
   test("a side of a newer schema stops the merge", () {
@@ -544,7 +522,11 @@ void main() {
         {"S/1": 1100.ms, "S/2": 2100.ms, "S/3": 3300.ms},
         reason: "the file should hold ours in a conflict and theirs elsewhere",
       );
-      final commands = store.conflicts[0].commandsIn("intro", db);
+      final commands = store.conflicts[0].commandsIn(
+        "intro",
+        db,
+        rows: store.rows,
+      );
       expect(
         (commands.takeTheirs, commands.keepOurs),
         (
@@ -554,7 +536,7 @@ void main() {
         reason: "the commands should set either side's value of the cell",
       );
       expect(
-        store.conflicts[1].commandsIn("intro", db).takeTheirs,
+        store.conflicts[1].commandsIn("intro", db, rows: store.rows).takeTheirs,
         "presentor studio unset intro S/2:hold",
         reason: "taking a removal should unset only that cell",
       );
@@ -569,12 +551,79 @@ void main() {
         reason: "git diff should show the conflicts and the settings",
       );
 
-      store.apply(StudioChange([RowEdit.cell(hold("S/1"), 1200.ms)]));
+      store.update(
+        (held) => StudioChange([
+          RowEdit.cell(hold("S/1"), 1200.ms),
+        ]).settlingIn(held.rows),
+      );
       expect(store.conflicts.map((conflict) => conflict.key.first), [
         "S/2",
       ], reason: "setting a cell should resolve its conflict");
-      store.apply(StudioChange([RowEdit.unset("S/2")]));
+      store.update(
+        (held) => StudioChange([RowEdit.unset("S/2")]).settlingIn(held.rows),
+      );
       expect(store.conflicts, isEmpty, reason: "unset should resolve it too");
+    });
+
+    test("the report shows what was written over ours since", () {
+      studioSides({hold("S/1"): 1000.ms}, {hold("S/1"): 1100.ms}, {
+        hold("S/1"): 1200.ms,
+      });
+      final conflicts = mergeStudio(
+        base: at("base.db"),
+        ours: at("ours.db"),
+        theirs: at("theirs.db"),
+      );
+      final store = StudioStore.open(at("ours.db"));
+      addTearDown(store.close);
+      store.apply(StudioChange([RowEdit.cell(hold("S/1"), 1500.ms)]));
+
+      expect(
+        [
+          for (final conflict in conflicts)
+            (conflict, conflict.commandsIn("intro", db, rows: store.rows)),
+        ].reportIn("intro", db, GitMeeting.merge, rows: store.rows),
+        allOf(
+          contains("ours   1100ms\n"),
+          contains("now    1500ms   (current version)"),
+          contains(
+            "  Use ours\n    presentor studio set intro S/1 hold=1100ms\n",
+          ),
+          contains(
+            "  Keep current version\n    presentor studio resolve intro settings "
+            "'[\"S/1\",\"hold\"]' value",
+          ),
+        ),
+        reason: "an edit with the conflict open should not read as ours",
+      );
+    });
+
+    test("a later merge keeps the conflicts still open", () {
+      studioSides(
+        {hold("S/1"): 1000.ms, hold("S/2"): 2000.ms},
+        {hold("S/1"): 1100.ms, hold("S/2"): 2100.ms},
+        {hold("S/1"): 1200.ms},
+      );
+      final first = mergeStudio(
+        base: at("base.db"),
+        ours: at("ours.db"),
+        theirs: at("theirs.db"),
+      );
+      File(at("base.db")).copySync(at("later.db"));
+      StudioStore.open(at("later.db"))
+        ..apply(StudioChange([RowEdit.cell(hold("S/2"), 2200.ms)]))
+        ..close();
+
+      final second = mergeStudio(
+        base: at("base.db"),
+        ours: at("ours.db"),
+        theirs: at("later.db"),
+      );
+
+      expect(StudioStore.read(at("ours.db"), (store) => store.conflicts), [
+        ...first,
+        ...second,
+      ], reason: "a version nobody chose from yet should not go with a merge");
     });
 
     test("a clean merge stores no conflicts", () {
@@ -596,6 +645,45 @@ void main() {
         "S/1": 1100.ms,
         "S/2": 2200.ms,
       }, reason: "both sides' changes should be merged");
+    });
+
+    test("rows both sides changed are one conflict with both lists", () {
+      final scores = StudioSetting.knob.on("scores");
+      List<Map<String, Object>> rows(Map<String, int> points) => [
+        for (final MapEntry(key: player, :value) in points.entries)
+          {"player": player, "points": value},
+      ];
+      final ours = rows({"Blue": 5});
+      final theirs = rows({"Blue": 3, "Red": 1});
+      studioSides(
+        {
+          scores: rows({"Blue": 3}),
+        },
+        {scores: ours},
+        {scores: theirs},
+      );
+      final found = merge();
+      final (kept, stored) = readOnce(at("ours.db"));
+      expect(
+        [for (final conflict in found) conflict.key],
+        [
+          [scores.key, scores.setting.name],
+        ],
+        reason: "a list is one value, so nothing of it merges by itself",
+      );
+      expect(
+        kept.valueOf<Object>(StudioSetting.knob, "scores"),
+        ours,
+        reason: "the file should hold ours until someone chooses",
+      );
+      expect(
+        [
+          for (final side in [stored.single.ours, stored.single.theirs])
+            jsonDecode("$side"),
+        ],
+        [ours, theirs],
+        reason: "the file should keep both lists whole",
+      );
     });
 
     test("a real git merge keeps them in the file, and abort removes them", () {
@@ -623,7 +711,7 @@ void main() {
         [
           "config",
           "merge.presentor-studio.driver",
-          "sh $driver $cli %O %A %B %P",
+          "sh ${driver.forGit} ${cli.forGit} %O %A %B %P",
         ],
       ]) {
         git(arguments);
@@ -706,10 +794,14 @@ void main() {
         for (final conflict in merge())
           conflict.key.first ?? "${conflict.key.first}": conflict,
       };
-      String take(String key) =>
-          conflicts[key]!.commandsIn("intro", db).takeTheirs;
+      final rows = StudioStore.read(at("ours.db"), (store) => store.rows);
+      final printed = {
+        for (final MapEntry(:key, value: conflict) in conflicts.entries)
+          key: (conflict, conflict.commandsIn("intro", db, rows: rows)),
+      };
+      String take(String key) => printed[key]!.$2.takeTheirs!;
 
-      expect(_argv(take("Intro/my title")), [
+      expect(shellWords(take("Intro/my title")), [
         "presentor",
         "studio",
         "set",
@@ -717,11 +809,11 @@ void main() {
         "Intro/my title",
         "hold=2500ms",
       ], reason: "a key with a space should stay one argument");
-      expect(_argv(take(shell.key)).sublist(4), [
+      expect(shellWords(take(shell.key)).sublist(4), [
         shell.key,
         "hold=2500ms",
       ], reason: r"a key holding $(...) should reach the command as written");
-      final other = _argv(conflicts["c1"]!.commandsIn("intro", db).keepOurs);
+      final other = shellWords(printed["c1"]!.$2.keepOurs!);
       expect(
         other.sublist(1),
         ["studio", "resolve", "intro", "settings", '["c1","tempo"]'],
@@ -735,14 +827,19 @@ void main() {
         reason: "nothing from the other branch may run as shell",
       );
       expect(
-        conflicts.values.toList().reportIn("intro", db, GitMeeting.merge),
+        printed.values.toList().reportIn(
+          "intro",
+          db,
+          GitMeeting.merge,
+          rows: rows,
+        ),
         contains("\$(touch $pwned)"),
         reason: "the report should still show the value as written",
       );
     });
   });
 
-  test("clean filter copies under a shared lock", () async {
+  test("a copy of a studio file waits for a writer", () async {
     final path = at(StudioStore.file);
     seed(path);
     final writer = sqlite3.open(path)
@@ -750,7 +847,7 @@ void main() {
       ..execute("BEGIN EXCLUSIVE")
       ..execute("UPDATE settings SET value = 9000 WHERE setting = 'hold'")
       ..execute("INSERT INTO settings VALUES ('S9', 'hold', 9)");
-    final copy = Isolate.run(() => studioCleanCopy(path));
+    final copy = Isolate.run(() => studioBytesOf(path));
     var done = false;
     unawaited(copy.then((_) => done = true));
     await Future<void>.delayed(300.ms);
@@ -785,6 +882,38 @@ void main() {
       ], reason: "a file of that name that is not a studio file passes as is");
     });
 
+    test("gives git another version it asks about, as it sent it", () {
+      final path = at(StudioStore.file);
+      seed(path);
+      final before = File(path).readAsBytesSync();
+      sql(path, "UPDATE settings SET value = 9000");
+
+      expect(
+        studioClean(path, before),
+        before,
+        reason: "a merge asks about versions that are not on disk",
+      );
+    });
+
+    test("gives git the whole file where it read a save halfway", () {
+      final path = at(StudioStore.file);
+      seed(path);
+      final torn = at("torn.db");
+      File(path).copySync(torn);
+      damageStudioFile(torn);
+
+      expect(
+        studioClean(path, File(torn).readAsBytesSync()),
+        File(path).readAsBytesSync(),
+        reason: "git should store a file that reads",
+      );
+      expect(
+        studioClean(path, File(path).readAsBytesSync().sublist(0, 5000)),
+        File(path).readAsBytesSync(),
+        reason: "bytes that are cut short are no studio file",
+      );
+    });
+
     test("fails loudly when a writer holds the lock too long", () async {
       final path = at(StudioStore.file);
       seed(path);
@@ -795,7 +924,7 @@ void main() {
       });
 
       expect(
-        () => studioClean(path, [1, 2, 3], busyTimeout: 100.ms),
+        () => studioClean(path, [1, 2, 3], wait: 100.ms),
         throwsA(isA<SqliteException>()),
         reason:
             "a lock held past the timeout should fail, not pass the "
@@ -882,16 +1011,6 @@ Map<String, List<String>> _rows(String path) {
   } finally {
     db.close();
   }
-}
-
-/// The arguments a POSIX shell splits [command] into, without running it.
-List<String> _argv(String command) {
-  final result = Process.runSync("/bin/sh", [
-    "-c",
-    "set -- $command; for a; do printf '%s\\0' \"\$a\"; done",
-  ]);
-  final out = result.stdout as String;
-  return out.split("\u0000")..removeLast();
 }
 
 /// The overrides and conflicts of the studio file at [path], read once.

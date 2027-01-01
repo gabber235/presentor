@@ -71,8 +71,8 @@ class _Lead extends Slide {
   Widget build(BuildContext context) => const Center(child: Text("lead"));
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -90,10 +90,10 @@ class _EmptyStart extends Slide {
   Turn turn(AnimationRef ref) => Turn.slide(duration: 100.ms);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_row.visibility([0, 1], 200.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {
+      yield _row.visibility([0, 1], 200.ms);
     });
   }
 }
@@ -117,9 +117,9 @@ class _TitleFirst extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(_column.visibility([0, 1], 200.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _column.visibility([0, 1], 200.ms);
     });
   }
 }
@@ -138,13 +138,13 @@ class _FilledWhenShown extends Slide {
   Turn turn(AnimationRef ref) => Turn.slide(duration: 100.ms);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(_filled.visibility([0], 100.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _filled.visibility([0], 100.ms);
     });
-    yield* ref.stage("two", (ref) sync* {
+    yield ref.stage("two", (ref) sync* {
       ref.set(_late, "1011 0100");
-      yield* ref(_filled.visibility([0, 1], 400.ms));
+      yield _filled.visibility([0, 1], 400.ms);
     });
   }
 }
@@ -160,9 +160,9 @@ class _ShowsAtOnce extends Slide {
       SlotBox(_atOnceSlot, depth: SlotDepth.inPage);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(_atOnce.visibility([0, 1], 200.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _atOnce.visibility([0, 1], 200.ms);
     });
   }
 }
@@ -203,10 +203,10 @@ class _AnchoredNote extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(_note.to(Place.beside(_rightAnchor), 200.ms, arc: true));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+    yield ref.stage("two", (ref) sync* {
+      yield _note.to(Place.beside(_rightAnchor), 200.ms, arc: true);
     });
   }
 }
@@ -243,16 +243,14 @@ class _RewiredGraph extends Slide {
   );
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {
-      yield* ref(_graph.visibility(_graph.nodes, duration: 200.ms));
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {
+      yield _graph.visibility(_graph.nodes, duration: 200.ms);
     });
-    yield* ref.stage("two", (ref) sync* {
-      yield* ref(
-        _graph.rewire(
-          const GraphWiring(nodes: [0, 1, 2], edges: [(0, 2), (2, 1)], seed: 3),
-          200.ms,
-        ),
+    yield ref.stage("two", (ref) sync* {
+      yield _graph.rewire(
+        const GraphWiring(nodes: [0, 1, 2], edges: [(0, 2), (2, 1)], seed: 3),
+        200.ms,
       );
     });
   }
@@ -271,8 +269,8 @@ class _Next extends Slide {
   Turn turn(AnimationRef ref) => Turn.slide(duration: 300.ms);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 }
 
@@ -555,7 +553,7 @@ void main() {
       );
       final take = await tester.take(deck, 2);
       final first = _where(tester, "body");
-      await take.seek(stage: 0, time: Animator.timeOf(1));
+      await take.seek(stage: 0, time: 1.frames);
       final second = _where(tester, "body");
       debugPrint("B5 rest $rest, +0.00s $first, one frame on $second");
       expect(first, rest);

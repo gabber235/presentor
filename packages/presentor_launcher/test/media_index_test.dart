@@ -67,7 +67,7 @@ void main() {
         collections: {"Orbit"},
         saved: {"Pass": (start: 50, end: 120)},
       );
-      await writeLabels(folder.path, hash, labels);
+      await changeLabels(folder.path, hash, (_) => labels);
       final cache = File("${folder.path}/build/media/v1/$hash.json");
       await cache.parent.create(recursive: true);
       await cache.writeAsString("{\"features\":[],\"ranges\":[]}");
@@ -84,4 +84,25 @@ void main() {
       );
     },
   );
+  test("Two editors at once keep each other's labels", () async {
+    final folder = Directory.systemTemp.createTempSync("media-index");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    await Future.wait([
+      changeLabels(
+        folder.path,
+        "source",
+        (kept) => kept.copyWith(tags: {...?kept.tags, "wind"}),
+      ),
+      changeLabels(
+        folder.path,
+        "source",
+        (kept) => kept.copyWith(collections: {...kept.collections, "Orbit"}),
+      ),
+    ]);
+    expect(
+      (await readLabels(folder.path, "source")).toJson(),
+      const MediaLabels(tags: {"wind"}, collections: {"Orbit"}).toJson(),
+      reason: "A collection saved here must not undo a tag saved there",
+    );
+  });
 }

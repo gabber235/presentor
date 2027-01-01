@@ -16,17 +16,17 @@ class _Launch extends Slide {
   Widget build(BuildContext context) => const SizedBox();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("liftoff", (ref) sync* {
-      yield* ref.waitFor(ref.read(_lift));
-      yield* ref.beat(
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("liftoff", (ref) sync* {
+      yield wait(ref.read(_lift));
+      yield ref.beat(
         "climb",
         1.seconds,
         (time) => _height(1.0, time),
         marks: {"top": 0.5},
       );
     });
-    yield* ref.stage("orbit", (ref) sync* {});
+    yield ref.stage("orbit", (ref) sync* {});
   }
 }
 
@@ -57,7 +57,7 @@ void main() {
     );
     expect(
       orbit.start,
-      Animator.onFrame(2.seconds),
+      2.seconds.onFrame,
       reason: "The stage is held as long as the overrides say",
     );
   });

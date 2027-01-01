@@ -27,9 +27,9 @@ typedef GraphNodeBuilder = Widget Function(BuildContext context, int index);
 /// );
 ///
 /// // In the animation:
-/// yield* ref(board.fadeIn(duration: Duration.zero));
-/// yield* ref(graph.visibility({...graph.nodes, message}));
-/// yield* ref(message.to(Place.beside(graph.nodes[3]), 600.ms));
+/// yield board.fadeIn(duration: Duration.zero);
+/// yield graph.visibility({...graph.nodes, message});
+/// yield message.to(Place.beside(graph.nodes[3]), 600.ms);
 /// ```
 ///
 /// How the graph is wired is state, the [wiring] signal. A script gives the
@@ -43,8 +43,8 @@ typedef GraphNodeBuilder = Widget Function(BuildContext context, int index);
 /// );
 ///
 /// // The nodes glide to where the ring has them, the edge (0, 4) fades out.
-/// yield* ref(graph.rewire(ring, 1.seconds));
-/// yield* ref(graph.edgesVisibility());
+/// yield graph.rewire(ring, 1.seconds);
+/// yield graph.edgesVisibility();
 /// ```
 class GraphProperties {
   /// Lays out [nodeCount] nodes connected by [edges], given as pairs of node

@@ -122,7 +122,7 @@ final headDropLanes = LayerActor(
   behaviour: (ref) sync* {
     if (headDropLanesPlayed(ref)) return;
     ref.set(headDropLaneTime.speed, 1.0);
-    yield* ref.waitUntil(() => headDropLanesPlayed(ref));
+    yield waitUntil((_) => headDropLanesPlayed(ref));
     ref.set(headDropLaneTime.speed, 0.0);
   },
 );
@@ -301,12 +301,12 @@ class HeadDropSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
+  Iterable<Script> script(AnimationRef ref) sync* {
     final queue = headDropDownQueue;
     final burst = headDropBurstQueue;
     final up = headDropUpQueue;
     int dropped() => ref.read(queue.stage.queue).dropped;
-    yield* ref.stage("tail_drop", (ref) sync* {
+    yield ref.stage("tail_drop", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "So when a queue does drop a packet, which one goes? Most routers do something called tail drop. If the queue is full, the new packet just doesn't get in.",
@@ -316,49 +316,43 @@ class HeadDropSlide extends Slide {
       // the stage zooms in on that downlink. Empty, it turns out to be the
       // eight numbered slots.
       ref.set(farDownQueue.traffic, _flushed);
-      yield* ref(
+      yield [
         [
-          [
-            sky,
-            satellite,
-            skyCard,
-            cardLabel,
-            farDownQueue,
-            cornerChart,
-            questionRow,
-          ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
-          farUpQueue.to(_upAway, 900.ms, curve: Curves.easeIn),
-          farDownTap.rate(100, 1200.ms).delayed(300.ms),
-          // The link's band fades in on the way, so the numbered queue's
-          // band is there before that queue takes over.
-          farDownTap
-              .shown(1, 1000.ms, curve: Curves.easeInOut)
-              .delayed(1200.ms),
-          Beat(
-            "close_up",
-            2200.ms,
-            _farCloseUp.call,
-            marks: const {"fastest": .5},
-            sounds: [Sounds.whoosh.at("fastest")],
-          ).delayed(500.ms),
-        ].all(),
-      );
-      yield* ref.waitUntil(() => farDownQueue.isClear(ref));
+          sky,
+          satellite,
+          skyCard,
+          cardLabel,
+          farDownQueue,
+          cornerChart,
+          questionRow,
+        ].leaveOthers(duration: 900.ms, curve: Curves.easeInOut),
+        farUpQueue.to(_upAway, 900.ms, curve: Curves.easeIn),
+        farDownTap.rate(100, 1200.ms).delayed(300.ms),
+        // The link's band fades in on the way, so the numbered queue's
+        // band is there before that queue takes over.
+        farDownTap.shown(1, 1000.ms, curve: Curves.easeInOut).delayed(1200.ms),
+        Beat(
+          "close_up",
+          2200.ms,
+          _farCloseUp.call,
+          marks: const {"fastest": .5},
+          sounds: [Sounds.whoosh.at("fastest")],
+        ).delayed(500.ms),
+      ].all();
+      yield waitUntil((_) => farDownQueue.isClear(ref));
       ref.set(headDropTap.shown, 1.0);
-      yield* ref(
-        [
-          farDownQueue.leave(duration: Duration.zero),
-          queue.fadeIn(duration: Duration.zero),
-        ].all(),
-      );
+      yield [
+        farDownQueue.leave(duration: Duration.zero),
+        queue.fadeIn(duration: Duration.zero),
+      ].all();
 
       ref.set(queue.traffic, _tailDrop);
-      yield queue.cueJoins(ref, times: queue.stage.capacity);
-      yield queue.cueDrops(ref, sound: (_) => Sounds.bounce);
-      yield* ref.waitUntil(() => queue.hasDropped(ref, 1));
+      yield fork(queue.cueJoins(ref, times: queue.stage.capacity));
+      yield fork(queue.cueDrops(ref, sound: (_) => Sounds.bounce));
+      yield waitUntil((_) => queue.hasDropped(ref, 1));
     });
 
-    yield* ref.stage("head_drop", (ref) sync* {
+    yield ref.stage("head_drop", (ref) sync* {
       ref.plan(const Duration(seconds: 16));
       ref.say(
         "Starlink does the opposite. It uses head drop. The new packet does get in, and the oldest one, at the front, gets thrown out instead. Keep pushing, and it's always the front one that goes.",
@@ -366,17 +360,17 @@ class HeadDropSlide extends Slide {
 
       final bounced = dropped();
       ref.set(queue.traffic, _headDrop);
-      yield queue.cueDrops(ref);
-      yield* ref.waitUntil(() => queue.hasDropped(ref, bounced + 1));
+      yield fork(queue.cueDrops(ref));
+      yield waitUntil((_) => queue.hasDropped(ref, bounced + 1));
     });
 
-    yield* ref.stage("shorter_waits", (ref) sync* {
+    yield ref.stage("shorter_waits", (ref) sync* {
       ref.plan(const Duration(seconds: 11));
       ref.say(
         "Why would you do that? Well, the packet at the front has already waited the longest. Throw that one out, and everyone behind it waits a little less.",
       );
 
-      yield* ref.beat(
+      yield ref.beat(
         "packet_waits",
         500.ms,
         (time) => queue.stage.waitLabels(1, time),
@@ -385,7 +379,7 @@ class HeadDropSlide extends Slide {
       );
     });
 
-    yield* ref.stage("sooner_notice", (ref) sync* {
+    yield ref.stage("sooner_notice", (ref) sync* {
       ref.plan(const Duration(seconds: 15));
       ref.say(
         "And there's a second bonus. The receiver spots the missing packet right away, instead of waiting for the whole queue to drain. So the sender finds out much sooner that it should slow down.",
@@ -394,75 +388,77 @@ class HeadDropSlide extends Slide {
       // The queue rests, so the eye goes to the receiver, and the stage
       // rises to make room for the receiver's lanes.
       ref.set(queue.traffic, const Resting());
-      yield* ref(
-        [
-          queue.stage.waitLabels(0, 400.ms),
-          Beat(
-            "raise_queue",
-            1.seconds,
-            _raised.call,
-            marks: const {"fastest": .5},
-            sounds: [Sounds.whoosh.at("fastest")],
-          ),
-          headDropLanes
-              .fadeIn(duration: 600.ms, curve: Curves.easeInOut)
-              .delayed(500.ms),
-        ].all(),
-      );
+      yield [
+        queue.stage.waitLabels(0, 400.ms),
+        Beat(
+          "raise_queue",
+          1.seconds,
+          _raised.call,
+          marks: const {"fastest": .5},
+          sounds: [Sounds.whoosh.at("fastest")],
+        ),
+        headDropLanes
+            .fadeIn(duration: 600.ms, curve: Curves.easeInOut)
+            .delayed(500.ms),
+      ].all();
       var index = 0;
-      yield ref.loopScript("pairs", (ref) sync* {
-        final packet = index++;
-        final at = packet * _laneBeat + .13;
-        yield* ref.waitUntil(() => ref.read(headDropLaneTime) >= at);
-        yield* ref.beat(
-          "arrive",
-          100.ms,
-          Choreographer.wait,
-          sounds: [
-            switch (packet) {
-              _headLost => Sounds.pairLower,
-              _tailLost => Sounds.pairUpper,
-              _ => Sounds.pairBoth,
-            },
-          ],
-        );
-      }, times: _laneTiles);
+      yield fork(
+        ref.loop("pairs", (ref) sync* {
+          final packet = index++;
+          final at = packet * _laneBeat + .13;
+          yield waitUntil((_) => ref.read(headDropLaneTime) >= at);
+          yield ref.beat(
+            "arrive",
+            100.ms,
+            wait,
+            sounds: [
+              switch (packet) {
+                _headLost => Sounds.pairLower,
+                _tailLost => Sounds.pairUpper,
+                _ => Sounds.pairBoth,
+              },
+            ],
+          );
+        }, times: _laneTiles),
+      );
       // The receiver spots the gap of one lane long before the other's.
-      yield ref.loopScript("notices", (ref) sync* {
-        for (final (name, lost) in [
-          ("head_drop_spotted", _headLost),
-          ("tail_drop_spotted", _tailLost),
-        ]) {
-          yield* ref.waitUntil(
-            () => ref.read(headDropLaneTime) >= (lost + 1) * _laneBeat,
+      yield fork(
+        ref.loop("notices", (ref) sync* {
+          for (final (name, lost) in [
+            ("head_drop_spotted", _headLost),
+            ("tail_drop_spotted", _tailLost),
+          ]) {
+            yield waitUntil(
+              (_) => ref.read(headDropLaneTime) >= (lost + 1) * _laneBeat,
+            );
+            yield ref.beat(
+              name,
+              300.ms,
+              wait,
+              marks: const {"lands": .75},
+              sounds: [Sounds.notice.at("lands")],
+            );
+          }
+          yield waitUntil((_) => ref.read(headDropLaneTime) >= _laneSeconds);
+          yield ref.beat(
+            "sooner",
+            (_soonerSeconds * 1000).round().ms,
+            wait,
+            sounds: const [Sounds.draw],
           );
-          yield* ref.beat(
-            name,
-            300.ms,
-            Choreographer.wait,
-            marks: const {"lands": .75},
-            sounds: [Sounds.notice.at("lands")],
-          );
-        }
-        yield* ref.waitUntil(() => ref.read(headDropLaneTime) >= _laneSeconds);
-        yield* ref.beat(
-          "sooner",
-          (_soonerSeconds * 1000).round().ms,
-          Choreographer.wait,
-          sounds: const [Sounds.draw],
-        );
-      }, times: 1);
-      yield* ref.waitUntil(() => headDropLanesPlayed(ref));
+        }, times: 1),
+      );
+      yield waitUntil((_) => headDropLanesPlayed(ref));
     });
 
-    yield* ref.stage("burst", (ref) sync* {
+    yield ref.stage("burst", (ref) sync* {
       ref.plan(const Duration(seconds: 9));
       ref.say(
         "So how do the authors know this? They send a burst of 3,000 packets, all at once.",
       );
 
       // The stage takes the room again as the lanes leave.
-      yield* ref.beat(
+      yield ref.beat(
         "lower_queue",
         1300.ms,
         (time) => [
@@ -479,22 +475,20 @@ class HeadDropSlide extends Slide {
       // empty, the longer burst queue takes over and its rail opens up to
       // the left as the row comes in.
       ref.set(queue.traffic, _emptied);
-      yield* ref.beat(
+      yield ref.beat(
         "zoom_out",
         1300.ms,
         (time) => queue.to(_burstWideShort, time, curve: Curves.easeInOutCubic),
         marks: const {"fastest": .3, "zoom": .5},
         sounds: [Sounds.whoosh.at("zoom")],
       );
-      yield* ref.waitUntil(() => queue.isClear(ref));
-      yield* ref(
-        [
-          queue.leave(duration: Duration.zero),
-          burst.fadeIn(duration: Duration.zero),
-          burst.to(_burstWideShort, Duration.zero),
-        ].all(),
-      );
-      yield* ref.beat(
+      yield waitUntil((_) => queue.isClear(ref));
+      yield [
+        queue.leave(duration: Duration.zero),
+        burst.fadeIn(duration: Duration.zero),
+        burst.to(_burstWideShort, Duration.zero),
+      ].all();
+      yield ref.beat(
         "open_rail",
         500.ms,
         (time) => [
@@ -504,24 +498,22 @@ class HeadDropSlide extends Slide {
       );
 
       ref.set(burst.traffic, _burst);
-      yield ref(
-        Beat("pour", 2.seconds, Choreographer.wait, sounds: [Sounds.burst]),
-      );
-      yield* ref.waitUntil(() => burst.hasTaken(ref, _burst.packets));
+      yield fork(Beat("pour", 2.seconds, wait, sounds: [Sounds.burst]));
+      yield waitUntil((_) => burst.hasTaken(ref, _burst.packets));
     });
 
-    yield* ref.stage("last_survive", (ref) sync* {
+    yield ref.stage("last_survive", (ref) sync* {
       ref.plan(const Duration(seconds: 10));
       ref.say(
         "With tail drop, the first packets would make it through. But here, it's the last ones that survive.",
       );
 
       ref.set(burst.traffic, _received);
-      yield burst.cueSends(ref, sound: Sounds.blip.on);
-      yield* ref.waitUntil(() => burst.isEmpty(ref));
+      yield fork(burst.cueSends(ref, sound: Sounds.blip.on));
+      yield waitUntil((_) => burst.isEmpty(ref));
     });
 
-    yield* ref.stage("queue_sizes", (ref) sync* {
+    yield ref.stage("queue_sizes", (ref) sync* {
       ref.plan(const Duration(seconds: 16));
       ref.say(
         "And where the survivors start tells us how big the queue is. About fifteen hundred packets on the downlink, and four thousand on the uplink. So on the uplink, A.Q.M. keeps the queue at just an eighth of what it could hold.",
@@ -530,65 +522,61 @@ class HeadDropSlide extends Slide {
       // The uplink holds the 500 its queue management lets it keep.
       up.fill(ref, 5);
       ref.set(headDropUpTap.shown, 1.0);
-      yield* ref(
+      yield [
+        // The outline fits the survivors and shows the downlink's size;
+        // then the burst shrinks to make room, and the uplink comes in
+        // once the card has grown enough to hold it.
+        Beat(
+          "survivors",
+          900.ms,
+          (time) => headDropBurstRow.fit(1, time, curve: Curves.easeInOutCubic),
+          marks: const {"fastest": .5},
+          sounds: [Sounds.swish.at("fastest")],
+        ).delayed(1200.ms),
+        Beat(
+          "downlink_size",
+          400.ms,
+          (time) => headDropBurstRow.size(1, time, curve: Curves.easeOutCubic),
+          marks: const {"lands": .25},
+          sounds: [Sounds.pop.at("lands")],
+        ).delayed(3600.ms),
+        Beat(
+          "make_room",
+          1.seconds,
+          _burstBesideUp.call,
+          marks: const {"fastest": .5},
+          sounds: [Sounds.swish.at("fastest")],
+        ).delayed(4400.ms),
+        // The card's edge clips the uplink, so it comes in only once the
+        // card holds it.
         [
-          // The outline fits the survivors and shows the downlink's size;
-          // then the burst shrinks to make room, and the uplink comes in
-          // once the card has grown enough to hold it.
-          Beat(
-            "survivors",
-            900.ms,
-            (time) =>
-                headDropBurstRow.fit(1, time, curve: Curves.easeInOutCubic),
-            marks: const {"fastest": .5},
-            sounds: [Sounds.swish.at("fastest")],
-          ).delayed(1200.ms),
-          Beat(
-            "downlink_size",
-            400.ms,
-            (time) =>
-                headDropBurstRow.size(1, time, curve: Curves.easeOutCubic),
-            marks: const {"lands": .25},
-            sounds: [Sounds.pop.at("lands")],
-          ).delayed(3600.ms),
-          Beat(
-            "make_room",
-            1.seconds,
-            _burstBesideUp.call,
-            marks: const {"fastest": .5},
-            sounds: [Sounds.swish.at("fastest")],
-          ).delayed(4400.ms),
-          // The card's edge clips the uplink, so it comes in only once the
-          // card holds it.
+          _lowOfTwo(1000.ms),
           [
-            _lowOfTwo(1000.ms),
-            [
-              up.fadeIn(duration: 540.ms, curve: Curves.easeOut),
-              headDropUpName.fadeIn(duration: Duration.zero),
-              _upIn(540.ms, curve: Curves.easeOut),
-            ].all(),
-            Beat(
-              "uplink_size",
-              500.ms,
-              (time) =>
-                  headDropUpSize.fadeIn(duration: time, curve: Curves.easeOut),
-              marks: const {"lands": .3},
-              sounds: [Sounds.pop.at("lands")],
-            ).delayed(200.ms),
-          ].sequence().delayed(5600.ms),
+            up.fadeIn(duration: 540.ms, curve: Curves.easeOut),
+            headDropUpName.fadeIn(duration: Duration.zero),
+            _upIn(540.ms, curve: Curves.easeOut),
+          ].all(),
           Beat(
-            "one_eighth",
-            600.ms,
+            "uplink_size",
+            500.ms,
             (time) =>
-                headDropEighth.fadeIn(duration: time, curve: Curves.easeOut),
-            marks: const {"lands": .35},
-            sounds: [Sounds.impact.at("lands")],
-          ).delayed(10500.ms),
-        ].all(),
-      );
+                headDropUpSize.fadeIn(duration: time, curve: Curves.easeOut),
+            marks: const {"lands": .3},
+            sounds: [Sounds.pop.at("lands")],
+          ).delayed(200.ms),
+        ].sequence().delayed(5600.ms),
+        Beat(
+          "one_eighth",
+          600.ms,
+          (time) =>
+              headDropEighth.fadeIn(duration: time, curve: Curves.easeOut),
+          marks: const {"lands": .35},
+          sounds: [Sounds.impact.at("lands")],
+        ).delayed(10500.ms),
+      ].all();
     });
 
-    yield* ref.stage("drain_in_order", (ref) sync* {
+    yield ref.stage("drain_in_order", (ref) sync* {
       ref.plan(const Duration(seconds: 17));
       ref.say(
         "And this also explains that strange ending. Once we stop sending, nothing pushes packets out of the front anymore. So the drops stop, and the packets drain in order, each one waiting a little longer than the one before.",
@@ -596,32 +584,28 @@ class HeadDropSlide extends Slide {
 
       // The card shrinks back only once the uplink has gone, so its edge
       // never cuts through it.
-      yield* ref(
-        [
-          stageLow(900.ms).delayed(480.ms),
-          for (final actor in _sized)
-            actor.leave(duration: 480.ms, curve: Curves.easeIn),
-          _upOut(480.ms, curve: Curves.easeIn),
-          headDropBurstRow.leave(duration: 600.ms, curve: Curves.easeInOut),
-          Beat(
-            "number_packets",
-            1400.ms,
-            _burstAsNumbered.call,
-            marks: const {"fastest": .5},
-            sounds: [Sounds.whoosh.at("fastest")],
-          ).delayed(300.ms),
-        ].all(),
-      );
+      yield [
+        stageLow(900.ms).delayed(480.ms),
+        for (final actor in _sized)
+          actor.leave(duration: 480.ms, curve: Curves.easeIn),
+        _upOut(480.ms, curve: Curves.easeIn),
+        headDropBurstRow.leave(duration: 600.ms, curve: Curves.easeInOut),
+        Beat(
+          "number_packets",
+          1400.ms,
+          _burstAsNumbered.call,
+          marks: const {"fastest": .5},
+          sounds: [Sounds.whoosh.at("fastest")],
+        ).delayed(300.ms),
+      ].all();
       // The numbered queue left at the burst's scale; it takes over where
       // the burst now stands.
-      yield* ref(
-        [
-          burst.leave(duration: Duration.zero),
-          queue.fadeIn(duration: Duration.zero),
-          queue.to(_numbered, Duration.zero),
-        ].all(),
-      );
-      yield* ref.beat(
+      yield [
+        burst.leave(duration: Duration.zero),
+        queue.fadeIn(duration: Duration.zero),
+        queue.to(_numbered, Duration.zero),
+      ].all();
+      yield ref.beat(
         "packet_waits",
         400.ms,
         (time) => queue.stage.waitLabels(1, time),
@@ -632,36 +616,38 @@ class HeadDropSlide extends Slide {
       // below plots how long each packet that leaves had waited.
       final pushed = dropped();
       ref.set(queue.traffic, _lastPush);
-      yield queue.cueDrops(ref);
-      yield* ref.waitUntil(() => queue.hasDropped(ref, pushed + 1));
-      yield* ref.waitFor(500.ms);
+      yield fork(queue.cueDrops(ref));
+      yield waitUntil((_) => queue.hasDropped(ref, pushed + 1));
+      yield wait(500.ms);
       ref
         ..set(headDropDrainFrom, ref.read(queue.stage.pickedUp).length)
         ..set(queue.traffic, _stopped);
-      yield queue.cueSends(ref);
+      yield fork(queue.cueSends(ref));
       var plotted = ref.read(headDropDrainFrom);
-      yield ref.loopScript("points", (ref) sync* {
-        yield* ref.waitUntil(
-          () => ref.read(queue.stage.pickedUp).length > plotted,
-        );
-        plotted = ref.read(queue.stage.pickedUp).length;
-        yield* ref.beat(
-          "trace",
-          170.ms,
-          Choreographer.wait,
-          sounds: [Sounds.plot.on(plotted - ref.read(headDropDrainFrom))],
-        );
-      }, times: queue.stage.capacity);
-      yield* ref.beat(
+      yield fork(
+        ref.loop("points", (ref) sync* {
+          yield waitUntil(
+            (_) => ref.read(queue.stage.pickedUp).length > plotted,
+          );
+          plotted = ref.read(queue.stage.pickedUp).length;
+          yield ref.beat(
+            "trace",
+            170.ms,
+            wait,
+            sounds: [Sounds.plot.on(plotted - ref.read(headDropDrainFrom))],
+          );
+        }, times: queue.stage.capacity),
+      );
+      yield ref.beat(
         "wait_chart",
         500.ms,
         (time) => headDropWaits.fadeIn(duration: time, curve: Curves.easeOut),
         marks: const {"starts": .2},
         sounds: [Sounds.draw.at("starts")],
       );
-      yield* ref.waitUntil(() => queue.isClear(ref));
+      yield waitUntil((_) => queue.isClear(ref));
       // Marker 3 of the one second chart is the ending this scene explains.
-      yield* ref.beat(
+      yield ref.beat(
         "check_line",
         600.ms,
         (time) => cornerChartChecks[2](1, time, curve: Curves.easeOut),

@@ -6,7 +6,7 @@ import "package:presentor_launcher/src/studio/studio_time.dart";
 
 const _raised = Color(0xFF2A2E38);
 const _soft = Color(0xFFA3ABBC);
-const _iris = Color(0xFFC4B8FF);
+const _iris = StudioColors.accent;
 const _ink = Color(0xFF191C23);
 const _hover = Color(0xFF22252E);
 
@@ -41,7 +41,6 @@ class SoundTile extends StatefulWidget {
     this.detail,
     this.selected = false,
     this.focused = false,
-    this.lengthColor = const Color(0xFFC9CFDB),
     this.cursor = SystemMouseCursors.click,
     this.trailing,
     this.wave,
@@ -54,9 +53,6 @@ class SoundTile extends StatefulWidget {
 
   /// How long it lasts, written out.
   final String length;
-
-  /// The color of [length], such as that of a marked part.
-  final Color lengthColor;
 
   /// What the second line says, such as who made it.
   final String? detail;
@@ -132,7 +128,7 @@ class _SoundTileState extends State<SoundTile> {
             opacity: insert == null ? 1 : 0,
             child: Text(
               widget.length,
-              style: 12.0.chrome(weight: 450, color: widget.lengthColor),
+              style: 12.0.chrome(weight: 450, color: const Color(0xFFC9CFDB)),
             ),
           ),
           ?insert,
@@ -228,12 +224,7 @@ class _SoundTileState extends State<SoundTile> {
 /// The button of a [SoundTile] that places or takes its sound.
 class SoundInsert extends StatelessWidget {
   /// Creates the button, which says what it does in [message].
-  const SoundInsert({
-    required this.message,
-    required this.onTap,
-    this.icon = Icons.add_rounded,
-    super.key,
-  });
+  const SoundInsert({required this.message, required this.onTap, super.key});
 
   /// How wide and high it is.
   static const size = 28.0;
@@ -243,9 +234,6 @@ class SoundInsert extends StatelessWidget {
 
   /// Places or takes the sound.
   final VoidCallback onTap;
-
-  /// What it shows.
-  final IconData icon;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -259,7 +247,7 @@ class SoundInsert extends StatelessWidget {
         onTap: onTap,
         child: SizedBox.square(
           dimension: size,
-          child: Icon(icon, size: 19, color: _ink),
+          child: const Icon(Icons.add_rounded, size: 19, color: _ink),
         ),
       ),
     ),
@@ -437,7 +425,6 @@ class SoundPlayButton extends StatelessWidget {
     required this.playback,
     required this.selected,
     required this.onTap,
-    this.size = 28,
     super.key,
   });
 
@@ -452,9 +439,6 @@ class SoundPlayButton extends StatelessWidget {
 
   /// Plays or stops the sound.
   final VoidCallback? onTap;
-
-  /// How wide and high it is.
-  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -474,7 +458,7 @@ class SoundPlayButton extends StatelessWidget {
           canRequestFocus: false,
           onTap: onTap,
           child: SizedBox.square(
-            dimension: size,
+            dimension: 28,
             child: switch (playback) {
               SoundPlayback.silent => const Icon(
                 Icons.play_arrow_rounded,

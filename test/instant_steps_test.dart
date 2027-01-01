@@ -9,7 +9,7 @@ void main() {
     test("sets the value on the first tick", () {
       final counter = Signal<int>(() => 0, debugLabel: "counter");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(counter.set(7));
+        yield counter.set(7);
       })..tick();
 
       expect(
@@ -22,7 +22,7 @@ void main() {
     test("works for values that cannot be interpolated", () {
       final label = Signal<String?>(() => null, debugLabel: "label");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.all([label.set("done")]);
+        yield [label.set("done")].all();
       })..tick();
 
       expect(
@@ -37,9 +37,9 @@ void main() {
         for (var i = 0; i < 3; i++) Signal<int?>(() => null, debugLabel: "d$i"),
       ];
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stagger([
+        yield [
           for (final (i, digit) in digits.indexed) digit.set(i + 1),
-        ], stagger: 100.ms);
+        ].stagger(100.ms);
       })..run(150.ms);
 
       expect(
@@ -60,8 +60,8 @@ void main() {
       final first = Signal<int>(() => 0, debugLabel: "first");
       final second = Signal<double>(() => 0, debugLabel: "second");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref(first.set(1));
-        yield* ref(second(1, 100.ms, curve: Curves.linear));
+        yield first.set(1);
+        yield second(1, 100.ms, curve: Curves.linear);
       })..run(50.ms);
 
       expect(
@@ -77,11 +77,11 @@ void main() {
       final transition = TransitionProperties(debugLabel: "card");
       final moved = Matrix4.translationValues(10, 0, 0);
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
+        yield ref.stage("one", (ref) sync* {
           ref.set(transition.transform, moved);
-          yield* ref(transition.hide());
+          yield transition.hide();
         });
-        yield* ref(transition.show());
+        yield transition.show();
       })..tick();
 
       expect(
@@ -147,15 +147,15 @@ void main() {
       ];
       final transition = TransitionProperties.hidden(debugLabel: "card");
       final harness = AnimationHarness((ref) sync* {
-        yield* ref.stage("one", (ref) sync* {
-          yield* ref.stagger([
+        yield ref.stage("one", (ref) sync* {
+          yield [
             for (final (i, digit) in digits.indexed) digit.set(i + 1),
             transition.show(),
-          ], stagger: 100.ms);
+          ].stagger(100.ms);
         });
-        yield* ref.stage("two", (ref) sync* {
+        yield ref.stage("two", (ref) sync* {
           ref.reset(digits);
-          yield* ref(transition.hide());
+          yield transition.hide();
         });
       })..run(1.seconds);
 

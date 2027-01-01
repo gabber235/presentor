@@ -1,28 +1,59 @@
 import "dart:async";
 import "dart:math";
 
+import "package:collection/collection.dart";
 import "package:desktop_drop/desktop_drop.dart";
-
 import "package:flutter/gestures.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
+import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/takes.dart";
+import "package:presentor_launcher/src/playback_meter.dart";
+import "package:presentor_launcher/src/studio/code_sound.dart";
+import "package:presentor_launcher/src/studio/file_size.dart";
+import "package:presentor_launcher/src/studio/sound_search.dart";
+import "package:presentor_launcher/src/studio/studio_as_saved.dart";
 import "package:presentor_launcher/src/studio/studio_audio_files.dart";
+import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
 import "package:presentor_launcher/src/studio/studio_browser.dart";
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_export.dart"
     show showStudioExport;
+import "package:presentor_launcher/src/studio/studio_key_names.dart";
+import "package:presentor_launcher/src/studio/studio_selection.dart";
+import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_sound_chooser.dart";
 import "package:presentor_launcher/src/studio/studio_switch.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
 import "package:presentor_launcher/src/studio/studio_timeline_view.dart";
 import "package:presentor_launcher/src/studio/studio_watch.dart";
 import "package:presentor_launcher/src/studio/studio_wave_painter.dart";
+import "package:presentor_launcher/src/studio/take_controller.dart";
+import "package:presentor_launcher/src/studio/take_outcome_fields.dart";
+import "package:presentor_launcher/src/studio/take_picture.dart";
+import "package:presentor_launcher/src/studio/take_store.dart";
+import "package:presentor_launcher/src/studio/talk_code.dart";
+import "package:presentor_launcher/src/studio/typed_dialog.dart";
 
+part "studio_clip_fields.dart";
+part "studio_conflict_panel.dart";
 part "studio_inspector.dart";
+part "studio_key_hints.dart";
 part "studio_note_panel.dart";
+part "studio_settings.dart";
+part "studio_sound_fields.dart";
+part "studio_text_fields.dart";
+part "studio_top_bar.dart";
+part "studio_version_value.dart";
+part "take_inspector.dart";
+part "take_list.dart";
+part "take_outcome_editor.dart";
+part "take_timeline.dart";
+part "take_workspace.dart";
 
 /// The launcher's studio for one talk: a top bar with the talk's name
 /// and what another process changed last, the slide at the playhead
@@ -45,11 +76,20 @@ class StudioScreen extends StatefulWidget {
   const StudioScreen({
     required this.controller,
     required this.onClose,
+    this.onPerform,
+    this.showTakes = false,
     super.key,
   });
 
   /// The studio's state.
   final StudioController controller;
+
+  /// Leaves the studio and records the performance that follows as a take,
+  /// or null where that cannot be done.
+  final VoidCallback? onPerform;
+
+  /// Whether the studio opens on the takes, such as after one was recorded.
+  final bool showTakes;
 
   /// Leaves the studio.
   final VoidCallback onClose;
@@ -57,6 +97,15 @@ class StudioScreen extends StatefulWidget {
   @override
   State<StudioScreen> createState() => _StudioScreenState();
 }
+
+/// What the inspector shows the fields of: a visit of a performance, or what is
+/// selected in the talk, or null for the talk itself.
+typedef _Place = ({
+  String? take,
+  String? visit,
+  StudioItem? item,
+  bool isInWaveform,
+});
 
 class _StudioScreenState extends State<StudioScreen>
     with SingleTickerProviderStateMixin {
@@ -78,23 +127,168 @@ class _StudioScreenState extends State<StudioScreen>
 
   StudioController get _studio => widget.controller;
 
+  late final VoidCallback _unguard;
+
   @override
   void initState() {
     super.initState();
+    _unguard = ControlGuard.install();
     _studio.addListener(_changed);
+    _studio.takes?.addListener(_showUnsettled);
+    if (widget.showTakes) unawaited(_studio.takes?.refresh());
+  }
+
+  late bool _inTakes = widget.showTakes && _studio.takes != null;
+
+  final _browserMemory = BrowserMemory();
+
+  int _asksAboutText = 0;
+
+  /// What the fields of the inspector are about.
+  _Place get _place {
+    final takes = _inTakes ? _studio.takes : null;
+    if (takes != null) {
+      return (
+        take: takes.opened?.take.id,
+        visit: takes.selectedVisit,
+        item: null,
+        isInWaveform: false,
+      );
+    }
+    return (
+      take: null,
+      visit: null,
+      item: _studio.selected,
+      isInWaveform: _studio.waveform != null,
+    );
+  }
+
+  /// Where a field of the inspector is, for what is typed in it.
+  TypedPlace get _typedPlace {
+    final place = _place;
+    return (
+      name: _nameOf(place),
+      isThere: () => _isThere(place),
+      show: () => _goTo(place),
+    );
+  }
+
+  TakeSegment? _partOf(_Place place) => _studio.takes?.resolved.segments
+      .firstWhereOrNull((part) => part.visit.id == place.visit);
+
+  String? _nameOf(_Place place) => _studio.nameOfItem(
+    place.take == null
+        ? place.item
+        : switch (_partOf(place)) {
+            final part? => SelectedStage(part.visit.key),
+            null => null,
+          },
+  );
+
+  bool _isThere(_Place place) => place.take == null
+      ? _studio.holds(place.item)
+      : _studio.takes?.opened?.take.id != place.take || _partOf(place) != null;
+
+  void _goTo(_Place place) {
+    final takes = place.take == null ? null : _studio.takes;
+    setState(() => _inTakes = takes != null);
+    if (takes != null) {
+      unawaited(_goToVisit(takes, place.take!, place.visit));
+      return;
+    }
+    _studio.select(place.item);
+    if (place.isInWaveform) _studio.openWaveform();
+  }
+
+  Future<void> _goToVisit(StudioTakes takes, String take, String? visit) async {
+    if (takes.opened?.take.id != take) await takes.open(take);
+    if (takes.opened?.take.id == take) takes.select(visit: visit);
+  }
+
+  /// Shows the field [text] was typed in, if it is still there.
+  void _showUnread(UnreadField text) {
+    _openUnread(text);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bringIntoView(text);
+    });
+  }
+
+  final _unreadCards = GlobalKey();
+
+  /// Shows what is asked about the texts that do not read, with the first of
+  /// them open below it.
+  void _askAboutUnread() {
+    _openUnread(_studio.unreadTexts.first);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final cards = _unreadCards.currentContext;
+      if (cards == null) return;
+      unawaited(Scrollable.ensureVisible(cards, duration: 180.ms));
+    });
+  }
+
+  void _openUnread(UnreadField text) {
+    setState(() {
+      _showInspector = true;
+      if (text.field is StudioControl) _inTakes = false;
+      if (MediaQuery.sizeOf(context).width < 900) _browser = false;
+    });
+    _studio.showUnread(text);
+  }
+
+  void _bringIntoView(UnreadField text) {
+    void visit(Element element) {
+      if (element.widget case KnobEntry(
+        :final edit,
+      ) when identical(edit.unread?[edit.spoken], text.unread)) {
+        unawaited(Scrollable.ensureVisible(element, duration: 180.ms));
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+  }
+
+  /// Shows the performance whose edits hold up leaving the studio.
+  void _showUnsettled() {
+    if (_inTakes || !(_studio.takes?.asksToSettle ?? false)) return;
+    setState(() => _inTakes = true);
+  }
+
+  /// Does [then], which leaves the studio, once nothing would be lost by it.
+  Future<void> _leave(VoidCallback then) async {
+    if (await _studio.settle() && mounted) then();
+  }
+
+  void _toggleTakes() {
+    final takes = _studio.takes;
+    if (takes == null || _studio.recording) return;
+    if (_studio.playing) _studio.togglePlay();
+    _studio.stopPreview();
+    if (takes.playing) takes.togglePlay();
+    setState(() => _inTakes = !_inTakes);
+    _focus.requestFocus();
+    if (_inTakes) unawaited(takes.refresh());
   }
 
   @override
   void didUpdateWidget(StudioScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller == widget.controller) return;
-    oldWidget.controller.removeListener(_changed);
-    widget.controller.addListener(_changed);
+    oldWidget.controller
+      ..removeListener(_changed)
+      ..takes?.removeListener(_showUnsettled);
+    widget.controller
+      ..addListener(_changed)
+      ..takes?.addListener(_showUnsettled);
   }
 
   @override
   void dispose() {
-    _studio.removeListener(_changed);
+    _studio
+      ..removeListener(_changed)
+      ..takes?.removeListener(_showUnsettled);
+    _unguard();
     _ticker.dispose();
     _focus.dispose();
     _clockFocus.dispose();
@@ -109,6 +303,37 @@ class _StudioScreenState extends State<StudioScreen>
     }
     if (!ticking && _ticker.isActive) _ticker.stop();
     setState(_showNote);
+    final asks = _studio.asksAboutText;
+    final isAsked = asks > _asksAboutText;
+    _asksAboutText = asks;
+    if (isAsked) _askAboutUnread();
+  }
+
+  final _conflicts = GlobalKey();
+
+  /// Shows what there is to choose, in the inspector.
+  void _openConflicts() {
+    final conflict = _studio.openConflict;
+    if (conflict == null) return;
+    if (_inTakes) _toggleTakes();
+    _studio.closeWaveform();
+    _openInspector();
+    _studio.openToChoose(conflict);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final panel = _conflicts.currentContext;
+      if (panel == null) return;
+      unawaited(Scrollable.ensureVisible(panel, duration: 180.ms));
+    });
+  }
+
+  /// Shows what there is to change where nothing is selected.
+  void _openInspector() {
+    _studio.select(null);
+    _focus.requestFocus();
+    setState(() {
+      _showInspector = true;
+      if (MediaQuery.sizeOf(context).width < 900) _browser = false;
+    });
   }
 
   StudioItem? _lastSelected;
@@ -170,7 +395,11 @@ class _StudioScreenState extends State<StudioScreen>
     child: Stack(
       fit: StackFit.expand,
       children: [
-        StudioBrowser(studio: _studio, onImport: _import),
+        StudioBrowser(
+          studio: _studio,
+          onImport: _import,
+          memory: _browserMemory,
+        ),
         if (_hovering)
           ColoredBox(
             color: const Color(0xE6191C23),
@@ -188,8 +417,9 @@ class _StudioScreenState extends State<StudioScreen>
     final stage = _studio.selectedStage;
     if (stage == null) return;
     final voice = _studio.voiceOf(stage.key);
+    final seen = _studio.seen;
     if (voice != null && !await _confirmReplace(stage.key, voice)) return;
-    await _studio.startRecording(stage.key);
+    await seen.edit(() => _studio.startRecording(stage.key));
   }
 
   final _timeline = GlobalKey();
@@ -223,6 +453,7 @@ class _StudioScreenState extends State<StudioScreen>
         event.logicalKey != LogicalKeyboardKey.escape) {
       return KeyEventResult.ignored;
     }
+    if (_inTakes) return _onTakeKey(_studio.takes!, event);
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final command =
         HardwareKeyboard.instance.isControlPressed ||
@@ -277,7 +508,7 @@ class _StudioScreenState extends State<StudioScreen>
       case LogicalKeyboardKey.keyN when event is KeyDownEvent:
         _studio.toggleSnap();
       case LogicalKeyboardKey.keyS when event is KeyDownEvent:
-        widget.onClose();
+        unawaited(_leave(widget.onClose));
       case LogicalKeyboardKey.space when event is KeyDownEvent:
         if (_studio.listening) {
           _studio.stopPreview();
@@ -314,6 +545,57 @@ class _StudioScreenState extends State<StudioScreen>
     return KeyEventResult.handled;
   }
 
+  /// The keys while the takes are shown.
+  KeyEventResult _onTakeKey(StudioTakes takes, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final isPress = event is KeyDownEvent;
+    if (isPress && event.logicalKey == LogicalKeyboardKey.keyS) {
+      unawaited(_leave(widget.onClose));
+      return KeyEventResult.handled;
+    }
+    if (isPress && event.logicalKey == LogicalKeyboardKey.escape) {
+      takes.selectedVisit == null && takes.selectedOutcome == null
+          ? _toggleTakes()
+          : takes.select();
+      return KeyEventResult.handled;
+    }
+    if (takes.opened == null) return KeyEventResult.ignored;
+    final shift = keyboard.isShiftPressed;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.space when isPress:
+        takes.togglePlay();
+      case LogicalKeyboardKey.arrowLeft when shift:
+        takes.jumpVisit(forward: false);
+      case LogicalKeyboardKey.arrowRight when shift:
+        takes.jumpVisit(forward: true);
+      case LogicalKeyboardKey.arrowLeft:
+        takes.stepFrame(-1);
+      case LogicalKeyboardKey.arrowRight:
+        takes.stepFrame(1);
+      case LogicalKeyboardKey.home:
+        takes.seek(Duration.zero);
+      case LogicalKeyboardKey.end:
+        takes.seek(takes.resolved.length);
+      case LogicalKeyboardKey.keyI when isPress:
+        takes.trimToPlayhead(start: true);
+      case LogicalKeyboardKey.keyO when isPress:
+        takes.trimToPlayhead(start: false);
+      case LogicalKeyboardKey.delete || LogicalKeyboardKey.backspace
+          when isPress:
+        takes.removeSelected();
+      case LogicalKeyboardKey.keyZ when shift && isPress:
+        takes.redo();
+      case LogicalKeyboardKey.keyZ when isPress:
+        takes.undo();
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     return FocusScope(
@@ -332,15 +614,21 @@ class _StudioScreenState extends State<StudioScreen>
                 StudioWatch(
                   shows: (
                     _studio,
-                    (_studio.error, _studio.toast),
+                    (_studio.error, _studio.toast, _studio.brokenFile),
                     (_studio.importStatus, _studio.importFile),
-                    (_studio.recording, _studio.importing),
+                    (_studio.recording, _studio.savingVoice, _studio.importing),
                     (_studio.canUndo, _studio.canRedo),
+                    _studio.conflictCount,
                     (_showBrowser, _showTimeline, _inspectorVisible),
+                    _inTakes,
                   ),
                   builder: () => _TopBar(
                     studio: _studio,
-                    onClose: widget.onClose,
+                    onClose: () => unawaited(_leave(widget.onClose)),
+                    onSettings: _studio.hasControls ? _openInspector : null,
+                    onConflicts: _openConflicts,
+                    onTakes: _studio.takes == null ? null : _toggleTakes,
+                    inTakes: _inTakes,
                     panels: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -378,11 +666,33 @@ class _StudioScreenState extends State<StudioScreen>
                     ),
                   ),
                 ),
-                Expanded(child: LayoutBuilder(builder: _workspace)),
-                if (!_inspectorVisible && _studio.placement != null)
-                  _ClipStrip(studio: _studio, placed: _studio.placement!)
-                else
-                  _KeyHints(studio: _studio),
+                if (_studio.takes case final takes? when _inTakes) ...[
+                  Expanded(
+                    child: _TakeWorkspace(
+                      studio: _studio,
+                      takes: takes,
+                      onPerform: switch (widget.onPerform) {
+                        null => null,
+                        final perform => () => unawaited(_leave(perform)),
+                      },
+                      onFilm:
+                          _studio.talkId == null ||
+                              _studio.workspacePath == null
+                          ? null
+                          : () => unawaited(
+                              showStudioExport(context, _studio, take: true),
+                            ),
+                      onLeaveField: _focus.requestFocus,
+                    ),
+                  ),
+                  const _TakeKeyHints(),
+                ] else ...[
+                  Expanded(child: LayoutBuilder(builder: _workspace)),
+                  if (!_inspectorVisible && _studio.placement != null)
+                    _ClipStrip(studio: _studio, placed: _studio.placement!)
+                  else
+                    _KeyHints(studio: _studio),
+                ],
               ],
             ),
           ),
@@ -414,7 +724,10 @@ class _StudioScreenState extends State<StudioScreen>
                   width: _browserWidth
                       .clamp(240, min(360, max(240, size.maxWidth * .42)))
                       .toDouble(),
-                  child: RepaintBoundary(child: _audioBrowser()),
+                  child: AsSaved(
+                    studio: _studio,
+                    child: RepaintBoundary(child: _audioBrowser()),
+                  ),
                 ),
                 _PanelDivider(
                   key: const ValueKey("resize_audio"),
@@ -427,9 +740,16 @@ class _StudioScreenState extends State<StudioScreen>
                 ),
               ],
               Expanded(
-                child: StudioWatch(
-                  shows: (_studio, _studio.play, _SlideView.moment(_studio)),
-                  builder: () => _SlideView(studio: _studio),
+                child: AsSaved(
+                  studio: _studio,
+                  child: StudioWatch(
+                    shows: (
+                      _studio,
+                      _studio.picture,
+                      _SlideView.moment(_studio),
+                    ),
+                    builder: () => _SlideView(studio: _studio),
+                  ),
                 ),
               ),
               if (_inspectorVisible) ...[
@@ -444,7 +764,11 @@ class _StudioScreenState extends State<StudioScreen>
                 SizedBox(
                   width: width(),
                   child: RepaintBoundary(
-                    child: _Inspector(studio: _studio, onRecord: _record),
+                    child: _Inspector(
+                      studio: _studio,
+                      onRecord: _record,
+                      conflicts: _conflicts,
+                    ),
                   ),
                 ),
               ],
@@ -484,7 +808,7 @@ class _PanelToggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final timeline = name == "timeline";
-    final color = visible ? const Color(0xFFC4B8FF) : ChromeColors.muted;
+    final color = visible ? StudioColors.accent : ChromeColors.muted;
     return Tooltip(
       message: "${visible ? "Hide" : "Show"} $name",
       child: Semantics(
@@ -580,215 +904,13 @@ class _PanelDividerState extends State<_PanelDivider> {
   }
 }
 
-class _TopBar extends StatelessWidget {
-  const _TopBar({
-    required this.studio,
-    required this.onClose,
-    required this.panels,
-  });
-
-  final Widget panels;
-
-  final StudioController studio;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) {
-    final toast = studio.toast;
-    final error = studio.error;
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: ChromeColors.line)),
-      ),
-      child: Row(
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * .22,
-            ),
-            child: Text(
-              studio.deck.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: 16.0.chrome(weight: 650),
-            ),
-          ),
-          const SizedBox(width: 16),
-          _ChromeButton(
-            key: const ValueKey("studio_toggle"),
-            label: "Studio",
-            icon: Icons.chevron_left_rounded,
-            onPressed: onClose,
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: studio.importStatus != null
-                  ? _ImportProgress(
-                      status: studio.importStatus!,
-                      file: studio.importFile,
-                    )
-                  : switch ((error, toast)) {
-                      (final error?, _) => _Toast(
-                        key: const ValueKey("studio_error"),
-                        text: error,
-                        color: ChromeColors.ink,
-                      ),
-                      (_, final toast?) => _Toast(
-                        key: const ValueKey("studio_toast"),
-                        text: toast,
-                        color: const Color(0xFF464260),
-                      ),
-                      _ => const SizedBox(),
-                    },
-            ),
-          ),
-          if (studio.recording) ...[
-            const Icon(Icons.fiber_manual_record, color: ChromeColors.ink),
-            const SizedBox(width: 6),
-            Text("Recording", style: 14.0.chrome(color: ChromeColors.ink)),
-            const SizedBox(width: 16),
-          ],
-          if (MediaQuery.sizeOf(context).width >= 760) ...[
-            IconButton(
-              tooltip: "Undo (Z)",
-              icon: const Icon(Icons.undo_rounded, size: 18),
-              color: ChromeColors.text,
-              disabledColor: ChromeColors.line,
-              onPressed: studio.canUndo && !studio.recording
-                  ? studio.undo
-                  : null,
-            ),
-            IconButton(
-              tooltip: "Redo (Shift Z)",
-              icon: const Icon(Icons.redo_rounded, size: 18),
-              color: ChromeColors.text,
-              disabledColor: ChromeColors.line,
-              onPressed: studio.canRedo && !studio.recording
-                  ? studio.redo
-                  : null,
-            ),
-            const SizedBox(
-              height: 18,
-              child: VerticalDivider(width: 20, color: ChromeColors.line),
-            ),
-          ],
-          panels,
-          if (studio.talkId != null && studio.workspacePath != null) ...[
-            const SizedBox(width: 14),
-            _ChromeButton(
-              key: const ValueKey("studio_export"),
-              label: "Export",
-              on: true,
-              icon: Icons.ios_share_rounded,
-              onPressed: studio.recording || studio.importing
-                  ? null
-                  : () {
-                      if (studio.playing) studio.togglePlay();
-                      studio.stopPreview();
-                      unawaited(showStudioExport(context, studio));
-                    },
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ImportProgress extends StatelessWidget {
-  const _ImportProgress({required this.status, required this.file});
-  final String status;
-  final String? file;
-
-  @override
-  Widget build(BuildContext context) {
-    final name = file;
-    final dot = name?.lastIndexOf(".") ?? -1;
-    final title = name == null
-        ? null
-        : audioTitle(dot > 0 ? name.substring(0, dot) : name);
-    return Tooltip(
-      message: name ?? status,
-      child: LayoutBuilder(
-        builder: (context, box) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (box.maxWidth >= 18)
-              const SizedBox.square(
-                dimension: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Color(0xFFC4B8FF),
-                ),
-              ),
-            if (box.maxWidth >= 64) ...[
-              const SizedBox(width: 9),
-              Flexible(
-                child: Text(
-                  status,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: 13.0.chrome(weight: 550),
-                ),
-              ),
-              if (title != null && box.maxWidth >= 260) ...[
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: 13.0.chrome(color: ChromeColors.muted),
-                  ),
-                ),
-              ],
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Toast extends StatelessWidget {
-  const _Toast({required this.text, required this.color, super.key});
-
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.22),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Tooltip(
-          message: text,
-          child: Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: 13.0.chrome(weight: 550),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ChromeButton extends StatelessWidget {
+class _ChromeButton extends StatefulWidget {
   const _ChromeButton({
     required this.label,
     required this.onPressed,
     this.icon,
     this.on = false,
+    this.tint = const Color(0xFFB9AFFF),
     this.dense = false,
     super.key,
   });
@@ -796,23 +918,48 @@ class _ChromeButton extends StatelessWidget {
   final String label;
   final IconData? icon;
   final bool on;
+
+  /// The fill while it is [on].
+  final Color tint;
   final bool dense;
   final VoidCallback? onPressed;
 
   @override
+  State<_ChromeButton> createState() => _ChromeButtonState();
+}
+
+class _ChromeButtonState extends State<_ChromeButton> {
+  bool _ringed = false;
+
+  void _focused(bool focused) => setState(
+    () => _ringed =
+        focused &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional,
+  );
+
+  @override
   Widget build(BuildContext context) {
+    final _ChromeButton(:label, :icon, :on, :tint, :dense, :onPressed) = widget;
     final ink = onPressed == null
         ? ChromeColors.muted
         : on
         ? const Color(0xFF14171D)
         : ChromeColors.text;
     return Material(
-      color: on && onPressed != null
-          ? const Color(0xFFB9AFFF)
-          : const Color(0xFF2C303A),
-      borderRadius: BorderRadius.circular(8),
+      color: on && onPressed != null ? tint : StudioColors.field,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: _ringed
+            ? const BorderSide(
+                color: ChromeColors.text,
+                width: 2,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              )
+            : BorderSide.none,
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
+        onFocusChange: _focused,
         onTap: onPressed,
         child: Padding(
           padding: EdgeInsets.symmetric(
@@ -827,7 +974,9 @@ class _ChromeButton extends StatelessWidget {
                 Icon(icon, size: 17, color: ink),
                 const SizedBox(width: 4),
               ],
-              Text(label, style: 13.0.chrome(weight: 600, color: ink)),
+              Flexible(
+                child: Text(label, style: 13.0.chrome(weight: 600, color: ink)),
+              ),
             ],
           ),
         ),
@@ -845,7 +994,7 @@ class _SlideView extends StatelessWidget {
   static (PresentationPosition, Duration)? moment(StudioController studio) {
     final shown = studio.shown;
     if (shown == null) return null;
-    return (shown.stage.position, Animator.onFrame(shown.within));
+    return (shown.stage.position, shown.within.onFrame);
   }
 
   @override
@@ -871,8 +1020,13 @@ class _SlideView extends StatelessWidget {
                   position.slide,
                   stage: position.stage,
                   time: time,
-                  playthrough: studio.play,
-                  slice: StudioController.pictureSlice,
+                  playthrough: studio.picture,
+                  slice: studio.picture == studio.play
+                      ? StudioController.pictureSlice
+                      : StudioController.slice,
+                  overlay: studio.hasControls
+                      ? _SlideHandles(studio: studio)
+                      : null,
                 ),
               ),
             ),
@@ -904,7 +1058,7 @@ class _ReplaceDialog extends StatelessWidget {
               Text("Replace the voice?", style: 17.0.chrome(weight: 650)),
               const SizedBox(height: 10),
               Text(
-                "$stage has the voice ${voice.talkSound?.name}. A new take takes "
+                "$stage has the voice ${voice.talkSound?.name}. A new recording takes "
                 "its place; its sound stays in the studio until a prune, "
                 "and undo brings it back.",
                 style: 14.0.chrome(color: ChromeColors.muted),
@@ -921,7 +1075,7 @@ class _ReplaceDialog extends StatelessWidget {
                   const SizedBox(width: 8),
                   _ChromeButton(
                     key: const ValueKey("replace_confirm"),
-                    label: "Record a new take",
+                    label: "Record voice",
                     on: true,
                     onPressed: () => Navigator.of(context).pop(true),
                   ),
@@ -929,104 +1083,6 @@ class _ReplaceDialog extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KeyHints extends StatelessWidget {
-  const _KeyHints({required this.studio});
-  final StudioController studio;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: ChromeColors.line)),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Wrap(
-          spacing: 18,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            const ChromeKeyHint(keys: ["Space"], label: "play / stop"),
-            ChromeKeyHint(
-              keys: const ["M"],
-              label: switch (studio.placements.length) {
-                _ when studio.playing => "note",
-                0 => "note",
-                1 => "note on this sound",
-                final count => "note on these $count sounds",
-              },
-            ),
-            if (studio.notes.isNotEmpty)
-              ChromeKeyHint(
-                keys: const ["Shift", "M"],
-                label: studio.notesToCheck.isEmpty
-                    ? "next note"
-                    : "next answer",
-              ),
-            if (studio.selected is SelectedClips) ...const [
-              ChromeKeyHint(keys: ["Shift", "click"], label: "add or drop one"),
-              ChromeKeyHint(keys: ["Del"], label: "remove all"),
-            ] else if (studio.placement case final p?) ...[
-              if (studio.waveform == null)
-                const ChromeKeyHint(
-                  keys: ["Shift", "click"],
-                  label: "select more",
-                ),
-              if (studio.waveform == null && !p.clip.track.onePerKey)
-                const ChromeKeyHint(
-                  keys: ["Shift", "drag"],
-                  label: "link to a sound",
-                ),
-              if (studio.canSplit)
-                ChromeKeyHint(
-                  keys: [
-                    if (Theme.of(context).platform == TargetPlatform.macOS)
-                      "Cmd"
-                    else
-                      "Ctrl",
-                    "B",
-                  ],
-                  label: "split",
-                ),
-              if (studio.canLift)
-                const ChromeKeyHint(keys: ["Del"], label: "lift range"),
-              if (studio.waveform != null)
-                const ChromeKeyHint(keys: ["Esc"], label: "back"),
-            ] else if (studio.selectedStage != null) ...const [
-              ChromeKeyHint(
-                keys: ["Shift", "drag end"],
-                label: "keep the rest in place",
-              ),
-              ChromeKeyHint(keys: ["R"], label: "record"),
-            ] else ...[
-              const ChromeKeyHint(keys: ["G"], label: "go to time"),
-              const ChromeKeyHint(keys: ["I", "O"], label: "mark range"),
-              ChromeKeyHint(
-                keys: [
-                  if (Theme.of(context).platform == TargetPlatform.macOS)
-                    "Option"
-                  else
-                    "Alt",
-                  "scroll",
-                ],
-                label: "row height",
-              ),
-            ],
-            if (studio.waveform != null)
-              const ChromeKeyHint(keys: [",", "."], label: "slip 10 ms")
-            else if (studio.selected != null)
-              const ChromeKeyHint(keys: [",", "."], label: "nudge 10 ms"),
-            if (studio.canUndo) const ChromeKeyHint(keys: ["Z"], label: "undo"),
-            if (studio.canRedo)
-              const ChromeKeyHint(keys: ["Shift", "Z"], label: "redo"),
-          ],
         ),
       ),
     );

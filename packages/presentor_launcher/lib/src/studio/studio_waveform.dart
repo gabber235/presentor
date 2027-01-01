@@ -16,6 +16,7 @@ class _SourceView extends StatefulWidget {
 
 class _SourceViewState extends State<_SourceView> {
   PlacedClip? _base;
+  late SeenTalk _seen;
   ClipField? _edge;
   double _origin = 0;
   double _scale = 1;
@@ -114,9 +115,8 @@ class _SourceViewState extends State<_SourceView> {
     final part = p.part;
     final studio = widget.studio;
     final color = switch (p.clip.track) {
-      ClipTrack.narration || ClipTrack.voice => const Color(0xFF75DFCA),
-      ClipTrack.music => const Color(0xFF98B8FF),
-      _ => const Color(0xFFFFBF78),
+      ClipTrack.sound || ClipTrack.pick => StudioColors.problem,
+      final track => track.tint,
     };
     final length = max(1, p.sound.length.inMicroseconds);
     return ColoredBox(
@@ -130,7 +130,7 @@ class _SourceViewState extends State<_SourceView> {
               children: [
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFC4B8FF),
+                    foregroundColor: StudioColors.accent,
                   ),
                   onPressed: studio.closeWaveform,
                   icon: const Icon(Icons.chevron_left_rounded),
@@ -242,6 +242,7 @@ class _SourceViewState extends State<_SourceView> {
                           return;
                         }
                         _base = p;
+                        _seen = studio.seen;
                       },
                       onHorizontalDragUpdate: (d) {
                         if (_panOrigin case final start?) {
@@ -258,14 +259,16 @@ class _SourceViewState extends State<_SourceView> {
                         final delta =
                             ((d.globalPosition.dx - _origin) / width * span)
                                 .microseconds;
-                        studio.preview(
-                          delta == Duration.zero
-                              ? null
-                              : studio.sourceEdit(
-                                  original,
-                                  _edge == null ? -delta : delta,
-                                  _edge,
-                                ),
+                        _seen.edit(
+                          () => studio.preview(
+                            delta == Duration.zero
+                                ? null
+                                : studio.sourceEdit(
+                                    original,
+                                    _edge == null ? -delta : delta,
+                                    _edge,
+                                  ),
+                          ),
                         );
                       },
                       onHorizontalDragEnd: (_) {

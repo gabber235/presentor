@@ -2,6 +2,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/style.dart";
 import "package:starlink/sky/tile_planet.dart";
+import "package:starlink/sky/title_controls.dart";
 import "package:starlink/sky/title_planet.dart";
 
 /// Seconds of sky time, which every moving part of the planet follows.
@@ -25,11 +26,14 @@ class TitleSlide extends Slide {
   bool get hasFooter => false;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("title", (ref) sync* {
+  List<StudioControl> get controls => titleControls;
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("title", (ref) sync* {
       ref.plan(const Duration(seconds: 12));
       ref.say("Today's paper is Dissecting the Starlink.");
-      ref.set(skyTime.speed, 1.0);
+      ref.set(skyTime.speed, ref.read(skySpeed));
     });
   }
 
@@ -44,19 +48,21 @@ class _Title extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => LayoutBuilder(
     builder: (context, constraints) {
       final scale = constraints.maxWidth / skyCanvas.width;
+      final place = ref.watch(titlePlace) * scale;
       return Stack(
         children: [
           Positioned.fill(
             child: CustomPaint(
               painter: TitlePlanetPainter(
-                time: ref.watch(skyTime),
+                time: ref.watch(skyTime) + ref.watch(skyStart),
                 look: SkyLook.of(context),
+                sun: titleSun(ref),
               ),
             ),
           ),
           Positioned(
-            left: 134 * scale,
-            top: 300 * scale,
+            left: place.dx,
+            top: place.dy,
             width: (textRight - 134) * scale,
             child: const TitleWords(),
           ),
@@ -67,11 +73,11 @@ class _Title extends ConsumerWidget {
 }
 
 /// The title's words, which scene 2 also shows as they lift away.
-class TitleWords extends StatelessWidget {
+class TitleWords extends ConsumerWidget {
   const TitleWords({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final slide = context.slide;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -85,22 +91,21 @@ class TitleWords extends StatelessWidget {
           ),
         ),
         SizedBox(height: slide.spacing.md),
-        Text(
-          "Dissecting\nthe Starlink",
-          style: slide.display.copyWith(height: 1.02),
-        ),
+        Text(ref.watch(titleText), style: slide.display.copyWith(height: 1.02)),
         SizedBox(height: slide.spacing.md),
         Text(
           "Queuing and flow dynamics in the Starlink network",
           style: slide.subtitle.copyWith(color: slide.muted),
         ),
         SizedBox(height: slide.spacing.lg),
-        Text("Hendrik Cech · Nitinder Mohan · Jörg Ott", style: slide.body),
-        SizedBox(height: slide.spacing.xl),
-        Text(
-          "Made with Presentor",
-          style: slide.code.copyWith(color: slide.muted),
-        ),
+        Text(authorsLine(ref.watch(titleAuthors)), style: slide.body),
+        if (ref.watch(titleCredit)) ...[
+          SizedBox(height: slide.spacing.xl),
+          Text(
+            "Made with Presentor",
+            style: slide.code.copyWith(color: slide.muted),
+          ),
+        ],
       ],
     );
   }

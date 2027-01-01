@@ -1,5 +1,6 @@
 import "dart:convert";
 
+import "package:collection/collection.dart";
 import "package:presentor_timing/src/durations.dart";
 import "package:presentor_timing/src/overrides.dart";
 import "package:presentor_timing/src/script_key.dart";
@@ -58,7 +59,7 @@ enum StudioKind {
   /// The line of a report that says no play reaches [keys] for [setting],
   /// such as `no stage has the key Launch/lifoff for its hold`.
   String unreached(StudioSetting setting, List<String> keys) => switch (this) {
-    knob => "no slide shown reads the knob ${keys.join(", ")}",
+    knob => "no slide shown reads ${keys.join(", ")}",
     _ => "no $name has the key ${keys.join(", ")} for its ${setting.name}",
   };
 }
@@ -84,8 +85,10 @@ enum StudioValue {
   /// [fastest], stored as a number and written as `1.5x` or `1.5`.
   factor,
 
-  /// A JSON value, such as the number, text or switch of a knob, stored as
-  /// its JSON text and written as JSON, or as plain text for a string.
+  /// A JSON value, such as the number, text or switch of a knob, or the list
+  /// or map of one with several parts, stored as its JSON text and written
+  /// as JSON, or as plain text for a string. A list or map a deck plays with
+  /// compares by what it holds ([held]).
   json,
 
   /// Text that is not empty, such as a key, an id or a hash, stored and
@@ -122,11 +125,15 @@ enum StudioValue {
     offset => value is Duration,
     decibels => value is double && value.isFinite,
     factor => value is double && value >= slowest && value <= fastest,
-    json => value is num || value is String || value is bool,
+    json => _isJson(value),
     label => value is String && value.isNotEmpty,
     flag => value is bool,
     raw => true,
   };
+
+  /// [value] as an [Overrides] keeps it: a list or map as one that cannot
+  /// change and is equal to another that holds the same.
+  Object held(Object value) => this == json ? value.frozen : value;
 
   /// The value [text] gives, as a deck plays it.
   ///
@@ -193,10 +200,21 @@ enum StudioValue {
     _ => throw FormatException('"$text" is no switch; write it as yes or no'),
   };
 
+  static bool _isJson(Object? value) => switch (value) {
+    final num number => number.isFinite,
+    String() || bool() => true,
+    final List<Object?> list => list.every(_isJsonOrNull),
+    final Map<Object?, Object?> map =>
+      map.keys.every((key) => key is String) && map.values.every(_isJsonOrNull),
+    _ => false,
+  };
+
+  static bool _isJsonOrNull(Object? value) => value == null || _isJson(value);
+
   static Object? _decoded(String text) {
     try {
       final value = jsonDecode(text);
-      return value is num || value is String || value is bool ? value : null;
+      return value == null ? null : (value as Object).frozen;
     } on FormatException {
       return null;
     }
@@ -257,6 +275,45 @@ enum StudioValue {
 
   static String _number(double value) =>
       value == value.roundToDouble() ? "${value.round()}" : "$value";
+}
+
+const _jsonEquality = DeepCollectionEquality();
+
+extension on Object {
+  /// This, with every list and map of JSON in it one that cannot change and
+  /// compares by what it holds.
+  Object get frozen => switch (this) {
+    _JsonList() || _JsonMap() => this,
+    final List<Object?> list => _JsonList([
+      for (final item in list) item?.frozen,
+    ]),
+    final Map<Object?, Object?> map => _JsonMap({
+      for (final MapEntry(:key, :value) in map.entries) "$key": value?.frozen,
+    }),
+    _ => this,
+  };
+}
+
+final class _JsonList extends UnmodifiableListView<Object?> {
+  _JsonList(super.source);
+
+  @override
+  bool operator ==(Object other) =>
+      other is List<Object?> && _jsonEquality.equals(this, other);
+
+  @override
+  int get hashCode => _jsonEquality.hash(this);
+}
+
+final class _JsonMap extends UnmodifiableMapView<String, Object?> {
+  _JsonMap(super.map);
+
+  @override
+  bool operator ==(Object other) =>
+      other is Map<Object?, Object?> && _jsonEquality.equals(this, other);
+
+  @override
+  int get hashCode => _jsonEquality.hash(this);
 }
 
 /// One thing that can be set for a key in place of what the code gives:

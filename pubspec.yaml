@@ -17,19 +17,26 @@ environment:
   flutter: '>=3.50.0'
 workspace:
   - apps/launcher
+  - examples/a_light_on_the_water
+  - examples/fold_in_half
+  - examples/moon_thief
   - examples/presentor_banner
   - examples/presentor_tour
   - examples/simple_presentation
   - examples/starlink
+  - examples/traffic_jam
+  - packages/presentor_3d
+  - packages/presentor_3d/example
   - packages/presentor_cli
   - packages/presentor_launcher
   - packages/presentor_studio
   - packages/presentor_test
   - packages/presentor_timing
+  - packages/presentor_video
 dependencies:
   clock: ^1.1.3
   collection: ^1.19.1
-  dart_casing: ^3.0.1
+  crypto: ^3.0.8
   diff_match_patch: ^0.4.1
   ffi: ^2.2.0
   flutter:
@@ -38,7 +45,12 @@ dependencies:
   material_ui: ^1.11.0
   matrix4_transform: ^4.0.1
   presentor_timing: ^0.1.3 # x-release-please-version
+  web: ^1.1.0
+dependency_overrides:
+  scene3d:
+    path: third_party/scene3d
 dev_dependencies:
+  analyzer: ^14.7.0
   flutter_test:
     sdk: flutter
   presentor_test: ^0.1.3 # x-release-please-version

@@ -37,14 +37,13 @@ class PositionedSignal extends Signal<Offset> {
   }
 
   /// Moves to [to] along an arc over [duration], instead of in a straight line.
-  SignalTweenChoreographer<Offset> arc(
+  TweenScript<Offset> arc(
     Offset to,
     Duration duration, {
     Curve curve = Curves.linear,
-  }) => SignalTweenChoreographer.constant(
-    signal: this,
-    end: to,
-    duration: duration,
+  }) => call(
+    to,
+    duration,
     curve: curve,
     builder: (begin, end) => MaterialPointArcTween(begin: begin, end: end),
   );

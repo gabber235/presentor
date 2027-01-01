@@ -7,7 +7,7 @@
 ///
 /// ```dart
 /// ref.set(downQueue.traffic, const Flooding(tempo: 1.25));
-/// yield* ref.waitUntil(() => downQueue.isFull(ref));
+/// yield waitUntil((_) => downQueue.isFull(ref));
 /// ...
 /// ref.set(downQueue.traffic, const Draining());
 /// ```
@@ -594,14 +594,13 @@ class QueueActor extends PlacedActor<RailPlace> {
   final Signal<PacketColours> colours;
 
   /// Blends the colours of every packet to [colours] in [duration].
-  Choreographer recolour(
+  Script recolour(
     PacketColours colours,
     Duration duration, {
     Curve curve = Curves.easeInOut,
-  }) => SignalTweenChoreographer.constant(
-    signal: this.colours,
-    end: colours,
-    duration: duration,
+  }) => this.colours(
+    colours,
+    duration,
     builder: PacketColours.tween,
     curve: curve,
   );
@@ -665,7 +664,7 @@ class QueueActor extends PlacedActor<RailPlace> {
   ///
   /// With [note] every flow has a note of its own instead. With [times] it
   /// cues only the first ones.
-  LoopPerformerFactory cueJoins(
+  Script cueJoins(
     AnimationRef ref, {
     int Function(int flow)? note,
     int? times,
@@ -694,20 +693,13 @@ class QueueActor extends PlacedActor<RailPlace> {
   /// Cues the steps a long queue grows by until it holds [full] packets, for
   /// one that fills too fast to count: a beat `growth/step` as it reaches
   /// each next note ([noteOf]).
-  LoopPerformerFactory cueSteps(AnimationRef ref, {required int full}) {
+  Script cueSteps(AnimationRef ref, {required int full}) {
     int note() => noteOf(ref.read(stage.queue).packets.length, full: full);
     var reached = note();
-    return ref.loopScript("growth", (ref) sync* {
-      yield* ref.waitUntil(() => note() > reached);
+    return ref.loop("growth", (ref) sync* {
+      yield waitUntil((_) => note() > reached);
       reached = note();
-      yield ref(
-        Beat(
-          "step",
-          100.ms,
-          Choreographer.wait,
-          sounds: [Sounds.join.on(reached)],
-        ),
-      );
+      yield fork(Beat("step", 100.ms, wait, sounds: [Sounds.join.on(reached)]));
     }, times: NotedSound.full - reached);
   }
 
@@ -717,7 +709,7 @@ class QueueActor extends PlacedActor<RailPlace> {
   /// its first dot leaves, clear of the packet that lands at the back at the
   /// same time; a queue whose dots are gone sooner than that takes zero.
   /// [sound] is what a packet that leaves sounds like.
-  LoopPerformerFactory cueSends(
+  Script cueSends(
     AnimationRef ref, {
     int Function(int flow)? note,
     int? times,
@@ -759,7 +751,7 @@ class QueueActor extends PlacedActor<RailPlace> {
   /// full ([noteOf]), [sound] what a drop sounds like. With [byStep] only
   /// the first drop on each note sounds, so a long queue that shrinks steps
   /// down instead of counting its packets.
-  LoopPerformerFactory cueDrops(
+  Script cueDrops(
     AnimationRef ref, {
     int Function(int flow)? note,
     int? full,
@@ -787,7 +779,7 @@ class QueueActor extends PlacedActor<RailPlace> {
   /// queue keeps the traffic it has now, for their sounds: each a beat
   /// `hops/hop` in the scope of [ref]. Yield it next to the scene; it moves
   /// nothing.
-  LoopPerformerFactory cueHops(AnimationRef ref) => _cue(
+  Script cueHops(AnimationRef ref) => _cue(
     ref,
     "hops",
     "hop",
@@ -807,7 +799,7 @@ class QueueActor extends PlacedActor<RailPlace> {
   /// and did not name before, until the queue's traffic changes. The packets
   /// of [before] count as named. Rounds never wait for the beat of the one
   /// before, so packets that follow each other closely all sound.
-  LoopPerformerFactory _cue(
+  Script _cue(
     AnimationRef ref,
     String name,
     String beat, {
@@ -821,8 +813,8 @@ class QueueActor extends PlacedActor<RailPlace> {
     final seen = {...before, for (final (packet, _) in events(ref)) packet};
     final waiting = <int>[];
     var over = false;
-    return ref.loopScript(name, (ref) sync* {
-      yield* ref.waitUntil(() {
+    return ref.loop(name, (ref) sync* {
+      yield waitUntil((_) {
         over = over || ref.read(traffic) != playing;
         if (over) return false;
         for (final (packet, note) in events(ref)) {
@@ -830,11 +822,11 @@ class QueueActor extends PlacedActor<RailPlace> {
         }
         return waiting.isNotEmpty;
       });
-      yield ref(
+      yield fork(
         Beat(
           beat,
           100.ms,
-          Choreographer.wait,
+          wait,
           sounds: [sound(waiting.removeAt(0))],
         ).delayed(after),
       );
@@ -902,14 +894,14 @@ class QueueActor extends PlacedActor<RailPlace> {
   );
 
   @override
-  Iterable<Performer> behaviour(AnimationRef ref) sync* {
+  Iterable<Script> behaviour(AnimationRef ref) sync* {
     final director = QueueDirector(ref, stage);
     bool changedFrom(Traffic traffic) => ref.read(this.traffic) != traffic;
     int arriving(List<int> flows) => ref.read(stage.queue).flowIn(flows);
 
     // Each step of a move is made when the one before it has ended, as it
     // reads the queue it finds then.
-    Iterable<Performer> move(List<Iterable<Performer> Function()> steps) sync* {
+    Iterable<Script> move(List<Iterable<Script> Function()> steps) sync* {
       ref.set(moving, true);
       for (final step in steps) {
         yield* step();
@@ -923,7 +915,7 @@ class QueueActor extends PlacedActor<RailPlace> {
     yield* director.finishSending();
     if (ref.read(moving)) yield* move([director.settle]);
 
-    PerformerFactory? breath;
+    Script? breath;
     while (true) {
       final traffic = ref.read(this.traffic);
       final queue = ref.read(stage.queue);
@@ -937,36 +929,38 @@ class QueueActor extends PlacedActor<RailPlace> {
       };
       if (swell > 0) {
         if (breath == null) {
-          yield breath = ref.loop(
-            "breath",
-            () => [
-              stage.railPressure(swell, 700.ms, curve: Curves.easeInOutSine),
-              stage.railPressure(
-                0.4 * swell,
-                700.ms,
-                curve: Curves.easeInOutSine,
-              ),
-            ].sequence(),
+          yield fork(
+            breath = ref.loop(
+              "breath",
+              (_) => [
+                stage.railPressure(swell, 700.ms, curve: Curves.easeInOutSine),
+                stage.railPressure(
+                  0.4 * swell,
+                  700.ms,
+                  curve: Curves.easeInOutSine,
+                ),
+              ],
+            ),
           );
         }
       } else {
         if (breath case final breathing?) ref.cancel(breathing);
         breath = null;
         if (ref.read(stage.railPressure) > 0) {
-          yield* ref(stage.railPressure(0, 400.ms));
+          yield stage.railPressure(0, 400.ms);
         }
       }
 
       switch (traffic) {
         case Resting():
-          yield* ref.waitUntil(() => changedFrom(traffic));
+          yield waitUntil((_) => changedFrom(traffic));
         case Trickling(:final tempo, :final glide, :final pause):
           director.tempo = tempo;
           yield* move([
             if (queue.packets.isEmpty) () => director.arrive(glide: glide),
             director.send,
           ]);
-          yield* ref.waitFor(pause, unless: () => changedFrom(traffic));
+          yield waitUntil((_) => changedFrom(traffic), timeout: pause);
         case Flooding(
           :final tempo,
           :final every,
@@ -981,7 +975,7 @@ class QueueActor extends PlacedActor<RailPlace> {
               () => director.pourIn(every: every, glide: glide, flows: flows),
             ]);
           } else {
-            yield* director.pause(gap * (1 / width));
+            yield director.pause(gap * (1 / width));
             // A link that is down when the rest ends carries nothing.
             if (!(tap?.isDown(ref) ?? false)) {
               final drops = traffic.dropEvery;
@@ -1000,7 +994,7 @@ class QueueActor extends PlacedActor<RailPlace> {
           bool changed() => changedFrom(traffic);
           final width = tap?.width(ref) ?? 1;
           if (queue.packets.isEmpty) {
-            yield* ref.waitFor(traffic.rest, unless: changed);
+            yield waitUntil((_) => changed(), timeout: traffic.rest);
             if (!changed()) {
               director.tempo = tempo;
               yield* move([
@@ -1009,16 +1003,16 @@ class QueueActor extends PlacedActor<RailPlace> {
               ]);
             }
           } else if (queue.isFull) {
-            yield* ref.waitFor(traffic.hold, unless: changed);
+            yield waitUntil((_) => changed(), timeout: traffic.hold);
             if (!changed()) {
               director.tempo = tempo;
               yield* move([director.discard]);
-              yield* ref.waitFor(traffic.lull, unless: changed);
+              yield waitUntil((_) => changed(), timeout: traffic.lull);
             }
           } else {
             director.tempo = tempo * width;
             yield* move([director.send]);
-            yield* director.pause(traffic.gap * (1 / width));
+            yield director.pause(traffic.gap * (1 / width));
           }
         case Sharing(:final line, :final flows, :final tempo, :final glide):
           director.tempo = tempo;
@@ -1044,7 +1038,7 @@ class QueueActor extends PlacedActor<RailPlace> {
                 if (hops != null) () => director.skipAhead(hops),
               ],
             ]);
-            yield* director.pause(traffic.gap);
+            yield director.pause(traffic.gap);
             yield* move([
               director.send,
               if (protects != null)
@@ -1054,20 +1048,20 @@ class QueueActor extends PlacedActor<RailPlace> {
                   }
                 },
             ]);
-            yield* director.pause(traffic.lull);
+            yield director.pause(traffic.lull);
           }
         case Draining(:final tempo, :final every):
           if (queue.packets.isEmpty) {
-            yield* ref.waitUntil(() => changedFrom(traffic));
+            yield waitUntil((_) => changedFrom(traffic));
           } else {
             director.tempo = tempo;
             yield* move([director.send]);
-            yield* director.pause(every);
+            yield director.pause(every);
           }
         case Growing(:final until, :final tempo, :final surplus, :final glide):
           bool room() => ref.read(stage.queue).packets.length < until;
           if (!room()) {
-            yield* ref.waitUntil(() => changedFrom(traffic));
+            yield waitUntil((_) => changedFrom(traffic));
           } else {
             director.tempo = tempo;
             yield* move([
@@ -1082,18 +1076,16 @@ class QueueActor extends PlacedActor<RailPlace> {
           yield* move([
             () sync* {
               while (ref.read(stage.queue).packets.length < low) {
-                yield SequencePerformerFactory(
-                  performers: director.arrive(glide: glide),
-                );
-                yield* director.pause(every * (1 / tempo));
+                yield fork(director.streamIn(glide: glide));
+                yield director.pause(every * (1 / tempo));
                 final arrived = ref.read(stage.queue).nextId - 1;
                 if (arrived % traffic.stray == traffic.stray - 1) {
                   // A drop moves the whole line, so the joins land first.
-                  yield* director.pause(950.ms * (1 / tempo));
+                  yield director.pause(950.ms * (1 / tempo));
                   yield* director.discard();
                 }
               }
-              yield* director.pause(1000.ms * (1 / tempo));
+              yield director.pause(1000.ms * (1 / tempo));
             },
           ]);
         case Managed(:final low, :final high, :final tempo, :final glide):
@@ -1117,7 +1109,7 @@ class QueueActor extends PlacedActor<RailPlace> {
         case Steady(:final tempo, :final gap, :final glide, :final quicken):
           final width = tap?.width(ref) ?? 1;
           director.tempo = tempo * width.clamp(1.0, quicken);
-          yield* director.pause(gap * (1 / width));
+          yield director.pause(gap * (1 / width));
           yield* move([director.send, () => director.arrive(glide: glide)]);
         case Overflowing(:final drop, :final tempo, :final glide):
           director.tempo = tempo;
@@ -1129,16 +1121,16 @@ class QueueActor extends PlacedActor<RailPlace> {
           } else {
             bool changed() => changedFrom(traffic);
             yield* move([() => director.arrive(glide: glide)]);
-            yield* ref.waitFor(traffic.hold, unless: changed);
+            yield waitUntil((_) => changed(), timeout: traffic.hold);
             if (!changed()) {
               yield* move([director.send, () => director.arrive(glide: glide)]);
-              yield* ref.waitFor(traffic.lull, unless: changed);
+              yield waitUntil((_) => changed(), timeout: traffic.lull);
             }
           }
         case Bursting(:final packets, :final drop, :final tempo, :final glide):
           bool arriving() => ref.read(stage.queue).nextId <= packets;
           if (!arriving()) {
-            yield* ref.waitUntil(() => changedFrom(traffic));
+            yield waitUntil((_) => changedFrom(traffic));
           } else {
             director.tempo = tempo;
             if (queue.policy != drop) director.policy = drop;

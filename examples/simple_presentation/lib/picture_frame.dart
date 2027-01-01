@@ -17,11 +17,11 @@ class PictureFrameDemo extends Slide {
   Turn turn(AnimationRef ref) => const Turn.slide();
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("start", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("start", (ref) sync* {});
 
-    yield* ref.stage("second_frame", (ref) sync* {
-      yield* ref.all([
+    yield ref.stage("second_frame", (ref) sync* {
+      yield [
         pictureFrameProperties(1, 1800.ms),
         pictureFrameProperties.interactiveViewers[1]
             .transform(
@@ -30,17 +30,15 @@ class PictureFrameDemo extends Slide {
               curve: Curves.easeOutCubic,
             )
             .delayed(1600.ms),
-      ]);
+      ].all();
     });
 
-    yield* ref.stage("rounded", (ref) sync* {
-      yield* ref(pictureFrameProperties(2, 1800.ms, maxOuterRadius: 32.0));
+    yield ref.stage("rounded", (ref) sync* {
+      yield pictureFrameProperties(2, 1800.ms, maxOuterRadius: 32.0);
     });
 
-    yield* ref.stage("back", (ref) sync* {
-      yield* ref(
-        pictureFrameProperties(0, 3000.ms, curve: Curves.easeInOutQuart),
-      );
+    yield ref.stage("back", (ref) sync* {
+      yield pictureFrameProperties(0, 3000.ms, curve: Curves.easeInOutQuart);
     });
   }
 }

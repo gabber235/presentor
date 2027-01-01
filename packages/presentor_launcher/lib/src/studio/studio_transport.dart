@@ -6,7 +6,7 @@ class _Magnet extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = active ? const Color(0xFFC4B8FF) : ChromeColors.text
+      ..color = active ? StudioColors.accent : ChromeColors.text
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5
       ..strokeJoin = StrokeJoin.round;
@@ -335,11 +335,7 @@ class _ClockReadoutState extends State<_ClockReadout> {
 
   void _submit(String raw) {
     try {
-      final text = raw.trim();
-      final value = RegExp(r"^\d+(?:\.\d+)?$").hasMatch(text)
-          ? "${text}s"
-          : studioTimeInput(text);
-      final time = StudioValue.duration.parse(value);
+      final time = studioSecondsInput(raw);
       final p = widget.studio.waveform;
       final start = p?.part.start ?? Duration.zero;
       final end = p == null
@@ -347,7 +343,7 @@ class _ClockReadoutState extends State<_ClockReadout> {
           : p.loops
           ? p.part.end
           : p.sourceAt(p.end);
-      if (time is! Duration || time < start || time > end) {
+      if (time < start || time > end) {
         throw const FormatException();
       }
       widget.studio.seek(p == null ? time : p.timeAt(time), sound: false);
@@ -391,7 +387,7 @@ class _ClockReadoutState extends State<_ClockReadout> {
                     decoration: InputDecoration(
                       isDense: true,
                       filled: true,
-                      fillColor: const Color(0xFF2C303A),
+                      fillColor: StudioColors.field,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 7,

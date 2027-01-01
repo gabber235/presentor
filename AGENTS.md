@@ -5,7 +5,7 @@ Guidance for coding agents working on the Presentor repository itself. People st
 ## The repository
 
 - **The framework** is the root package `presentor` (`lib/`, `test/`). Its API is documented in [doc/guide.md](doc/guide.md); keep the guide in step with any public change.
-- **The packages** live under `packages/`: `presentor_cli` (the `presentor` command, with `presentor studio`), `presentor_launcher` (the launcher app), `presentor_test` (golden tests and the headless deck tools), `presentor_timing` (pure Dart: script keys, the settings a key can take and `Overrides`, the one map of cells a deck plays with) and `presentor_studio` (a talk's studio file, `studio.db`, the SQLite store of those settings).
+- **The packages** live under `packages/`: `presentor_cli` (the `presentor` command, with `presentor studio`), `presentor_launcher` (the launcher app), `presentor_test` (golden tests and the headless deck tools), `presentor_timing` (pure Dart: script keys, the settings a key can take and `Overrides`, the one map of cells a deck plays with), `presentor_studio` (a talk's studio file, `studio.db`, the SQLite store of those settings) and `presentor_video` (video on slides, with the `video_player` plugin the framework itself stays free of).
 - **The examples** under `examples/` are real decks and the best place to see the API at work. `apps/launcher` runs them; its goldens cover every stage of every example slide.
 - **The skills** in `.claude/skills/` ship to every talks folder through `presentor setup sync`, so they hold only what is true for any talks folder. After changing one, run `dart run tool/bundle.dart` in `packages/presentor_cli`; a test fails until the bundle matches.
 - **App icons** of the apps and examples are drawn from `assets/brand/icon-1024.png` by `tool/app_icons.sh <app folder>...`. After redrawing those of `apps/launcher`, run `dart run tool/bundle.dart` in `packages/presentor_cli`: the bundle carries them to every talks folder's launcher.
@@ -13,8 +13,9 @@ Guidance for coding agents working on the Presentor repository itself. People st
 
 ## Commands
 
-With the optional devenv shell (`devenv shell`), the pinned Flutter and these commands are on the path: `check` (what CI runs), `tests`, `fmt`, `presentor` (the command line from source), `run`, `deck` and `goldens`. Without devenv, use the Flutter release in `.flutter-version` and the plain commands from CONTRIBUTING.md.
+With the optional devenv shell (`devenv shell`), the pinned Flutter and these commands are on the path: `check` (formatting, analysis and every test), `fmt`, `presentor` (the command line from source), `run`, `deck` and `goldens`. Without devenv, use the Flutter release in `.flutter-version` and the plain commands from CONTRIBUTING.md; `tool/check.sh` is `check`.
 
+- **After a change**, run `check changed`: formatting, analysis and the tests the change can affect, found through the imports, in one short result. `check changed --list` only tells what would run. Run `check` before the change goes to review.
 - **Golden images** are redrawn on CI for the pushed branch (the `goldens` devenv script or the `update goldens` label on a pull request), never by hand: they only match on Linux.
 - **Before saying a slide looks right**, render it with `presentor deck shoot` and look at the picture.
 

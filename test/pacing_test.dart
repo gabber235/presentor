@@ -1,51 +1,37 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Chapter extends Slide {
-  const _Chapter(this.id, this.script);
-
-  @override
-  final String id;
-
-  final AnimationGenerator script;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _moved = Signal.constant(0.0, debugLabel: "moved");
 
 /// A stage that moves for a second, one planned for 2 seconds that moves
 /// for half a second, and one that moves for 2 seconds without a plan.
-Iterable<Performer> _stages(AnimationRef ref) sync* {
-  yield* ref.stage("quick", (ref) sync* {
-    yield* ref(_moved(1, 1.seconds));
+Iterable<Script> _stages(AnimationRef ref) sync* {
+  yield ref.stage("quick", (ref) sync* {
+    yield _moved(1, 1.seconds);
   });
-  yield* ref.stage("planned", (ref) sync* {
+  yield ref.stage("planned", (ref) sync* {
     ref.plan(2.seconds);
-    yield* ref(_moved(2, 500.ms));
+    yield _moved(2, 500.ms);
   });
-  yield* ref.stage("long", (ref) sync* {
-    yield* ref(_moved(3, 2.seconds));
+  yield ref.stage("long", (ref) sync* {
+    yield _moved(3, 2.seconds);
   });
 }
 
-Iterable<Performer> _closing(AnimationRef ref) sync* {
-  yield* ref.stage("end", (ref) sync* {});
+Iterable<Script> _closing(AnimationRef ref) sync* {
+  yield ref.stage("end", (ref) sync* {});
 }
 
 final _slides = [
-  const _Chapter("first", _stages),
-  const _Chapter("second", _closing),
+  const ScriptedSlide(_stages, id: "first"),
+  const ScriptedSlide(_closing, id: "second"),
 ];
 
 /// The moments, from the start, at which a presentor of [_slides] with
 /// [autoplay] and [overrides] moved on to each next stage, filmed a frame
-/// at a time on the frame grid ([Animator.timeOf]).
+/// at a time on the frame grid ([FrameCount.frames]).
 List<Duration> _filmedPresses(Autoplay autoplay, Overrides overrides) {
   final presentor = Presentor(
     signals: Signals(overrides: overrides),
@@ -56,7 +42,7 @@ List<Duration> _filmedPresses(Autoplay autoplay, Overrides overrides) {
   final presses = <Duration>[];
   var shown = presentor.position.value;
   for (var frame = 0; presses.length < 3 && frame < 2000; frame++) {
-    final time = Animator.timeOf(frame);
+    final time = frame.frames;
     presentor.tick(time);
     if (presentor.position.value == shown) continue;
     shown = presentor.position.value;
@@ -75,7 +61,7 @@ List<Duration> _plannedPresses(StagePacing pacing, Overrides overrides) {
   for (var slide = 0; slide < _slides.length; slide++) {
     final steps = play.steps(slide);
     for (final step in steps) {
-      presses.add(Animator.timeOf(slideFrame + step.endFrame));
+      presses.add((slideFrame + step.endFrame).frames);
     }
     slideFrame += steps.last.endFrame;
   }
@@ -140,7 +126,7 @@ void main() {
     );
     for (final step in [...first, second]) {
       Duration at(int frame) =>
-          Animator.timeOf(step.origin + frame) - Animator.timeOf(step.origin);
+          (step.origin + frame).frames - step.origin.frames;
       expect(
         (step.start, step.end, step.length, step.duration),
         (
@@ -162,11 +148,7 @@ void main() {
     ).steps(0);
     expect(
       [for (final step in steps) step.length],
-      [
-        Animator.onFrame(4.seconds),
-        Animator.onFrame(2.seconds),
-        Animator.onFrame(3.seconds),
-      ],
+      [4.seconds.onFrame, 2.seconds.onFrame, 3.seconds.onFrame],
       reason: "A hold wins, then a plan, and without either the step",
     );
   });
@@ -179,9 +161,9 @@ void main() {
     expect(
       [for (final step in steps) step.length],
       [
-        Animator.onFrame(1.seconds + 500.ms),
-        Animator.onFrame(1.seconds),
-        Animator.onFrame(2.seconds + 500.ms),
+        (1.seconds + 500.ms).onFrame,
+        1.seconds.onFrame,
+        (2.seconds + 500.ms).onFrame,
       ],
       reason: "Without a hold, next is pressed half a second after the rest",
     );

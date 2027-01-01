@@ -9,14 +9,15 @@ class _CanvasSlide extends Slide {
   String get id => "_CanvasSlide";
 
   final taps = <Offset>[];
+  final drags = <Offset>[];
   Size? mediaQuerySize;
 
   /// The size the slide was laid out at, in the units of its canvas.
   Size? laidOut;
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("one", (ref) sync* {});
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
   }
 
   @override
@@ -30,6 +31,7 @@ class _CanvasSlide extends Slide {
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapDown: (details) => taps.add(details.localPosition),
+            onPanUpdate: (details) => drags.add(details.localPosition),
           );
         },
       ),
@@ -61,6 +63,38 @@ Future<Signals> _pump(
 
 void main() {
   const design = Size(1920, 1080);
+
+  for (final canvas in [design, null]) {
+    testWidgets("a slide owns pans starting near the edge at $canvas", (
+      tester,
+    ) async {
+      final slide = _CanvasSlide();
+      await _pump(
+        tester,
+        slide,
+        window: const Size(960, 540),
+        designSize: canvas,
+      );
+      await tester.timedDragFrom(
+        const Offset(880, 270),
+        const Offset(-240, 0),
+        480.ms,
+      );
+      expect(
+        slide.drags,
+        isNotEmpty,
+        reason:
+            "A horizontal movement on a two dimensional control belongs to the slide",
+      );
+      expect(
+        slide.drags.last,
+        offsetMoreOrLessEquals(
+          canvas == null ? const Offset(640, 270) : const Offset(1280, 540),
+        ),
+        reason: "The drag should end under the finger in slide coordinates",
+      );
+    });
+  }
 
   testWidgets("lays slides out in canvas units", (tester) async {
     final slide = _CanvasSlide();

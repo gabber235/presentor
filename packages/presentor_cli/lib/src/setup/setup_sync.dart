@@ -2,15 +2,17 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
-import "package:presentor_cli/src/create/folder_template.dart";
-import "package:presentor_cli/src/create/runner_files.dart";
-import "package:presentor_cli/src/create/runner_icons.dart";
+import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/setup/agents.dart";
 import "package:presentor_cli/src/setup/bundle.g.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/setup/marker_block.dart";
+import "package:presentor_cli/src/setup/runner_sync.dart";
 import "package:presentor_cli/src/studio/studio_git_setup.dart";
+import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
+import "package:presentor_timing/host.dart";
 
 /// The file every agent reads for how to work in the folder.
 const agentsFile = "AGENTS.md";
@@ -60,29 +62,6 @@ and replaced on every upgrade; put your own notes outside it.
 | Write the skills for another agent | `presentor setup sync --agent <name>` |
 """;
 
-/// The bytes of the runner files Presentor manages, by their path below the
-/// root: the native files of [runnerFiles] and the icons of [runnerIcons].
-Map<String, List<int>> get managedRunnerFiles => {
-  for (final MapEntry(:key, :value) in runnerFiles.entries)
-    "${FolderTemplate.launcherFolder}/$key": utf8.encode(value),
-  for (final MapEntry(:key, :value) in bundledRunnerIcons.entries)
-    "${FolderTemplate.launcherFolder}/$key": base64.decode(value),
-};
-
-/// The hashes of Flutter's stock icons and runner files, which count as
-/// untouched, by their path below the root.
-Map<String, Set<String>> get _stockRunnerIcons => {
-  for (final MapEntry(:key, :value) in {
-    ...runnerIcons,
-    ...stockRunnerFiles,
-  }.entries)
-    "${FolderTemplate.launcherFolder}/$key": {value},
-};
-
-/// Whether [path] belongs to the managed runner files.
-bool ownsRunnerFile(String path) =>
-    path.startsWith("${FolderTemplate.launcherFolder}/");
-
 /// Whether [path] belongs to the skills of any agent.
 bool ownsSkillFile(String path) =>
     agents.values.any((agent) => agent.owns(path));
@@ -91,16 +70,6 @@ bool ownsSkillFile(String path) =>
 Map<String, String> skillFilesFor(Iterable<String> names) => {
   for (final name in names) ...agents[name]!.filesFor(bundledSkills),
 };
-
-/// The decisions for the managed runner files of the folder at [root].
-List<ManagedChange> planRunnerFiles(String root, ManagedState state) =>
-    planManaged(
-      root,
-      managedRunnerFiles,
-      state,
-      owns: ownsRunnerFile,
-      stock: _stockRunnerIcons,
-    );
 
 /// The decisions for the skill files of the folder at [root], for the
 /// agents of [state].
@@ -113,6 +82,20 @@ List<ManagedChange> planSkillFiles(String root, ManagedState state) =>
       state,
       owns: ownsSkillFile,
     );
+
+/// Checks every place that [syncRunnerFiles] and [syncSetup] write to or
+/// delete from in the folder at [root], for a command that does more before
+/// them.
+///
+/// Throws a [CommandException] when the state cannot be read or a place is
+/// not in the folder.
+void checkManaged(TalksFolder folder) {
+  final root = folder.root;
+  final state = ManagedState.read(root);
+  state.agents.addAll(pickAgents(root, known: state.agents));
+  planRunnerFiles(root, state, withSpace: folder.hasTalksWithSpace);
+  planSkillFiles(root, state);
+}
 
 /// What [syncSetup] did.
 class SetupReport {
@@ -164,7 +147,7 @@ SetupReport syncSetup(String root, {Iterable<String> agents = const []}) {
   final before = agentsPath.existsSync() ? agentsPath.readAsStringSync() : null;
   final after = upsertMarkedBlock(before, agentsBlock);
   if (after != before) {
-    agentsPath.writeAsStringSync(after);
+    agentsPath.replaceWithString(after);
     instructions.add(agentsFile);
   }
   for (final name in state.agents) {
@@ -204,18 +187,8 @@ String? _addPointer(String root, String name) {
   }
   final text = file.readAsStringSync();
   if (text.contains(agentsFile)) return null;
-  file.writeAsStringSync("${text.trimRight()}\n\n$pointerLine\n");
+  file.replaceWithString("${text.trimRight()}\n\n$pointerLine\n");
   return pointer;
-}
-
-/// Brings the managed runner files of the folder at [root] to the current
-/// templates and records them; returns what happened to each.
-List<ManagedChange> syncRunnerFiles(String root) {
-  final state = ManagedState.read(root);
-  final changes = planRunnerFiles(root, state);
-  applyManaged(root, changes, state);
-  state.write(root);
-  return changes;
 }
 
 /// How to call `presentor setup`.

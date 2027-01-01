@@ -35,6 +35,12 @@ abstract class Presenting extends ChangeNotifier {
 /// desktop.
 bool runnerOpensWindows() => false;
 
+/// Whether the native view was hidden for reuse instead of being destroyed.
+bool hideInsteadOfDestroy(WindowController window) => false;
+
+/// Releases any graphics context borrowed while opening a window.
+void releaseWindowContext() {}
+
 /// The [Presenting] of the [slides] window. Where the screens cannot be
 /// listed (the web, which has no windows, and builds without `dart:ffi`) it
 /// is [WindowPresenting]; presenting_desktop.dart picks on the desktop.

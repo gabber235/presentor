@@ -114,149 +114,138 @@ class DeckStage extends StatelessWidget {
     final deck = selection.deck;
     final subtitle = deck.subtitle;
     final position = selection.positionLabel(stills);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        48 * scale,
-        36 * scale,
-        48 * scale,
-        24 * scale,
-      ),
-      child: Column(
-        children: [
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final detailsHeight = 104 * scale;
-                final previewWidth = min(
-                  constraints.maxWidth,
-                  (constraints.maxHeight - detailsHeight) * 16 / 9,
-                );
-                return Center(
-                  child: SizedBox(
-                    width: previewWidth,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.35),
-                                blurRadius: 40 * scale,
-                                offset: Offset(0, 16 * scale),
-                              ),
-                            ],
-                          ),
-                          child: SlideThumbnail(
-                            key: ValueKey(selection),
-                            deck: deck,
-                            slide: selection.slide,
-                            stage: selection.stage,
-                            stills: stills,
-                            live: true,
-                          ),
-                        ),
-                        SizedBox(height: 24 * scale),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    deck.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: scale.plex(
-                                      size: 28,
-                                      weight: 650,
-                                      height: 1.15,
-                                      color: PickerColors.onStage,
-                                    ),
-                                  ),
-                                  SizedBox(height: 6 * scale),
-                                  Text(
-                                    [?subtitle, position].join("   "),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: scale.plex(
-                                      size: 15,
-                                      color: PickerColors.onStageMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            SizedBox(width: 24 * scale),
-                            if (onStyle case final onStyle?) ...[
-                              PickerButton(
-                                label: "Style",
-                                kind: PickerButtonKind.secondary,
-                                scale: scale,
-                                onPressed: onStyle,
-                              ),
-                              SizedBox(width: 12 * scale),
-                            ],
-                            if (onExport case final onExport?) ...[
-                              PickerButton(
-                                label: "Export handout",
-                                kind: PickerButtonKind.secondary,
-                                scale: scale,
-                                onPressed: onExport,
-                              ),
-                              SizedBox(width: 12 * scale),
-                            ],
-                            PickerButton(
-                              label: "Start presentation",
-                              scale: scale,
-                              onPressed: onStart,
-                            ),
-                          ],
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final inset = min(48 * scale, bounds.maxWidth * .06);
+        final width = bounds.maxWidth - 2 * inset;
+        final height = (bounds.maxHeight - 440 * scale).clamp(
+          112.0,
+          double.infinity,
+        );
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(inset, 24 * scale, inset, 18 * scale),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: SizedBox(
+                  width: min(width, height * 16 / 9),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 40 * scale,
+                          offset: Offset(0, 16 * scale),
                         ),
                       ],
                     ),
+                    child: SlideThumbnail(
+                      key: ValueKey(selection),
+                      deck: deck,
+                      slide: selection.slide,
+                      stage: selection.stage,
+                      stills: stills,
+                      live: true,
+                    ),
                   ),
-                );
-              },
-            ),
-          ),
-          SizedBox(height: 20 * scale),
-          Focus(
-            focusNode: filmstripFocus,
-            onKeyEvent: onFilmstripKey,
-            child: ListenableBuilder(
-              listenable: filmstripFocus,
-              builder: (context, _) => Filmstrip(
-                deck: deck,
-                selected: selection.slide,
-                focused: filmstripFocus.hasFocus,
-                stills: stills,
-                scale: scale,
-                onSelect: onSelectSlide,
+                ),
               ),
-            ),
-          ),
-          SizedBox(height: 8 * scale),
-          Focus(
-            focusNode: stageFocus,
-            onKeyEvent: onStageKey,
-            child: ListenableBuilder(
-              listenable: stageFocus,
-              builder: (context, _) => StageStrip(
-                deck: deck,
-                slide: selection.slide,
-                selected: selection.stage,
-                focused: stageFocus.hasFocus,
-                stills: stills,
-                scale: scale,
-                onSelect: onSelectStage,
+              SizedBox(height: 18 * scale),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 16 * scale,
+                children: [
+                  Text(
+                    deck.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: scale.plex(
+                      size: 28,
+                      weight: 650,
+                      height: 1.15,
+                      color: PickerColors.onStage,
+                    ),
+                  ),
+                  Text(
+                    position,
+                    style: scale.plex(
+                      size: 15,
+                      color: PickerColors.onStageMuted,
+                    ),
+                  ),
+                ],
               ),
-            ),
+              if (subtitle != null)
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: scale.plex(size: 15, color: PickerColors.onStageMuted),
+                ),
+              SizedBox(height: 14 * scale),
+              Wrap(
+                spacing: 12 * scale,
+                runSpacing: 8 * scale,
+                children: [
+                  PickerButton(
+                    label: "Start presentation",
+                    scale: scale,
+                    onPressed: onStart,
+                  ),
+                  if (onStyle case final onStyle?)
+                    PickerButton(
+                      label: "Style",
+                      kind: PickerButtonKind.secondary,
+                      scale: scale,
+                      onPressed: onStyle,
+                    ),
+                  if (onExport case final onExport?)
+                    PickerButton(
+                      label: "Export handout",
+                      kind: PickerButtonKind.secondary,
+                      scale: scale,
+                      onPressed: onExport,
+                    ),
+                ],
+              ),
+              SizedBox(height: 20 * scale),
+              Focus(
+                focusNode: filmstripFocus,
+                onKeyEvent: onFilmstripKey,
+                child: ListenableBuilder(
+                  listenable: filmstripFocus,
+                  builder: (context, _) => Filmstrip(
+                    deck: deck,
+                    selected: selection.slide,
+                    focused: filmstripFocus.hasFocus,
+                    stills: stills,
+                    scale: scale,
+                    onSelect: onSelectSlide,
+                  ),
+                ),
+              ),
+              SizedBox(height: 8 * scale),
+              Focus(
+                focusNode: stageFocus,
+                onKeyEvent: onStageKey,
+                child: ListenableBuilder(
+                  listenable: stageFocus,
+                  builder: (context, _) => StageStrip(
+                    deck: deck,
+                    slide: selection.slide,
+                    selected: selection.stage,
+                    focused: stageFocus.hasFocus,
+                    stills: stills,
+                    scale: scale,
+                    onSelect: onSelectStage,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -456,7 +445,11 @@ class _ThumbnailStripState extends State<_ThumbnailStrip> {
     final scale = widget.scale;
     final ring = 2.5 * scale;
     return SizedBox(
-      height: widget.itemWidth * 9 / 16 + ring * 4 + 26 * scale,
+      height:
+          widget.itemWidth * 9 / 16 +
+          ring * 4 +
+          8 * scale +
+          MediaQuery.textScalerOf(context).scale(13 * scale) * 1.4,
       child: ListView.separated(
         controller: _scroll,
         scrollDirection: Axis.horizontal,

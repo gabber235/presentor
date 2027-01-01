@@ -86,6 +86,24 @@ void main() {
         reason: "a package without presentor does not use it",
       );
     });
+
+    test("an override counts before the version a talk asks for", () {
+      const asks = "name: a\ndependencies:\n  presentor: ^0.1.0\n";
+      expect(
+        frameworkUseOf(
+          "${asks}dependency_overrides:\n  presentor:\n    path: ../p\n",
+        ),
+        isA<PathUse>(),
+        reason: "pub takes the checkout, so no version should be raised",
+      );
+      expect(
+        frameworkUseOf(
+          "${asks}dependency_overrides:\n  presentor:\n    git: {url: x}\n",
+        ),
+        isA<GitUse>(),
+        reason: "pub takes the repository",
+      );
+    });
   });
 
   test("bumpFramework sets hosted framework packages and keeps the rest", () {
@@ -113,6 +131,27 @@ dev_dependencies:
       bumpFramework(byPath, "0.2.0"),
       byPath,
       reason: "a path dependency is not a version to bump",
+    );
+  });
+
+  test("bumpFramework moves every package of the framework", () {
+    const before = """
+name: my_talk
+dependencies:
+  presentor_video: ^0.1.0 # moving pictures
+  presentor_timing:
+    hosted: https://pub.example.org
+    version: ^0.1.0
+  presentor_studio:
+    git: {url: https://example.org/p.git}
+  my_package: ^0.1.0
+""";
+    expect(
+      bumpFramework(before, "0.2.0"),
+      before
+          .replaceFirst("presentor_video: ^0.1.0", "presentor_video: ^0.2.0")
+          .replaceFirst("    version: ^0.1.0", "    version: ^0.2.0"),
+      reason: "a package left behind could not be resolved with the others",
     );
   });
 
@@ -146,6 +185,77 @@ dev_dependencies:
         reason: "pub.dev has a release above the folder's floor",
       );
     });
+
+    for (final (name, pubspec, installed, target) in [
+      (
+        "any version, on an older release",
+        "presentor: any",
+        {"presentor": "0.0.1"},
+        cliVersion,
+      ),
+      (
+        "no version, on an older release",
+        "presentor:",
+        {"presentor": "0.0.1"},
+        cliVersion,
+      ),
+      (
+        "any version, on this release",
+        "presentor: any",
+        {"presentor": cliVersion},
+        null,
+      ),
+      (
+        "any version, not fetched yet",
+        "presentor: any",
+        const <String, String>{},
+        cliVersion,
+      ),
+      (
+        "an older version of one package",
+        "presentor: ^$cliVersion\n  presentor_video: ^0.0.1",
+        {"presentor": cliVersion, "presentor_video": "0.0.1"},
+        cliVersion,
+      ),
+      (
+        "no version of one package, on an older release",
+        "presentor: ^$cliVersion\n  presentor_video:",
+        {"presentor": cliVersion, "presentor_video": "0.0.1"},
+        cliVersion,
+      ),
+      (
+        "another server and no version",
+        "presentor: {hosted: https://pub.example.org}",
+        {"presentor": "0.0.1"},
+        cliVersion,
+      ),
+    ]) {
+      test("looks at a folder that asks for $name", () {
+        final text = "name: a\ndependencies:\n  $pubspec\n";
+        final plan = UpgradePlan(
+          frameworkUseOf(text),
+          cliVersion,
+          asked: hostedFrameworkOf(text),
+          installed: installed,
+        );
+        expect(
+          plan.target,
+          target,
+          reason: "every package should come to this release, and stay there",
+        );
+        if (target == null) return;
+        expect(
+          {
+            for (final (_, use) in hostedFrameworkOf(
+              bumpFramework(text, target),
+            ))
+              use.constraint,
+          },
+          {"^$target"},
+          reason: "pub keeps an old version that a pubspec still allows",
+        );
+      });
+    }
 
     test("stops when the command line itself is behind", () {
       final plan = UpgradePlan(const HostedUse("^0.1.0"), "99.0.0");

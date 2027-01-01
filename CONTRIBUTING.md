@@ -25,8 +25,8 @@ The repository is a [pub workspace](https://dart.dev/tools/pub/workspaces): one 
 [devenv](https://devenv.sh) gives the pinned Flutter, every tool (such as `ffmpeg`, which the studio clip tests make and measure audio with, and `git-lfs`, which the setup tests install hooks with), and git hooks that keep commits formatted, conventional and free of secrets. Run `devenv shell`; it lists its commands:
 
 ```sh
-check         # locked dependencies, formatting, analysis, every test (what CI runs)
-tests         # the tests of every workspace package
+check         # locked dependencies, formatting, analysis, every test, side by side
+check changed # the same for what changed since origin/main, with the tests it can affect
 fmt           # format every Dart file
 presentor     # the presentor command line, run from source
 run           # the launcher with the example decks; run starlink for one
@@ -38,7 +38,7 @@ To move to another Flutter release, change `.flutter-version`, run `devenv updat
 
 ### Without devenv
 
-Use the Flutter release in `.flutter-version`, and put `ffmpeg` (with `ffprobe`) and `git-lfs` on the path: the studio clip tests of `packages/presentor_cli` and `packages/presentor_test` make and measure audio with ffmpeg, and the setup tests install Git LFS hooks. On Linux, building the launcher also needs `libsecret-1-dev`, for the key the studio keeps in the system's secure storage.
+Use the Flutter release in `.flutter-version`, and put `ffmpeg` (with `ffprobe`) and `git-lfs` on the path: the studio clip tests of `packages/presentor_cli` and `packages/presentor_test` make and measure audio with ffmpeg, and the setup tests install Git LFS hooks.
 
 ```sh
 dart format .
@@ -49,10 +49,13 @@ flutter test                                        # the framework
 (cd packages/presentor_test && flutter test)       # needs ffmpeg, as on CI
 (cd packages/presentor_timing && dart test)
 (cd packages/presentor_studio && dart test)
+(cd packages/presentor_video && flutter test)
 (cd examples/starlink && flutter test)
 (cd examples/presentor_tour && flutter test)
 (cd examples/presentor_banner && flutter test)
-(cd apps/launcher && flutter test --exclude-tags guard)
+(cd apps/launcher && flutter test --exclude-tags "guard || space")
+(cd packages/presentor_3d && flutter test --enable-impeller --enable-flutter-gpu)
+(cd apps/launcher && flutter test --enable-impeller --enable-flutter-gpu --tags space)
 dart run packages/presentor_cli/bin/presentor.dart help
 ```
 
@@ -66,6 +69,7 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | `packages/presentor_studio/` | A talk's studio file (`studio.db`): the SQLite store of its settings that the launcher, the deck tool and the command line read and write |
 | `packages/presentor_test/` | Golden tests, takes, frame inspection, lint, probe and the Flutter side of `presentor deck` |
 | `packages/presentor_timing/` | Pure Dart: script keys, the settings a key can take and `Overrides`, the one map of cells a deck plays with in place of its code |
+| `packages/presentor_video/` | Video on slides with the `video_player` plugin, kept out of the framework so it stays free of plugins |
 | `apps/launcher/` | The launcher app of this repository, which runs the example decks |
 | `examples/presentor_tour/` | A short deck that plays by itself |
 | `examples/presentor_banner/` | The README banner: one slide filmed in a seamless loop (`tool/render.sh`) |
@@ -79,7 +83,9 @@ The framework is organised by feature under `lib/src/`, and `lib/presentor.dart`
 | Folder | What it holds |
 | --- | --- |
 | `core/` | Signals, `Knob`s, `Slide`, `ConsumerWidget`, `random` |
-| `animation/` | `Animator`, choreographers and performers |
+| `script/` | `Script`, its combinators and the `ScriptPlayer` that runs everything that moves |
+| `animation/` | `Animator` and its `AnimationRef`, stages and beats, the play through of a deck |
+| `quiz/` | The optional `Quiz` extension: players, awards, scores and celebrations |
 | `presentation/` | `Presentation`, `Presentor`, `Deck`, `SlideAtStage`, windows, presenter view, `TalkClock`, rehearsals, keys, timer |
 | `theme/` | Slide design tokens and fonts |
 | `world/` | The world, its actors and places, page turns, item lists and rooms |
@@ -95,7 +101,7 @@ The framework is organised by feature under `lib/src/`, and `lib/presentor.dart`
 3. Update [doc/guide.md](doc/guide.md) when the public API or a command changes.
 4. Changed a skill in `.claude/skills/`? Run `dart run tool/bundle.dart` in `packages/presentor_cli`.
 5. Changed how a slide looks? Push, then redraw the goldens on CI (the `update goldens` label on the pull request, or `goldens` in the devenv shell). Golden images only match on Linux, so never commit images drawn elsewhere.
-6. Run `check` (or the commands above) before you open the pull request.
+6. Run `check changed` while you work, and `check` (or the commands above) before you open the pull request. A draft pull request runs the CI jobs your change can affect; mark it ready for the whole run.
 
 ### Commit messages
 
@@ -107,4 +113,4 @@ The [agent guide](AGENTS.md) lists the code and writing rules; they hold for peo
 
 ## Releases
 
-The four packages share one version. release-please (`.github/workflows/release-please.yml`, configured in `release-please-config.json`) keeps one release pull request open from the conventional commits on `main`. Merging it tags every package, and each tag publishes its package to pub.dev (`.github/workflows/publish.yml`). [doc/releasing.md](doc/releasing.md) has the details and the one-time setup.
+The packages share one version. release-please (`.github/workflows/release-please.yml`, configured in `release-please-config.json`) keeps one release pull request open from the conventional commits on `main`. Merging it tags every package, and each tag publishes its package to pub.dev (`.github/workflows/publish.yml`). [doc/releasing.md](doc/releasing.md) has the details, the one-time setup and what a new package needs.

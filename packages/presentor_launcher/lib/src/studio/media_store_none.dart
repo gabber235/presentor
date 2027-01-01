@@ -4,9 +4,13 @@ import "package:presentor_launcher/src/studio/media_index.dart";
 Future<MediaLabels> readLabels(String root, String hash) async =>
     const MediaLabels();
 
-/// Saves annotations separately from automatic cue groups.
-Future<void> writeLabels(String root, String hash, MediaLabels labels) async =>
-    throw UnsupportedError("Desktop only");
+/// Changes the annotations for one content hash as they are on disk now, so
+/// what another Studio saved in the meantime is kept, and gives the result.
+Future<MediaLabels> changeLabels(
+  String root,
+  String hash,
+  MediaLabels Function(MediaLabels kept) change,
+) async => throw UnsupportedError("Desktop only");
 
 /// Reads or computes the acoustic profile off the UI thread.
 Future<MediaProfile> indexAudio(String root, String hash, String path) async =>

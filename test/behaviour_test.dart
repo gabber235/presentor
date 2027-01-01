@@ -2,6 +2,8 @@ import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
+import "_test_helpers.dart" show ScriptedSlide;
+
 final _clock = ClockSignal(debugLabel: "drum clock");
 final _beats = Signal.constant(0, debugLabel: "drum beats");
 final _tempo = Signal.constant(1.0, debugLabel: "drum tempo");
@@ -13,46 +15,34 @@ final _drum = BoxActor(
   (context) => const SizedBox(),
   behaviour: (ref) sync* {
     while (true) {
-      yield* ref.waitUntil(
-        () => ref.read(_clock) >= (ref.read(_beats) + 1) * ref.read(_tempo),
+      yield waitUntil(
+        (_) => ref.read(_clock) >= (ref.read(_beats) + 1) * ref.read(_tempo),
       );
       ref.update(_beats, (beats) => beats + 1);
     }
   },
 );
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final AnimationGenerator generator;
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => generator(ref);
-}
-
 /// Brings the drum on stage and starts its clock, then rests for 2 seconds
 /// before it waits.
-Iterable<Performer> _drumEnters(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_drum.fadeIn(duration: Duration.zero));
+Iterable<Script> _drumEnters(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _drum.fadeIn(duration: Duration.zero);
     ref.set(_clock.speed, 1.0);
-    yield* ref.waitFor(2.seconds);
+    yield wait(2.seconds);
   });
 }
 
-Iterable<Performer> _rests(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref.waitFor(2.seconds);
+Iterable<Script> _rests(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield wait(2.seconds);
   });
 }
 
-Iterable<Performer> _drumLeaves(AnimationRef ref) sync* {
-  yield* ref.stage("one", (ref) sync* {
-    yield* ref(_drum.leave(duration: Duration.zero));
-    yield* ref.waitFor(2.seconds);
+Iterable<Script> _drumLeaves(AnimationRef ref) sync* {
+  yield ref.stage("one", (ref) sync* {
+    yield _drum.leave(duration: Duration.zero);
+    yield wait(2.seconds);
   });
 }
 
@@ -60,7 +50,7 @@ extension on Presentor {
   /// Plays [seconds] of frames.
   void play(int seconds) {
     for (var frame = 0; frame < seconds * 60; frame++) {
-      tick(Animator.frameAfter(elapsed));
+      tick(elapsed.frameAfter);
     }
   }
 
@@ -69,9 +59,9 @@ extension on Presentor {
 
 void main() {
   const deck = [
-    _Chapter(_drumEnters, id: "drumEnters"),
-    _Chapter(_rests, id: "rests"),
-    _Chapter(_drumLeaves, id: "drumLeaves"),
+    ScriptedSlide(_drumEnters, id: "drumEnters", page: null),
+    ScriptedSlide(_rests, id: "rests", page: null),
+    ScriptedSlide(_drumLeaves, id: "drumLeaves", page: null),
   ];
 
   Presentor present({PresentationPosition start = PresentationPosition.start}) {
@@ -135,7 +125,7 @@ void main() {
       ..nextStage()
       ..play(3);
     final jumped = present(start: const PresentationPosition(1))..play(1);
-    jumped.tick(Animator.frameAfter(jumped.elapsed));
+    jumped.tick(jumped.elapsed.frameAfter);
 
     expect(
       Playthrough(deck).worldAt(1)[_beats]?.value,
@@ -166,10 +156,10 @@ void main() {
     final presentor = Presentor(
       signals: Signals(),
       slides: [
-        _Chapter((ref) sync* {
-          yield* ref.stage("one", (ref) sync* {
-            yield* ref(prop.fadeIn(duration: 100.ms));
-            yield* ref(prop.leave(duration: 100.ms));
+        ScriptedSlide(page: null, (ref) sync* {
+          yield ref.stage("one", (ref) sync* {
+            yield prop.fadeIn(duration: 100.ms);
+            yield prop.leave(duration: 100.ms);
             ref.set(_tempo, 7.0);
           });
         }),

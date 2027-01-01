@@ -3,6 +3,7 @@ import "dart:async";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_key_names.dart";
 
 PopupMenuItem<VoidCallback> _action(
   IconData icon,
@@ -68,6 +69,7 @@ Future<void> showClipsMenu(
   Offset point,
 ) async {
   final selected = studio.selected;
+  final seen = studio.seen;
   final muted = studio.placements.every((p) => p.clip.muted);
   final chosen = await _showActions(context, point, [
     _action(
@@ -83,7 +85,7 @@ Future<void> showClipsMenu(
     ),
   ]);
   if (!context.mounted || studio.selected != selected) return;
-  chosen?.call();
+  if (chosen != null) seen.edit(chosen);
 }
 
 /// The same actions from a timeline block and its inspector.
@@ -101,9 +103,7 @@ Future<void> showClipMenu(
       "Split at playhead",
       studio.split,
       enabled: studio.canSplit,
-      hint: Theme.of(context).platform == TargetPlatform.macOS
-          ? "Cmd B"
-          : "Ctrl B",
+      hint: "${context.commandKey} B",
     ),
     if (studio.canLift)
       _action(
@@ -116,9 +116,7 @@ Future<void> showClipMenu(
       Icons.copy_rounded,
       "Duplicate",
       studio.duplicate,
-      hint: Theme.of(context).platform == TargetPlatform.macOS
-          ? "Cmd D"
-          : "Ctrl D",
+      hint: "${context.commandKey} D",
     ),
     _action(
       Icons.graphic_eq_rounded,
@@ -132,7 +130,7 @@ Future<void> showClipMenu(
     ),
     const PopupMenuDivider(),
     if (studio.takeStage != null)
-      _action(Icons.mic_rounded, "Use as stage take", studio.useAsTake),
+      _action(Icons.mic_rounded, "Use as stage voice", studio.useAsTake),
     if (clip.track != ClipTrack.narration)
       _action(
         Icons.mic_none_rounded,

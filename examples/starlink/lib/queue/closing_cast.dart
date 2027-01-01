@@ -8,8 +8,8 @@
 /// plane shrinks to where scene 2's flight rests.
 ///
 /// ```dart
-/// yield* ref(closingRaised(1400.ms));
-/// yield* ref(closingPullBack(3200.ms));
+/// yield closingRaised(1400.ms);
+/// yield closingPullBack(3200.ms);
 /// ```
 library;
 
@@ -171,10 +171,10 @@ class _Constellation extends PlacedActor<Offset> {
   Widget build(BuildContext context) => const _ConstellationView();
 
   @override
-  Iterable<Performer> behaviour(AnimationRef ref) sync* {
+  Iterable<Script> behaviour(AnimationRef ref) sync* {
     while (true) {
-      yield* ref.waitUntil(
-        () => ref.read(closingTime) >= ref.read(closingRelinkAt),
+      yield waitUntil(
+        (_) => ref.read(closingTime) >= ref.read(closingRelinkAt),
       );
       final time = ref.read(closingTime);
       ref.set(
@@ -191,14 +191,12 @@ class _Constellation extends PlacedActor<Offset> {
         ..set(closingLanded, closingDownlinkAt(time, to))
         ..set(closingDrop, 0.0)
         ..set(closingBeam, 0.0);
-      yield* ref(
-        [
-          closingFlash(1, 250.ms, curve: Curves.easeOut),
-          closingDrop(1, 350.ms, curve: Curves.easeIn),
-          closingBeam(1, 600.ms, curve: Curves.easeOut).delayed(450.ms),
-        ].all(),
-      );
-      yield* ref(closingFlash(0, 1000.ms, curve: Curves.easeInOut));
+      yield [
+        closingFlash(1, 250.ms, curve: Curves.easeOut),
+        closingDrop(1, 350.ms, curve: Curves.easeIn),
+        closingBeam(1, 600.ms, curve: Curves.easeOut).delayed(450.ms),
+      ].all();
+      yield closingFlash(0, 1000.ms, curve: Curves.easeInOut);
     }
   }
 }
@@ -230,7 +228,7 @@ final closingCall = BoxActor(
     ref.set(closingCallTime.speed, 1.0);
     while (true) {
       ref.set(closingVideo.speed, 1 - closingFrozen(ref.read(reconfigTime)));
-      yield* ref.waitFor(50.ms);
+      yield wait(50.ms);
     }
   },
 );
@@ -256,7 +254,7 @@ final closingBlack = BoxActor(
 /// it plays on unseen, the world comes in around it and shrinks to the slide, the plane
 /// shrinks to where scene 2's flight rests and starts to bob, and its
 /// seat streams fade early on.
-Choreographer closingPullBack(Duration duration) => [
+Script closingPullBack(Duration duration) => [
   closingWorld.to(Place.rect(closingWorldAt(0)), Duration.zero),
   [
     [
@@ -281,7 +279,7 @@ Choreographer closingPullBack(Duration duration) => [
 
 /// The constellation drifts down into its orbits in [duration], fading in
 /// as one picture with its links.
-Choreographer closingConstellationIn(Duration duration) => [
+Script closingConstellationIn(Duration duration) => [
   closingConstellation.to(closingConstellationAbove, Duration.zero),
   [
     closingConstellation.fadeIn(duration: duration, curve: Curves.easeOutCubic),

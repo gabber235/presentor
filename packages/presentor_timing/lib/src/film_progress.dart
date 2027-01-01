@@ -1,4 +1,5 @@
 import "package:meta/meta.dart";
+import "package:path/path.dart" as p;
 
 /// What making a film is busy with, in order.
 enum FilmStep {
@@ -43,6 +44,10 @@ class FilmProgress {
   /// The name of the file it is written to.
   static const file = "progress.json";
 
+  /// The name of the folder next to [file] where the processes that make the
+  /// film share their work, which is gone once the film is made.
+  static const shared = "shared";
+
   /// What it is busy with.
   final FilmStep step;
 
@@ -74,4 +79,31 @@ class FilmProgress {
 
   @override
   String toString() => "FilmProgress(${step.name}, $frame of $total)";
+}
+
+/// A film that the launcher's studio asks `presentor deck film` for: the [name]
+/// and the folder ([folderIn]) by which both find it, where the command writes
+/// its [FilmProgress].
+@immutable
+class FilmJob {
+  /// Job [serial] of the process [process], made at [stamp].
+  const FilmJob(int process, int stamp, int serial)
+    : name = ".presentor-export-$process-$stamp-$serial";
+
+  const FilmJob._(this.name);
+
+  /// The job called [name], or null for a text that names none.
+  static FilmJob? called(String name) =>
+      _names.hasMatch(name) ? FilmJob._(name) : null;
+
+  static final _names = RegExp(r"^\.presentor-export-[0-9]+-[0-9]+-[0-9]+$");
+
+  /// The environment variable that holds the name.
+  static const variable = "PRESENTOR_STUDIO_JOB";
+
+  /// The name of its folder, and of its film until that is done.
+  final String name;
+
+  /// The path of its folder in the talks folder at [root].
+  String folderIn(String root) => p.join(root, "build", "studio_exports", name);
 }

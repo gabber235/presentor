@@ -59,63 +59,59 @@ class GraphDemo extends Slide {
       Turn.slide(beside: [_board.fadeIn(duration: Duration.zero)]);
 
   @override
-  Iterable<Performer> animation(AnimationRef ref) sync* {
-    yield* ref.stage("first_route", (ref) sync* {
-      yield* ref(
-        _graphProperties.visibility({
-          for (final node in [1, 2, 4, 5]) _nodes[node],
-          _message,
-        }),
-      );
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("first_route", (ref) sync* {
+      yield _graphProperties.visibility({
+        for (final node in [1, 2, 4, 5]) _nodes[node],
+        _message,
+      });
 
       var currentIndex = -1;
-      final handle = ref.loop("message", () {
-        final possibleIndices = _nodes.length.indices
-            .where(
-              (index) =>
-                  index != currentIndex &&
-                  _graphProperties.isNodeVisible(ref, index),
-            )
-            .toList();
-
-        final connectedIndecies = possibleIndices.where((index) {
-          final edges = ref.read(_graphProperties.wiring).edgeLayout.edges;
-          return edges.contains((currentIndex, index)) ||
-              edges.contains((index, currentIndex));
-        }).toList();
-
-        final nextIndex =
-            connectedIndecies.randomOrNull() ?? possibleIndices.randomOrNull();
-        if (nextIndex == null) {
-          return _message.to(
+      final handle = ref.loop("message", (_) sync* {
+        final visible = [
+          for (var index = 0; index < _nodes.length; index++)
+            if (index != currentIndex &&
+                _graphProperties.isNodeVisible(ref, index))
+              index,
+        ];
+        if (visible.isEmpty) {
+          yield _message.to(
             const Place.align(Alignment.center),
             1000.ms,
             arc: true,
           );
+          return;
         }
-        currentIndex = nextIndex;
 
-        return _message.to(
+        final edges = ref.read(_graphProperties.wiring).edgeLayout.edges;
+        final connected = [
+          for (final index in visible)
+            if (edges.contains((currentIndex, index)) ||
+                edges.contains((index, currentIndex)))
+              index,
+        ];
+        final choices = connected.isEmpty ? visible : connected;
+        currentIndex = choices[random.nextInt(choices.length)];
+
+        yield _message.to(
           Place.beside(_nodes[currentIndex]),
           1000.ms,
           arc: true,
         );
       });
 
-      yield handle;
+      yield fork(handle);
     });
 
-    yield* ref.stage("second_route", (ref) sync* {
-      yield* ref(
-        _graphProperties.visibility({
-          for (final node in [0, 2, 4, 5]) _nodes[node],
-          _message,
-        }),
-      );
+    yield ref.stage("second_route", (ref) sync* {
+      yield _graphProperties.visibility({
+        for (final node in [0, 2, 4, 5]) _nodes[node],
+        _message,
+      });
     });
 
-    yield* ref.stage("every_node", (ref) sync* {
-      yield* ref(_graphProperties.visibility({..._nodes, _message}));
+    yield ref.stage("every_node", (ref) sync* {
+      yield _graphProperties.visibility({..._nodes, _message});
     });
   }
 }

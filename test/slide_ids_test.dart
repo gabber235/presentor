@@ -1,26 +1,12 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Scripted extends Slide {
-  const _Scripted(this.id, this.script);
-
-  @override
-  final String id;
-
-  final AnimationGenerator script;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Performer> animation(AnimationRef ref) => script(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
-Iterable<Performer> _oneStage(AnimationRef ref) sync* {
-  yield* ref.stage("only", (ref) sync* {});
+Iterable<Script> _oneStage(AnimationRef ref) sync* {
+  yield ref.stage("only", (ref) sync* {});
 }
 
 void main() {
@@ -28,8 +14,8 @@ void main() {
 
   group("slide ids", () {
     test("two slides of one id are named by their id", () {
-      const first = _Scripted("first", _oneStage);
-      const second = _Scripted("second", _oneStage);
+      const first = ScriptedSlide(_oneStage, id: "first");
+      const second = ScriptedSlide(_oneStage, id: "second");
       expect(
         () => Playthrough([first.withId("again"), second.withId("again")]),
         throwsA(
@@ -40,7 +26,7 @@ void main() {
               contains('"again"'),
               contains('withId("...")'),
               isNot(contains("_SlideWithId")),
-              isNot(contains("_Scripted")),
+              isNot(contains("ScriptedSlide")),
             ),
           ),
         ),
@@ -60,8 +46,8 @@ void main() {
     test("a script that plays without a stage block is an error", () {
       expect(
         () => Playthrough([
-          _Scripted("loose", (ref) sync* {
-            yield* ref(_height(1.0, 1.seconds));
+          ScriptedSlide(id: "loose", (ref) sync* {
+            yield _height(1.0, 1.seconds);
           }),
         ]).steps(0),
         throwsA(
@@ -78,7 +64,9 @@ void main() {
     });
 
     test("a slide without a script has one stage keyed by its id", () {
-      final steps = Playthrough([_Scripted("still", (ref) sync* {})]).steps(0);
+      final steps = Playthrough([
+        ScriptedSlide(id: "still", (ref) sync* {}),
+      ]).steps(0);
       expect(
         steps,
         hasLength(1),

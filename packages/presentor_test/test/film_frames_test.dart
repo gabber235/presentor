@@ -6,7 +6,7 @@ void main() {
   test("a film counts whole frames of the talk with no drift", () {
     for (final fps in [60, 30, 20]) {
       final frames = filmFramesUntil(10.minutes, fps);
-      final every = Animator.framesPerSecond ~/ fps;
+      final every = framesPerSecond ~/ fps;
       expect(
         frames.length,
         10 * 60 * fps + 1,
@@ -15,7 +15,7 @@ void main() {
       for (final (count, time) in frames.indexed) {
         expect(
           time,
-          Animator.timeOf(count * every),
+          (count * every).frames,
           reason:
               "film frame $count at $fps fps should be talk frame "
               "${count * every}, however long the film ran",

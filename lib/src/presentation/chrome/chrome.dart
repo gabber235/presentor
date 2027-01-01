@@ -32,7 +32,8 @@ abstract final class ChromeColors {
 }
 
 /// Text styles of the chrome, all in IBM Plex Sans with figures of equal
-/// width so changing numbers do not shift.
+/// width so changing numbers do not shift. Signs of the keyboard it lacks come
+/// from JetBrains Mono.
 extension ChromeText on double {
   /// Text of this size in logical pixels.
   TextStyle chrome({
@@ -41,11 +42,42 @@ extension ChromeText on double {
     double height = 1.25,
   }) => TextStyle(
     fontFamily: ibmPlexSansFamily,
+    fontFamilyFallback: const [jetBrainsMonoFamily],
     fontSize: this,
     height: height,
     color: color,
     fontVariations: [FontVariation.weight(weight)],
     fontFeatures: const [FontFeature.tabularFigures()],
+  );
+}
+
+/// Gives the text fields, sliders and other controls in [child] the colors
+/// of the chrome.
+///
+/// The presenter view keeps the theme of the slides, so its pictures look
+/// like them. Put this around the controls of a [PresenterPanel], and not
+/// around a [SlidePicture].
+class ChromeTheme extends StatelessWidget {
+  /// Shows [child] in the colors of the chrome.
+  const ChromeTheme({required this.child, super.key});
+
+  /// The controls.
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    data: ThemeData(
+      fontFamily: ibmPlexSansFamily,
+      colorScheme: const ColorScheme.dark(
+        primary: ChromeColors.accentLight,
+        surface: ChromeColors.raised,
+        surfaceContainerHighest: ChromeColors.navy,
+        onSurface: ChromeColors.text,
+        onSurfaceVariant: ChromeColors.muted,
+        outline: ChromeColors.line,
+      ),
+    ),
+    child: child,
   );
 }
 

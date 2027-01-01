@@ -325,6 +325,17 @@ class MediaLabels {
   /// Named reusable selections.
   final Map<String, MediaRange> saved;
 
+  /// The same annotations with the given parts replaced.
+  MediaLabels copyWith({
+    Set<String>? tags,
+    Set<String>? collections,
+    Map<String, MediaRange>? saved,
+  }) => MediaLabels(
+    tags: tags ?? this.tags,
+    collections: collections ?? this.collections,
+    saved: saved ?? this.saved,
+  );
+
   /// Serializes the annotations independently of the analysis.
   Map<String, Object?> toJson() => {
     "tags": tags?.toList(),
