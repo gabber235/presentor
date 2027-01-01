@@ -311,12 +311,17 @@ Future<bool> hasFfmpeg() async {
 
 /// How many processes share the run of [request]: as many as it asks for, or
 /// else half the [cores], at most 6, since each takes a few hundred megabytes
-/// and a film's encoders need cores too. Never more than the slides it names,
-/// unless it films their stages, and one for a command that cannot be shared.
+/// and a film's encoders need cores too. A film with 3D has one: its light goes
+/// on from frame to frame, so every process draws them all, and three took
+/// twice as long as one. Never more than the slides it names, unless it films
+/// their stages, and one for a command that cannot be shared.
 int deckWorkers(DeckRequest request, {int? cores}) {
   if (!request.command.shares) return 1;
   final most =
-      request.jobs ?? ((cores ?? Platform.numberOfProcessors) ~/ 2).clamp(1, 6);
+      request.jobs ??
+      (request.command == DeckCommand.film && request.hasDepth
+          ? 1
+          : ((cores ?? Platform.numberOfProcessors) ~/ 2).clamp(1, 6));
   final slides = request.slides;
   if (request.film) return most;
   if (slides == null || slides.any((slide) => slide is! int)) return most;

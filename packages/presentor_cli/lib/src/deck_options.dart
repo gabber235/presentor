@@ -222,7 +222,9 @@ enum DeckOption {
   jobs(
     "4",
     "how many processes share the work (default: by the cores of this "
-        "computer); fewer take less memory",
+        "computer, and 1 for a film with 3D, where each process has to draw "
+        "every frame for the light to go on, so more take longer); fewer take "
+        "less memory",
   ),
 
   /// Shows a sketch file in place of a talk.

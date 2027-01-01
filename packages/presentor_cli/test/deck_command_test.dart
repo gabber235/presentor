@@ -551,8 +551,16 @@ void main() {
   });
 
   test("a run is shared by the cores, the slides and --jobs", () {
-    int workers(List<String> arguments, {int cores = 10}) =>
-        deckWorkers(DeckRequest.parse(arguments), cores: cores);
+    int workers(
+      List<String> arguments, {
+      int cores = 10,
+      bool hasDepth = false,
+    }) => deckWorkers(
+      DeckRequest.parse(
+        arguments,
+      ).forRun(deck: "intro", out: "out", hasDepth: hasDepth),
+      cores: cores,
+    );
 
     expect(
       workers(["film", "intro"]),
@@ -583,6 +591,21 @@ void main() {
       workers(["film", "intro", "--jobs", "2"]),
       2,
       reason: "--jobs should decide",
+    );
+    expect(
+      workers(["film", "intro"], hasDepth: true),
+      1,
+      reason: "every process draws all frames of a film with 3D",
+    );
+    expect(
+      workers(["film", "intro", "--jobs", "3"], hasDepth: true),
+      3,
+      reason: "--jobs should decide with 3D too",
+    );
+    expect(
+      workers(["shoot", "intro"], hasDepth: true),
+      5,
+      reason: "pictures that stand alone are shared as without 3D",
     );
     expect(
       workers(["script", "intro"]),
