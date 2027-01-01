@@ -30,6 +30,7 @@ class Take {
     this.brightness,
     this.playthrough,
     this.use,
+    this._scale,
   );
 
   final WidgetTester _tester;
@@ -37,6 +38,10 @@ class Take {
   /// What the moments are shown for: each by itself, or as the frames of a
   /// film one after the other.
   final DrawnFor use;
+
+  /// The largest scale a picture was made at, which what draws pictures of its
+  /// own goes by.
+  double _scale;
 
   /// The deck the slide belongs to.
   final Deck deck;
@@ -123,7 +128,7 @@ class Take {
 
   /// The moment shown now as a PNG of the canvas drawn at [scale].
   Future<Uint8List> png({double scale = 0.5}) async {
-    await _tester.waitUntilReady(canvas);
+    await _readyFor(scale);
     final bytes = await _tester.runAsync(() async {
       final image = await _draw(scale);
       try {
@@ -139,8 +144,17 @@ class Take {
   /// The moment shown now as a picture of the canvas drawn at [scale], which
   /// the caller disposes.
   Future<ui.Image> image({double scale = 0.5}) async {
-    await _tester.waitUntilReady(canvas);
+    await _readyFor(scale);
     return (await _tester.runAsync(() => _draw(scale)))!;
+  }
+
+  /// Waits until the slide is ready for a picture at [scale].
+  Future<void> _readyFor(double scale) async {
+    if (scale > _scale) {
+      _scale = scale;
+      await _repeatable(_show);
+    }
+    await _tester.waitUntilReady(canvas);
   }
 
   Future<ui.Image> _draw(double scale) => canvas.toImage(pixelRatio: scale);
@@ -156,6 +170,7 @@ class Take {
         playthrough: playthrough,
         brightness: brightness,
         use: use,
+        scale: _scale,
       ),
       duration: use == DrawnFor.film ? 1.frames : null,
     );
@@ -177,7 +192,8 @@ extension DeckStills on Deck {
   /// ([LiveOnly]) replaced by its placeholder and the secrets of a deck
   /// with [Deck.secrets] hidden ([Secret]), inside a [RepaintBoundary]
   /// keyed [stillKey]. With [fit], the canvas is scaled to fit the view. [use]
-  /// says whether it is a picture by itself or a frame of a film.
+  /// says whether it is a picture by itself or a frame of a film, and [scale]
+  /// how many dots it gets for a pixel of the slide ([DrawingFor.scale]).
   Widget still(
     int slide, {
     required Brightness brightness,
@@ -188,6 +204,7 @@ extension DeckStills on Deck {
     ValueChanged<int>? onSettled,
     bool fit = false,
     DrawnFor use = DrawnFor.still,
+    double? scale,
   }) {
     final content = LiveMode(
       enabled: false,
@@ -211,6 +228,7 @@ extension DeckStills on Deck {
         key: stillKey,
         child: DrawingFor(
           use,
+          scale: scale,
           child: fit ? FittedBox(child: content) : content,
         ),
       ),
@@ -333,7 +351,9 @@ extension DeckTakes on WidgetTester {
   /// Takes of the same deck with equal overrides start from one play of it
   /// ([Playthrough.shared]), so the deck is played through only once. A
   /// [playthrough] given here replaces that play and [overrides]. With [use]
-  /// the moments are drawn as the frames of a film.
+  /// the moments are drawn as the frames of a film. Give the largest [scale] of
+  /// its pictures ([Take.png]) with it, so that they are as sharp from the first
+  /// one on.
   Future<Take> take(
     Deck deck,
     int slide, {
@@ -341,6 +361,7 @@ extension DeckTakes on WidgetTester {
     Overrides? overrides,
     Playthrough? playthrough,
     DrawnFor use = DrawnFor.still,
+    double scale = 1,
   }) async {
     view
       ..physicalSize = deck.canvasSize
@@ -357,6 +378,7 @@ extension DeckTakes on WidgetTester {
             overrides: deck.playedOverrides.merge(overrides ?? Overrides.none),
           ),
       use,
+      scale,
     );
     await take.seek(stage: 0);
     return take;

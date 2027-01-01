@@ -45,6 +45,27 @@ class _TextSlide extends Slide {
   }
 }
 
+/// Keeps the scale of the picture that is made of it.
+class _ScaleSlide extends Slide {
+  const _ScaleSlide();
+
+  static final seen = <double?>{};
+
+  @override
+  String get id => "_ScaleSlide";
+
+  @override
+  Widget build(BuildContext context) {
+    seen.add(DrawingFor.scaleOf(context));
+    return const SizedBox();
+  }
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("one", (ref) sync* {});
+  }
+}
+
 /// Fails to build at each of its two stages.
 class _BrokenSlide extends Slide {
   const _BrokenSlide();
@@ -453,6 +474,16 @@ void main() {
   testWidgets("live content and broken slides get pages that say so", (
     tester,
   ) async {
+  testWidgets("a drawing that makes pictures of its own is told pixelRatio", (
+    tester,
+  ) async {
+    _ScaleSlide.seen.clear();
+    await tester.renderHandout(_deck(const [_ScaleSlide()]), pixelRatio: 2);
+    expect(_ScaleSlide.seen, {
+      2.0,
+    }, reason: "It would be soft in a page of twice the size otherwise");
+  });
+
     final handout = await tester.renderHandout(
       _deck(const [
         _TextSlide("intro"),

@@ -34,11 +34,22 @@ enum DrawnFor {
 /// only shows live ([LiveOnly]) still goes by the [LiveMode] around it.
 class DrawingFor extends InheritedWidget {
   /// Says that [child] is drawn for [use].
-  const DrawingFor(this.use, {required super.child, super.key});
+  const DrawingFor(this.use, {required super.child, this.scale, super.key});
 
   /// What the pictures are for.
   final DrawnFor use;
 
+  /// How many dots the picture that is made gets for a pixel of the slide, or
+  /// null for as many as the screen has. What Flutter draws is as sharp as
+  /// that by itself. A drawing that makes a picture of its own looks here
+  /// ([scaleOf]).
+  final double? scale;
+
+  /// The [scale] of the pictures at [context], or null.
+  static double? scaleOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DrawingFor>()?.scale;
+
   @override
-  bool updateShouldNotify(DrawingFor oldWidget) => use != oldWidget.use;
+  bool updateShouldNotify(DrawingFor oldWidget) =>
+      use != oldWidget.use || scale != oldWidget.scale;
 }

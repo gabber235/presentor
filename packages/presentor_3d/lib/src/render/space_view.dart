@@ -82,7 +82,10 @@ class _SpacePicture extends LeafRenderObjectWidget {
   );
 
   static SpaceScreen _screenOf(BuildContext context) => (
-    ratio: MediaQuery.devicePixelRatioOf(context),
+    ratio: max(
+      MediaQuery.devicePixelRatioOf(context),
+      DrawingFor.scaleOf(context) ?? 0,
+    ),
     refreshes: View.of(context).display.refreshRate,
     use: DrawnFor.of(context),
   );
@@ -96,8 +99,8 @@ class _SpacePicture extends LeafRenderObjectWidget {
   }
 }
 
-/// The screen a space is on: the dots of a pixel where nothing is scaled, how
-/// often a second it refreshes, and what its pictures are for.
+/// The screen a space is on: the dots of a pixel where nothing is scaled, or of
+/// the picture that is made where that has more, how often a second it refreshes, and what its pictures are for.
 typedef SpaceScreen = ({double ratio, double refreshes, DrawnFor use});
 
 /// Whether an audience looks at a screen now, so pictures have to be in time.

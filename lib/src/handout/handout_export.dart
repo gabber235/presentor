@@ -435,20 +435,24 @@ class _PageCaptureState extends State<_PageCapture> {
                     )
                   : LiveMode(
                       enabled: false,
-                      child: _withCredit(
-                        deck.buildSlide(
-                          context,
-                          widget.slide,
-                          stage: widget.stage,
-                          brightness: widget.brightness,
-                          onSettled: (_) => WidgetsBinding.instance
-                              .addPostFrameCallback((_) => _capture()),
-                          errorBuilder: (context, _) {
-                            WidgetsBinding.instance.addPostFrameCallback(
-                              (_) => _showPlaceholder(),
-                            );
-                            return const SizedBox.shrink();
-                          },
+                      child: DrawingFor(
+                        DrawnFor.still,
+                        scale: widget.pixelRatio,
+                        child: _withCredit(
+                          deck.buildSlide(
+                            context,
+                            widget.slide,
+                            stage: widget.stage,
+                            brightness: widget.brightness,
+                            onSettled: (_) => WidgetsBinding.instance
+                                .addPostFrameCallback((_) => _capture()),
+                            errorBuilder: (context, _) {
+                              WidgetsBinding.instance.addPostFrameCallback(
+                                (_) => _showPlaceholder(),
+                              );
+                              return const SizedBox.shrink();
+                            },
+                          ),
                         ),
                       ),
                     ),

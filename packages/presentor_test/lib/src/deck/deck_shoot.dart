@@ -53,6 +53,7 @@ extension DeckShoot on DeckSession {
             playthrough: vary == null
                 ? play
                 : playWith({...request.knobs, vary.knob: value}),
+            scale: request.scale,
           );
           final cells = <Moment, SheetCell>{};
           columns.add(cells);
@@ -179,6 +180,7 @@ extension DeckShoot on DeckSession {
       brightness: theme,
       playthrough: play,
       use: DrawnFor.film,
+      scale: request.scale,
     );
   }
 
