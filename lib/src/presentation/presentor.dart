@@ -843,17 +843,24 @@ class Presentor with ChangeNotifier {
   /// at something earlier and come back, use [review].
   void jumpTo(PresentationPosition target, {Duration? time}) {
     _abandonParked();
-    final slide = target.slide.clamp(0, slides.length - 1);
-    final stage = min(target.stage, playthrough.stageCount(slide) - 1);
+    final at = _within(target);
 
     if (time == null) {
       _dropAnimators();
-      _showEndOf(PresentationPosition(slide, stage));
+      _showEndOf(at);
       return;
     }
 
-    final steps = jumpingTo(PresentationPosition(slide, stage), time: time);
+    final steps = jumpingTo(at, time: time);
     for (final _ in steps) {}
+  }
+
+  /// [target], or the closest slide and the last stage there when it lies
+  /// past the end.
+  PresentationPosition _within(PresentationPosition target) {
+    final slide = target.slide.clamp(0, slides.length - 1);
+    final stage = min(target.stage, playthrough.stageCount(slide) - 1);
+    return PresentationPosition(slide, stage);
   }
 
   /// Shows the end of the stage at [at] from the world the playthrough keeps
@@ -877,9 +884,7 @@ class Presentor with ChangeNotifier {
   /// that is not earlier than the live visit returns to that visit when it
   /// is the live place, and is a [jumpTo] when it lies further on.
   void review(PresentationPosition target) {
-    final slide = target.slide.clamp(0, slides.length - 1);
-    final stage = min(target.stage, playthrough.stageCount(slide) - 1);
-    final at = PresentationPosition(slide, stage);
+    final at = _within(target);
     final live = _parked?.position ?? position.value;
     if (at == live) return returnToLive();
     if (live.isBefore(at)) return jumpTo(at);
@@ -1001,8 +1006,7 @@ class Presentor with ChangeNotifier {
   }) sync* {
     _abandonParked();
     _restingCues.clear();
-    final slide = target.slide.clamp(0, slides.length - 1);
-    final stage = min(target.stage, playthrough.stageCount(slide) - 1);
+    final PresentationPosition(:slide, :stage) = _within(target);
     final Iterator<void> frames;
     if (_playsOnFrom(slide, stage, time) || _playsOnTo(slide, stage)) {
       final animator = _activeAnimator!;
