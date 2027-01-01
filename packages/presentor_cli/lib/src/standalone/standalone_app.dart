@@ -72,18 +72,8 @@ class StandaloneApp {
     BuildPlatform platform, {
     Map<String, AppPictures> pictures = const {},
   }) async {
-    final missing = [
-      if (_hasSpace)
-        for (final runner in runnersWithoutSpace(launcher.path))
-          if (platform._builds(runner)) runner,
-    ];
-    if (missing.isNotEmpty) {
-      throw CommandException(
-        "$name draws in 3D, but ${missing.join(" and ")} of the launcher "
-        "cannot yet. Run presentor upgrade.",
-      );
-    }
-    _mirror("", _hasSpace ? const {} : _plainRunners(platform));
+    if (_hasSpace) _checkSpace(platform);
+    _mirror("", _hasSpace ? const {} : _plainRunners());
     for (final folder in _assets) {
       final old = Directory(p.join(path, folder));
       if (old.existsSync()) old.deleteSync(recursive: true);
@@ -98,6 +88,29 @@ class StandaloneApp {
     ).writeAsStringSync(const JsonEncoder.withIndent("  ").convert(_pubspec()));
     final lock = File(p.join(folder.root, "pubspec.lock"));
     if (lock.existsSync()) lock.copySync(p.join(path, "pubspec.lock"));
+  }
+
+  /// Says so when the runner of [platform] may not draw the 3D of the app.
+  ///
+  /// Throws a [CommandException] when it surely does not.
+  void _checkSpace(BuildPlatform platform) {
+    for (final MapEntry(key: runner, value: text) in runnersOf(
+      launcher.path,
+    ).entries) {
+      if (!platform._builds(runner) || text.switchesOnGpu(runner)) continue;
+      if (text.replaceAll("\r\n", "\n") == plainRunners[runner]) {
+        throw CommandException(
+          "$name draws in 3D, but $runner of the launcher cannot yet. Run "
+          "presentor upgrade.",
+        );
+      }
+      stderr.writeln(
+        "Warning: $name draws in 3D, which needs these lines in $runner of "
+        "the launcher, and they are not there:\n${gpuSwitch(runner)}\n"
+        "The app shows no 3D unless that file switches on Flutter GPU in a way "
+        "of its own.",
+      );
+    }
   }
 
   bool get _mayHaveSound =>
@@ -316,37 +329,22 @@ void main() => testWidgets(
     }
   }
 
-  /// The runner files of the launcher without what only 3D needs, by their
-  /// path in it, with `null` for one that is not needed at all. One of another
-  /// platform than [platform] that 3D cannot be taken out of stays as it is,
-  /// with what it includes.
-  ///
-  /// Throws a [CommandException] when that is one of [platform].
-  Map<String, Uint8List?> _plainRunners(BuildPlatform platform) {
-    final plain = <String, Uint8List?>{};
-    var includesHeader = false;
-    for (final runner in gpuRunners) {
-      final file = File(
-        p.join(launcher.path, p.joinAll(p.posix.split(runner))),
-      );
-      if (!file.existsSync()) continue;
-      final source = latin1.decode(file.readAsBytesSync());
-      final (:text, :left) = source.withoutSpace(runner);
-      if (left == null) {
-        plain[runner] = latin1.encode(text);
-        continue;
-      }
-      if (platform._builds(runner)) {
-        throw CommandException(
-          "$name has no 3D, but ${file.path}:${left.line} "
-          "needs it in a way Presentor cannot take out of the app.\n"
-          "Write ${left.standsAlone} there on lines of its own, not in a "
-          "condition, then build again.",
-        );
-      }
-      includesHeader |= source.includesAmdHeader;
-    }
-    return {...plain, if (!includesHeader) amdHeader: null};
+  /// The plain runner files for those of the launcher that are as Presentor
+  /// writes them for 3D, by their path in it, with `null` for the header that
+  /// nothing names then. One that a person changed stays as it is, also where it
+  /// has what only 3D needs: what it means is not for a build to guess.
+  Map<String, Uint8List?> _plainRunners() {
+    final plain = {
+      for (final MapEntry(key: runner, value: text) in runnersOf(
+        launcher.path,
+      ).entries)
+        if (text.isAsWritten(runner))
+          runner: utf8.encode(plainRunners[runner]!),
+    };
+    final isNeeded =
+        !plain.containsKey(linuxRunner) ||
+        needsAmdHeader(launcher.path, withoutRunner: true);
+    return {...plain, if (!isNeeded) amdHeader: null};
   }
 
   static bool _same(List<int> a, List<int> b) {

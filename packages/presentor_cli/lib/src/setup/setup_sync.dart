@@ -101,8 +101,8 @@ Map<String, String> skillFilesFor(Iterable<String> names) => {
 
 /// The decisions for the managed runner files of the folder at [root], whose
 /// talks draw [withSpace] or not. A folder whose last talk with 3D is gone gets
-/// the runner of a plain one back, and keeps [amdHeader] for as long as a
-/// Linux runner that was changed here includes it.
+/// the runner of a plain one back where nobody changed it, and keeps
+/// [amdHeader] for as long as something in its Linux runner names it.
 List<ManagedChange> planRunnerFiles(
   String root,
   ManagedState state, {
@@ -123,15 +123,17 @@ List<ManagedChange> planRunnerFiles(
     stock: _stockRunnerIcons,
   );
   final changes = plan(withHeader: withSpace);
-  final runner = File(p.join(root, linux));
+  if (withSpace || !state.files.containsKey("$launcher/$amdHeader")) {
+    return changes;
+  }
   final isReplaced = changes.any(
     (change) => change.path == linux && change.outcome.writes,
   );
-  if (withSpace || isReplaced || !runner.existsSync()) return changes;
-  if (!latin1.decode(runner.readAsBytesSync()).includesAmdHeader) {
-    return changes;
-  }
-  return plan(withHeader: true);
+  final isNeeded = needsAmdHeader(
+    p.join(root, launcher),
+    withoutRunner: isReplaced,
+  );
+  return isNeeded ? plan(withHeader: true) : changes;
 }
 
 /// The decisions for the skill files of the folder at [root], for the

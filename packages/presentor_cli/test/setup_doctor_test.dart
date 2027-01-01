@@ -242,26 +242,32 @@ void main() {
         );
       });
 
-      test("needs Flutter GPU in every runner the launcher has", () {
-        makeFolder();
-        useSpace();
-        syncRunnerFiles(TalksFolder.read(root.path));
-        write(
-          linux,
-          read(linux).replaceFirst("project, TRUE", "project, FALSE"),
+      for (final off in [
+        for (final value in ["FALSE", "0", "false", "(FALSE)"])
+          "fl_dart_project_set_enable_flutter_gpu(project, $value);",
+        "// fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+      ]) {
+        test(
+          "needs Flutter GPU in every runner the launcher has, not $off",
+          () {
+            makeFolder();
+            useSpace();
+            syncRunnerFiles(TalksFolder.read(root.path));
+            write(linux, read(linux).replaceFirst(gpuSwitch(linuxRunner), off));
+            final finding = spaceFindings().single;
+            expect(
+              finding.level,
+              DoctorLevel.problem,
+              reason: "without Flutter GPU the talk has no 3D",
+            );
+            expect(
+              finding.message,
+              allOf(contains(linux), isNot(contains("windows"))),
+              reason: "only the runner without the switch is named",
+            );
+          },
         );
-        final finding = spaceFindings().single;
-        expect(
-          finding.level,
-          DoctorLevel.problem,
-          reason: "without Flutter GPU the talk has no 3D",
-        );
-        expect(
-          finding.message,
-          allOf(contains(linux), isNot(contains("windows"))),
-          reason: "only the runner without the switch is named",
-        );
-      });
+      }
 
       test("should keep blocks of depth on an AMD card", () {
         makeFolder();
@@ -376,12 +382,36 @@ void main() {
           );
         });
 
+        for (final (writing, include) in const [
+          ("another path", '# include "./amd_lost_depth.h"'),
+          (
+            "a name of its own",
+            '#define AMD_HEADER "amd_lost_depth.h"\n#include AMD_HEADER',
+          ),
+          ("a file of its own", '#include "hardware.h"'),
+        ]) {
+          test("keeps the header that the runner includes by $writing", () {
+            const own = "launcher/linux/runner/hardware.h";
+            const direct = '#include "amd_lost_depth.h"';
+            if (include.contains("hardware")) write(own, "$direct\n");
+            write(linux, read(linux).replaceFirst(direct, include));
+            final runner = read(linux);
+            syncRunnerFiles(TalksFolder.read(root.path));
+            syncRunnerFiles(TalksFolder.read(root.path));
+            expect(
+              (read(linux), exists(header)),
+              (runner, true),
+              reason: "the runner that was kept does not build without it",
+            );
+          });
+        }
+
         test("keeps the header when the plain runner is turned down", () {
           syncRunnerFiles(TalksFolder.read(root.path));
           File(p.join(root.path, "$linux$proposalSuffix")).deleteSync();
           syncRunnerFiles(TalksFolder.read(root.path));
           expect(
-            read(linux).includesAmdHeader && exists(header),
+            read(linux).namesAmdHeader && exists(header),
             isTrue,
             reason: "the runner still includes it, so it still has to build",
           );
