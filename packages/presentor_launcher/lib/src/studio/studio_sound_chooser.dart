@@ -32,9 +32,7 @@ Future<void> showSoundChooser(
 ) async {
   final kind = studio.timeline.kinds[key];
   if (kind == null || studio.recording) return;
-  final placed = studio.timeline.clips
-      .where((p) => p.kind != null && p.key == key)
-      .firstOrNull;
+  final placed = studio.timeline.clips.where((p) => p.picks(key)).firstOrNull;
   if (placed != null) studio.selectPlacement(placed);
   final tries = studio.triesSounds;
   if (studio.playing) studio.togglePlay();
@@ -52,9 +50,7 @@ Future<void> showSoundChooser(
     ..choosing = null
     ..triesSounds = tries;
   if (edits != true) return;
-  final chosen = studio.timeline.clips
-      .where((p) => p.kind != null && p.key == key)
-      .firstOrNull;
+  final chosen = studio.timeline.clips.where((p) => p.picks(key)).firstOrNull;
   if (chosen == null) return;
   studio
     ..selectPlacement(chosen)

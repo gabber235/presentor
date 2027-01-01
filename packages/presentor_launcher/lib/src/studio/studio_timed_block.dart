@@ -448,12 +448,10 @@ class _TimedBlockState extends State<_TimedBlock> {
   };
 
   static String _noteOf(PlacedClip placed, ClipField edge) {
-    String seconds(Duration time) =>
-        "${(time.inMilliseconds / 1000).toStringAsFixed(2)} s";
-    final long = seconds(placed.end - placed.start);
+    final long = (placed.end - placed.start).secondsText(2);
     return switch (edge) {
-      ClipField.fadeIn => "Fade in ${seconds(placed.fadeIn)}",
-      ClipField.fadeOut => "Fade out ${seconds(placed.fadeOut)}",
+      ClipField.fadeIn => "Fade in ${placed.fadeIn.secondsText(2)}",
+      ClipField.fadeOut => "Fade out ${placed.fadeOut.secondsText(2)}",
       _ when placed.beatEnd == placed.end => "$long, with the beat",
       _ when placed.fit == ClipFit.stretch => "Stretched to $long",
       _ => long,

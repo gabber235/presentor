@@ -2,7 +2,6 @@ import "dart:convert";
 import "dart:io";
 import "dart:math";
 
-import "package:crypto/crypto.dart";
 import "package:flutter/gestures.dart" show PointerDeviceKind, kSecondaryButton;
 import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -22,45 +21,7 @@ import "package:presentor_studio/testing.dart";
 
 import "knob_studio.dart" show LiveTime;
 import "studio_fakes.dart";
-
-final _height = Signal.constant(0.0, debugLabel: "height");
-
-class _Launch extends Slide {
-  const _Launch();
-
-  @override
-  String get id => "Launch";
-
-  @override
-  Widget build(BuildContext context) => const Center(child: Text("launch"));
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    yield ref.stage("intro", (ref) sync* {
-      yield ref.beat("rise", 1.seconds, (time) => _height(1.0, time));
-    });
-    yield ref.stage("orbit", (ref) sync* {
-      yield ref.beat("drift", 500.ms, (time) => _height(2.0, time));
-    });
-  }
-}
-
-const _driftBeat = "Launch/orbit/drift";
-
-const _deck = Deck(
-  title: "Launch",
-  slides: [_Launch()],
-  designSize: Size(320, 180),
-);
-
-/// Audio that plays nothing and remembers what it was asked to play.
-/// A sound named [name] that lasts [length], with a made up hash.
-StudioSound _sound(String name, Duration length) => StudioSound(
-  hash: sha256.convert(utf8.encode(name)).toString(),
-  name: name,
-  format: "wav",
-  length: length,
-);
+import "studio_talk.dart" show driftBeat, launchDeck;
 
 /// The clips of the studio that play [sound] at a fixed time, as an insert
 /// at the playhead places them.
@@ -96,7 +57,7 @@ class _Talk {
             StudioClip(
               id: "tick",
               track: ClipTrack.sound,
-              key: _driftBeat,
+              key: driftBeat,
               sound: TalkSound(tick),
             ),
           ])
@@ -120,10 +81,10 @@ class _Talk {
 
   final String folder;
   late final StudioFiles files;
-  final voice = _sound("voice", 1500.ms);
-  final story = _sound("story", 65.seconds);
-  final tick = _sound("tick", 200.ms);
-  final jingle = _sound("jingle", 4.seconds);
+  final voice = madeUpSound("voice", 1500.ms);
+  final story = madeUpSound("story", 65.seconds);
+  final tick = madeUpSound("tick", 200.ms);
+  final jingle = madeUpSound("jingle", 4.seconds);
   final whooshes = <StudioSound>[];
 
   String get db => "$folder/studio.db";
@@ -168,7 +129,7 @@ class _Talk {
   final backdrops = <StudioBackdrop?>[];
 
   StudioController studio() => StudioController(
-    deck: _deck,
+    deck: launchDeck,
     session: StudioSession(
       readAudio: (path) async => File(path).measuredWav(name: "download"),
       previewFile: (path, from, length, gain, talk) async {
@@ -2058,7 +2019,7 @@ void main() {
     tester,
   ) async {
     final file = studio.session.file;
-    final sound = _sound("missing", 1.seconds);
+    final sound = madeUpSound("missing", 1.seconds);
     final sharing = expectLater(
       file.addToLibrary(sound, "${talk.folder}/missing.wav", group: "x"),
       throwsStateError,

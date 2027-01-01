@@ -120,8 +120,6 @@ class _Bar extends StatelessWidget {
   }
 }
 
-/// A clip on an audio track: its name on a strip of its own, and below it
-/// the wave it plays, shaped by its fades.
 /// A note on the timeline: a bar as long as what it is about, with its
 /// number and as much of its words as fit.
 class _NoteFlag extends StatelessWidget {
@@ -278,6 +276,8 @@ class _NoteCard extends StatelessWidget {
   );
 }
 
+/// A clip on an audio track: its name on a strip of its own, and below it
+/// the wave it plays, shaped by its fades.
 class _ClipBody extends StatelessWidget {
   const _ClipBody({
     required this.placed,
@@ -445,7 +445,6 @@ class _FadePainter extends CustomPainter {
       !listEquals(oldDelegate.fades, fades);
 }
 
-/// Draws the dashed outline of a sound that has nothing to play.
 /// A sound the talk's code plays: a strip with its name, drawn hatched since
 /// it is not changed here, and dashed when nothing of it can play.
 class _CodeSoundBody extends StatelessWidget {
@@ -517,6 +516,7 @@ class _CodeSoundBody extends StatelessWidget {
   }
 }
 
+/// Draws the dashed outline of a sound that has nothing to play.
 class _DashPainter extends CustomPainter {
   const _DashPainter(this.color, {required this.faint});
 

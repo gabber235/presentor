@@ -602,10 +602,6 @@ class StudioTakes extends ChangeNotifier {
     _notify();
   }
 
-  /// What is heard of the open take from [from] on: the sound that was
-  /// recorded, or for a take without any its clips on the cues it reached.
-  List<ClipMix> soundFrom(Duration from) => _open!.soundFrom(from);
-
   /// Selects a visit or an outcome, or nothing.
   void select({String? visit, String? outcome}) {
     _open

@@ -23,6 +23,7 @@ import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
 import "package:presentor_launcher/src/studio/studio_export.dart"
     show showStudioExport;
+import "package:presentor_launcher/src/studio/studio_key_names.dart";
 import "package:presentor_launcher/src/studio/studio_selection.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio/studio_sound_chooser.dart";
@@ -47,6 +48,7 @@ part "studio_settings.dart";
 part "studio_sound_fields.dart";
 part "studio_text_fields.dart";
 part "studio_top_bar.dart";
+part "studio_version_value.dart";
 part "take_inspector.dart";
 part "take_list.dart";
 part "take_outcome_editor.dart";

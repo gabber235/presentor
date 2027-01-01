@@ -72,7 +72,7 @@ extension _ExportProgress on _StudioExportDialogState {
           subtitle: "${_studio.deck.title} · ${state.request.fps} fps",
           showClose: false,
           trailing: Text(
-            "${formatExportElapsed(state.elapsed)} so far",
+            "${state.elapsed.clockLabel} so far",
             key: const ValueKey("export_elapsed"),
             style: muted,
           ),

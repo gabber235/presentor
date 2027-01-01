@@ -14,8 +14,11 @@ import "package:presentor_launcher/src/studio/clock_reading.dart";
 import "package:presentor_launcher/src/studio/code_sound.dart";
 import "package:presentor_launcher/src/studio/studio_as_saved.dart";
 import "package:presentor_launcher/src/studio/studio_audio_lane.dart";
+import "package:presentor_launcher/src/studio/studio_browser.dart"
+    show BrowserTrack;
 import "package:presentor_launcher/src/studio/studio_clip_menu.dart";
 import "package:presentor_launcher/src/studio/studio_controller.dart";
+import "package:presentor_launcher/src/studio/studio_key_names.dart";
 import "package:presentor_launcher/src/studio/studio_selection.dart";
 import "package:presentor_launcher/src/studio/studio_sound_chooser.dart";
 import "package:presentor_launcher/src/studio/studio_time.dart";
@@ -144,13 +147,10 @@ class _LaneLabel extends StatelessWidget {
     final lane = StudioAudioLane.of(track.clips.first);
     final heard = studio.monitors(lane);
     final solo = studio.soloLane == lane;
-    final modifier = Theme.of(context).platform == TargetPlatform.macOS
-        ? "Option"
-        : "Alt";
     return Tooltip(
       message: solo
           ? "Stop solo"
-          : "${heard ? "Mute" : "Unmute"} ${track.label} in preview · $modifier + click to solo",
+          : "${heard ? "Mute" : "Unmute"} ${track.label} in preview · ${context.optionKey} + click to solo",
       child: InkWell(
         key: ValueKey("monitor:${track.label}"),
         onSecondaryTapDown: (details) =>

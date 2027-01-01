@@ -5,65 +5,13 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/handout_export.dart";
 
-final _step = Signal.constant("unset", debugLabel: "handout step");
-
-/// Shows "one", "two" and "three" at its three stages.
-class _ThreeStageSlide extends Slide {
-  const _ThreeStageSlide();
-
-  @override
-  String get id => "_ThreeStageSlide";
-
-  @override
-  Widget build(BuildContext context) => Center(child: SignaledText(_step));
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    for (final label in ["one", "two", "three"]) {
-      yield ref.stage(label, (ref) sync* {
-        ref.set(_step, label);
-      });
-    }
-  }
-}
-
-class _TextSlide extends Slide {
-  const _TextSlide(this.text) : id = text;
-
-  @override
-  final String id;
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Center(child: Text(text));
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    yield ref.stage("one", (ref) sync* {});
-  }
-}
-
-class _BrokenSlide extends Slide {
-  const _BrokenSlide();
-
-  @override
-  String get id => "_BrokenSlide";
-
-  @override
-  Widget build(BuildContext context) => throw const FormatException("broken");
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    yield ref.stage("one", (ref) sync* {});
-  }
-}
+import "sample_slides.dart";
 
 /// A deck on a small canvas, so the test writes small images.
 const _deck = Deck(
   title: "Handout lesson",
   designSize: Size(320, 180),
-  slides: [_TextSlide("intro"), _ThreeStageSlide(), _BrokenSlide()],
+  slides: [TextSlide("intro"), ThreeStageSlide(), BrokenSlide()],
 );
 
 extension on WidgetTester {

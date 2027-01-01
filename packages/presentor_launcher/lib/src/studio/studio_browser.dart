@@ -124,10 +124,10 @@ extension on ClipTrack {
 ///
 /// A click chooses a sound, which says nothing to the inspector: what is
 /// chosen here is the browser's own. The play button of a sound auditions
-/// it, or stops it ([StudioEditing.audition]). A sound goes to the
+/// it, or stops it ([StudioAuditioning.audition]). A sound goes to the
 /// timeline by a drag, as a [Draggable] whose data is its [StudioSound]
 /// for the timeline to accept, or at the playhead
-/// ([StudioEditing.insert]): with the button its row shows under the mouse,
+/// ([StudioImport.insert]): with the button its row shows under the mouse,
 /// on the track of the button below the list, which its menu changes, or on a track of the menu a secondary click
 /// opens. Below what is here, the same words can be searched for among
 /// Freesound's CC0 sounds with a press on a button ([FreesoundResults]); a

@@ -50,16 +50,7 @@ class _KeyHints extends StatelessWidget {
                   label: "link to a sound",
                 ),
               if (studio.canSplit)
-                ChromeKeyHint(
-                  keys: [
-                    if (Theme.of(context).platform == TargetPlatform.macOS)
-                      "Cmd"
-                    else
-                      "Ctrl",
-                    "B",
-                  ],
-                  label: "split",
-                ),
+                ChromeKeyHint(keys: [context.commandKey, "B"], label: "split"),
               if (studio.canLift)
                 const ChromeKeyHint(keys: ["Del"], label: "lift range"),
               if (studio.waveform != null)
@@ -74,13 +65,7 @@ class _KeyHints extends StatelessWidget {
               const ChromeKeyHint(keys: ["G"], label: "go to time"),
               const ChromeKeyHint(keys: ["I", "O"], label: "mark range"),
               ChromeKeyHint(
-                keys: [
-                  if (Theme.of(context).platform == TargetPlatform.macOS)
-                    "Option"
-                  else
-                    "Alt",
-                  "scroll",
-                ],
+                keys: [context.optionKey, "scroll"],
                 label: "row height",
               ),
             ],

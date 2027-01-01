@@ -39,6 +39,18 @@ class _DesktopExportJob implements StudioExportJob {
   @override
   Stream<StudioExportEvent> get events => _events.stream;
 
+  StudioExportFailed _failed(
+    String message, {
+    String? details,
+    int? exitCode,
+  }) => StudioExportFailed(
+    message: message,
+    details: details,
+    exitCode: exitCode,
+    commandLine: command.displayCommand,
+    workingDirectory: command.workingDirectory,
+  );
+
   Future<void> _run() async {
     final targetFile = File(request.outputPath);
 
@@ -51,13 +63,10 @@ class _DesktopExportJob implements StudioExportJob {
       _cleanupTempFiles();
       if (_cancelled) return _finish(const StudioExportCancelled());
       _finish(
-        StudioExportFailed(
-          message:
-              'Could not start "${command.executable}": ${error.message}. '
-              "Make sure Presentor and Dart are installed and on PATH.",
+        _failed(
+          'Could not start "${command.executable}": ${error.message}. '
+          "Make sure Presentor and Dart are installed and on PATH.",
           details: "$error",
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
         ),
       );
       return;
@@ -65,11 +74,9 @@ class _DesktopExportJob implements StudioExportJob {
       _cleanupTempFiles();
       if (_cancelled) return _finish(const StudioExportCancelled());
       _finish(
-        StudioExportFailed(
-          message: "Could not start the export process: $error",
+        _failed(
+          "Could not start the export process: $error",
           details: "$error",
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
         ),
       );
       return;
@@ -125,12 +132,10 @@ class _DesktopExportJob implements StudioExportJob {
         if (stdoutLines.isNotEmpty) stdoutLines.join("\n"),
       ].join("\n\n").trim();
       _finish(
-        StudioExportFailed(
-          message: _summarizeFailure(code, stderrLines, stdoutLines),
+        _failed(
+          _summarizeFailure(code, stderrLines, stdoutLines),
           details: combined.isEmpty ? null : combined,
           exitCode: code,
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
         ),
       );
       return;
@@ -142,12 +147,10 @@ class _DesktopExportJob implements StudioExportJob {
     } on FileSystemException {
       _cleanupTempFiles();
       _finish(
-        StudioExportFailed(
-          message: "The renderer did not produce a readable video.",
+        _failed(
+          "The renderer did not produce a readable video.",
           details: stdoutLines.join("\n").trim(),
           exitCode: code,
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
         ),
       );
       return;
@@ -155,13 +158,10 @@ class _DesktopExportJob implements StudioExportJob {
     if (bytes == 0) {
       _cleanupTempFiles();
       _finish(
-        StudioExportFailed(
-          message:
-              "The renderer produced an empty video. The destination was left unchanged.",
+        _failed(
+          "The renderer produced an empty video. The destination was left unchanged.",
           details: stdoutLines.join("\n").trim(),
           exitCode: code,
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
         ),
       );
       return;
@@ -183,13 +183,10 @@ class _DesktopExportJob implements StudioExportJob {
     } on FileSystemException catch (error) {
       _cleanupTempFiles();
       _finish(
-        StudioExportFailed(
-          message:
-              "Could not save the video to ${displayPath(targetFile.path)}: "
-              "${error.message}",
+        _failed(
+          "Could not save the video to ${displayPath(targetFile.path)}: "
+          "${error.message}",
           details: "$error",
-          commandLine: command.displayCommand,
-          workingDirectory: command.workingDirectory,
         ),
       );
       return;

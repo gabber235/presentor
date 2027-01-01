@@ -23,10 +23,12 @@ import "package:presentor_launcher/src/studio/take_preview_io.dart"
     if (dart.library.js_interop) "package:presentor_launcher/src/studio/take_preview_none.dart";
 import "package:presentor_launcher/src/studio/talk_code.dart";
 
+part "studio_auditioning.dart";
 part "studio_clip_edits.dart";
 part "studio_conflicts.dart";
 part "studio_control_tracks.dart";
 part "studio_editing.dart";
+part "studio_import.dart";
 part "studio_knobs.dart";
 part "studio_notes.dart";
 part "studio_playing.dart";
@@ -172,12 +174,6 @@ class StudioController extends ChangeNotifier {
   /// True for the clip whose headphone button started this preview.
   bool listeningTo(StudioClip clip) => _previewId == clip.id;
   Timer? _auditionTimer;
-
-  void _clearAudition() {
-    _auditionTimer?.cancel();
-    _audition = null;
-    _previewId = null;
-  }
 
   Completer<void>? _importDone;
   String? _importStatus;
@@ -466,9 +462,6 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  PlacedClip _solo(PlacedClip p) =>
-      p.clip.muted ? p.withClip(p.clip.copyWith(muted: false)) : p;
-
   /// When every stage, beat and mark of the timeline starts, by its key.
   Map<String, Duration> get _starts => _placedStarts ??= {
     for (final stage in _timeline.stages) ...{
@@ -484,22 +477,6 @@ class StudioController extends ChangeNotifier {
 
   List<StudioTarget>? _targets;
   String? _targetsFor;
-
-  /// The shortest an automatic sound is trimmed to.
-  static final _shortest = 20.ms;
-
-  static Duration _inSource(PlacedClip p, Duration time) =>
-      (time.inMicroseconds * p.speed).round().microseconds;
-
-  /// The clip of [p] with its sound its own, also when the library picked it.
-  StudioClip _held(PlacedClip p) => p.clip.sound is AutoSound
-      ? p.clip.copyWith(sound: PinnedSound(p.sound.hash))
-      : p.clip;
-
-  static Duration _lasting(Duration source, double speed) {
-    final length = _rounded(source * (1 / speed));
-    return length < 1.ms ? 1.ms : length;
-  }
 
   StudioItem? _selected;
   String? _toast;
@@ -895,66 +872,6 @@ class StudioController extends ChangeNotifier {
     });
   }
 
-  /// Plays [mix], and says once which sound could not be loaded, until it
-  /// plays again.
-  Future<void> _sound(
-    List<ClipMix> mix, {
-    StudioSound? preview,
-    String? previewId,
-    Duration? lasts,
-  }) async {
-    final request = ++_playRequest;
-    _clearAudition();
-    _audition = preview;
-    _previewId = previewId;
-    if (preview != null) _notify();
-    _preparingAudio = _playing && mix.isNotEmpty;
-    final List<StudioSound> missing;
-    try {
-      missing = await session.audio.play(mix);
-    } on Object catch (error) {
-      if (request != _playRequest) return;
-      _clearAudition();
-      _playing = false;
-      _error = "The studio cannot play: $error";
-      _notify();
-      return;
-    } finally {
-      if (request == _playRequest && _preparingAudio) {
-        _preparingAudio = false;
-        _notify();
-      }
-    }
-    if (request != _playRequest) return;
-    if (preview != null) {
-      if (mix.isEmpty || missing.contains(preview)) {
-        _clearAudition();
-        _notify();
-      } else {
-        _auditionTimer = Timer(lasts ?? mix.first.plays, () {
-          _clearAudition();
-          _notify();
-        });
-      }
-    }
-    final silent = {for (final sound in missing) sound.hash};
-    _unplayable.removeWhere(
-      (hash) =>
-          !silent.contains(hash) &&
-          mix.any((play) => play.placed.sound.hash == hash),
-    );
-    final fresh = [
-      for (final sound in missing)
-        if (_unplayable.add(sound.hash)) sound,
-    ];
-    if (fresh.isEmpty) return;
-    final names = fresh.map((sound) => sound.name).join(", ");
-    _say(
-      "Cannot play $names. Check that the audio files are available and readable.",
-    );
-    _notify();
-  }
-
   /// Selects [item], or nothing.
   void select(StudioItem? item) {
     if (item == _selected) return;
@@ -964,68 +881,12 @@ class StudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The edits that have [stage] last [length] and [next], the stage after
-  /// it, make up for it, so everything after [next] stays where it is.
-  ///
-  /// [next] gives what it is held at rest first and then plays its motion
-  /// faster, and is held longer where [stage] gets shorter, as [endEdit] has
-  /// it. The border stops where either would have to play faster than a
-  /// stage can.
-  List<RowEdit> borderEdit(
-    TimelineStage stage,
-    TimelineStage next,
-    Duration length,
-  ) {
-    final both = next.end - stage.start;
-    final least = _shortestOf(stage);
-    final most = both - _shortestOf(next);
-    if (most < least) return const [];
-    final bounded = length < least
-        ? least
-        : length > most
-        ? most
-        : length;
-    final lasts = _hold(bounded).onFrame;
-    return [...endEdit(stage, lasts), ...endEdit(next, both - lasts)];
-  }
-
-  static Duration _shortestOf(TimelineStage stage) =>
-      stage.rests * (stage.speed / StudioValue.fastest) + 2.frames;
-
   /// How long [stage] was set to last where that holds it at rest, and how
   /// long it lasts otherwise.
   static Duration lengthOf(TimelineStage stage) => switch (stage.hold) {
     final hold? when hold >= stage.rests => hold,
     _ => stage.length,
   };
-
-  static bool _isHeld(TimelineStage stage) =>
-      stage.length - stage.rests > 2.frames;
-
-  /// Sets the length of the beat of [key], and of every round of its loop.
-  void setLength(String key, Duration length) => _cell(
-    StudioSetting.length.on(ScriptKey.withoutRounds(key)),
-    _length(_atScriptPace(key, length)),
-  );
-
-  /// The same length for a drag preview and a saved edit.
-  RowEdit lengthEdit(String key, Duration length) => RowEdit.cell(
-    StudioSetting.length.on(ScriptKey.withoutRounds(key)),
-    _length(_atScriptPace(key, length)),
-  );
-
-  /// Sets how long the beat of [key] waits before it starts, in every round
-  /// of its loop.
-  void setWait(String key, Duration wait) => _cell(
-    StudioSetting.wait.on(ScriptKey.withoutRounds(key)),
-    _wait(_atScriptPace(key, wait)),
-  );
-
-  /// The same wait for a drag preview and a saved edit.
-  RowEdit waitEdit(String key, Duration wait) => RowEdit.cell(
-    StudioSetting.wait.on(ScriptKey.withoutRounds(key)),
-    _wait(_atScriptPace(key, wait)),
-  );
 
   /// Puts back the value the code gives for [cell].
   void unset(StudioCell cell) => _cell(cell, null);
@@ -1214,96 +1075,6 @@ class StudioController extends ChangeNotifier {
     }
   }
 
-  /// Pins the pick of the cue of [key] to the library's [sound] of its
-  /// kind's group, or leaves it to the library again where [sound] is null
-  /// ([StudioLayerPins.pinning]); a key no sound of a beat plays at, or a
-  /// sound of another group, is said as the error and not written.
-  void pin(String key, StudioSound? sound) {
-    look(null);
-    final kind = _timeline.kinds[key];
-    if (kind == null) {
-      _error = "No sound of a beat plays at $key";
-      _notify();
-      return;
-    }
-    final StudioChange change;
-    try {
-      change = _layer.pinning(key, sound);
-    } on FormatException catch (error) {
-      _error = error.message;
-      _notify();
-      return;
-    }
-    if (change.isEmpty) return;
-    _edit(change);
-  }
-
-  /// Has the pick at [key] play [sound], also one the folder's library does
-  /// not hold yet, which it then does. With [everywhere] the kind of the
-  /// pick picks from it too from then on, in every talk of the folder.
-  ///
-  /// False, with [error], when the library could not take it.
-  Future<bool> useSound(
-    String key,
-    StudioSound sound, {
-    bool everywhere = false,
-  }) async {
-    final kind = everywhere ? _timeline.kinds[key]?.name : null;
-    final shared = _layer.library.sounds.containsKey(sound.hash);
-    final before = seen;
-    if (!shared || kind != null) {
-      final folder = shared
-          ? session.file.folders.library
-          : session.file.folders.talk;
-      final added = await _share(sound, "$folder/${sound.file}", group: kind);
-      if (!added) return false;
-    }
-    before.edit(() => pin(key, sound));
-    return true;
-  }
-
-  /// Reads the audio file at [path] into the folder's library and gives its
-  /// sound, or null, with [error], when that did not work.
-  Future<StudioSound?> shareFile(String path) async {
-    final read = session.readAudio;
-    if (read == null) return null;
-    final StudioSound sound;
-    try {
-      sound = await read(path);
-    } on Object catch (error) {
-      debugPrint("studio: cannot read $path: $error");
-      if (_closed) return null;
-      final name = path.split(RegExp(r"[/\\]")).last;
-      _error = "Cannot read $name. Choose an audio file.";
-      _notify();
-      return null;
-    }
-    if (_layer.library.sounds[sound.hash] case final known?) return known;
-    return await _share(sound, path) ? sound : null;
-  }
-
-  Future<bool> _share(StudioSound sound, String path, {String? group}) async {
-    try {
-      await session.file.addToLibrary(sound, path, group: group);
-    } on StateError catch (error) {
-      if (_closed) return false;
-      _error = error.message;
-      _notify();
-      return false;
-    }
-    if (_closed) return false;
-    _show();
-    return true;
-  }
-
-  /// Has the pick at [key] stay silent, or play again
-  /// ([StudioLayerPins.mutingPick]).
-  void mutePick(String key, {required bool muted}) {
-    look(null);
-    final change = _layer.mutingPick(key, muted: muted);
-    if (!change.isEmpty) _edit(change);
-  }
-
   StudioClip? _clip(String id) =>
       _before.layer.clips.where((clip) => clip.id == id).firstOrNull;
 
@@ -1405,6 +1176,12 @@ class _Pending {
 /// The short name of a stage, a beat or a mark of one in the editor.
 String studioName(String key) =>
     key.split("/").last.replaceAll("_", " ").replaceAll("@", ", ");
+
+/// The automatic sounds among placed clips.
+extension AutomaticSounds on PlacedClip {
+  /// Whether this is the automatic sound at [key].
+  bool picks(String? key) => kind != null && this.key == key;
+}
 
 /// Where a placement is in the recording it plays, whatever speed it plays at.
 extension PlacedSource on PlacedClip {
