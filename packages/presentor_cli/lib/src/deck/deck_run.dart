@@ -192,15 +192,14 @@ extension on File {
 /// The folder of the studio's export that asks for this run, which reads how
 /// far it is there, or `null` when a person asks.
 DeckWork? _studioJob(DeckRequest asked, String root) {
-  final job = Platform.environment["PRESENTOR_STUDIO_JOB"];
+  final job = FilmJob.called(Platform.environment[FilmJob.variable] ?? "");
   if (asked.command != DeckCommand.film ||
       job == null ||
-      !RegExp(r"^\.presentor-export-[0-9]+-[0-9]+-[0-9]+$").hasMatch(job) ||
       asked.output == null ||
-      p.basenameWithoutExtension(asked.output!) != job) {
+      p.basenameWithoutExtension(asked.output!) != job.name) {
     return null;
   }
-  final folder = Directory(p.join(root, "build", "studio_exports", job));
+  final folder = Directory(job.folderIn(root));
   if (folder.existsSync()) {
     throw const CommandException("The Studio export folder is already in use.");
   }

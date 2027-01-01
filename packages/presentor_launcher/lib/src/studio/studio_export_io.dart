@@ -352,7 +352,15 @@ class DesktopStudioExportRunner implements StudioExportRunner {
       workspacePath: workspaceRoot,
       outputPath: resolvedOutput,
     );
-    final tempOutputPath = _siblingTempPath(resolvedOutput);
+    final job = FilmJob(
+      pid,
+      DateTime.now().microsecondsSinceEpoch,
+      _tempSerial++,
+    );
+    final tempOutputPath = p.join(
+      p.dirname(resolvedOutput),
+      "${job.name}${p.extension(resolvedOutput)}",
+    );
     final command = resolveCommand(
       normalized.copyWith(outputPath: tempOutputPath),
     );
@@ -369,14 +377,11 @@ class DesktopStudioExportRunner implements StudioExportRunner {
         ),
       );
     }
-    final jobName = p.basenameWithoutExtension(tempOutputPath);
-    command.environment["PRESENTOR_STUDIO_JOB"] = jobName;
+    command.environment[FilmJob.variable] = job.name;
     return _DesktopExportJob(
       request: normalized,
       tempOutputPath: tempOutputPath,
-      jobFolder: Directory(
-        p.join(workspaceRoot, "build", "studio_exports", jobName),
-      ),
+      jobFolder: Directory(job.folderIn(workspaceRoot)),
       command: command,
       startProcess: _startProcess,
       pollInterval: _pollInterval,
@@ -428,15 +433,6 @@ class DesktopStudioExportRunner implements StudioExportRunner {
 }
 
 int _tempSerial = 0;
-
-String _siblingTempPath(String targetPath) {
-  final ext = p.extension(targetPath);
-  final stamp = DateTime.now().microsecondsSinceEpoch;
-  return p.join(
-    p.dirname(targetPath),
-    ".presentor-export-$pid-$stamp-${_tempSerial++}$ext",
-  );
-}
 
 class _ImmediateJob implements StudioExportJob {
   _ImmediateJob(StudioExportEvent event)
