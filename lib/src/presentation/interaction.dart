@@ -9,6 +9,7 @@ import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor/src/core/report.dart";
 import "package:presentor/src/platform/browser.dart";
+import "package:presentor/src/presentation/drawing_buttons.dart";
 import "package:presentor/src/presentation/linked_states.dart";
 import "package:presentor/src/presentation/presentation_history.dart";
 import "package:presentor/src/presentation/recording_pill.dart";

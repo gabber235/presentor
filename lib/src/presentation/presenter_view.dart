@@ -6,6 +6,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/presentation/drawing_buttons.dart";
 import "package:presentor/src/presentation/recording_pill.dart";
 
 part "presenter_clock.dart";

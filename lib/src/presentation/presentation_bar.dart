@@ -78,34 +78,10 @@ class _DockControls extends StatelessWidget {
           active: overview,
           onPressed: () => invoke(const ToggleOverview()),
         ),
-        DockButton(
-          icon: Icons.edit_rounded,
-          label: "Pen",
-          keyLabel: "D",
-          active: tool == PresenterTool.pen,
-          onPressed: () => invoke(const ToggleTool(PresenterTool.pen)),
-        ),
-        ListenableBuilder(
-          listenable: ink,
-          builder: (context, _) {
-            final drawn = ink.strokesOf(presentor.currentSlideIndex).isNotEmpty;
-            if (tool != PresenterTool.pen && !drawn) {
-              return const SizedBox.shrink();
-            }
-            return DockButton(
-              icon: Icons.cleaning_services_rounded,
-              label: "Clear drawing",
-              keyLabel: "C",
-              onPressed: () => invoke(const ClearInk()),
-            );
-          },
-        ),
-        DockButton(
-          icon: Icons.highlight_rounded,
-          label: "Laser",
-          keyLabel: "L",
-          active: tool == PresenterTool.laser,
-          onPressed: () => invoke(const ToggleTool(PresenterTool.laser)),
+        ...tool.drawingButtons(
+          ink: ink,
+          slide: presentor.currentSlideIndex,
+          invoke: invoke,
         ),
         const DockSeparator(),
         const ScreenButton(),
