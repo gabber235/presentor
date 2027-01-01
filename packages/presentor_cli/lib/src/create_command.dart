@@ -8,6 +8,7 @@ import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/setup/agents.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
+import "package:presentor_cli/src/setup/runner_sync.dart";
 import "package:presentor_cli/src/setup/setup_sync.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";

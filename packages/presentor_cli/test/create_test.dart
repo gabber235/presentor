@@ -9,7 +9,7 @@ import "package:presentor_cli/src/create/runner_icons.dart";
 import "package:presentor_cli/src/create/space_runner_files.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/setup/managed_files.dart";
-import "package:presentor_cli/src/setup/setup_sync.dart";
+import "package:presentor_cli/src/setup/runner_sync.dart";
 import "package:presentor_cli/src/talk_style.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/version.dart";
