@@ -107,11 +107,14 @@ void main() {
   setUp(() => folder = TalkFolder());
   tearDown(() => folder.delete());
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(
+    WidgetTester tester, {
+    Size size = const Size(1800, 1200),
+  }) async {
     studio = await tester.openControls(folder, [
       _Page("One", [_size, _lamps]),
       const _Page("Two"),
-    ], size: const Size(1800, 1200));
+    ], size: size);
     writes = [];
     final following = studio.session.file.events.listen((event) {
       if (event is StudioFileWrote) writes.add(event);
@@ -555,6 +558,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(await studio.settle(), isTrue, reason: "It was given up");
     });
+  });
+
+  testWidgets("what is asked is in sight in a small window", (tester) async {
+    await open(tester, size: const Size(900, 700));
+    studio.select(_first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(_hold);
+    await tester.type(_hold, "4ss");
+    expect(await studio.settle(), isFalse, reason: "It is no time");
+    await tester.pumpAndSettle();
+    final panel = tester.getRect(
+      find.ancestor(of: _asked, matching: find.byType(Scrollable)).first,
+    );
+    final title = find.descendant(
+      of: _asked,
+      matching: find.text('Slide "One", stage "start"'),
+    );
+    expect(
+      tester.getRect(title).top,
+      greaterThanOrEqualTo(panel.top),
+      reason: "It should show which stage it is about",
+    );
   });
 
   testWidgets("an empty text that does not read is not quoted", (tester) async {

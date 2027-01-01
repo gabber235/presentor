@@ -326,34 +326,38 @@ class _UnreadCards extends StatelessWidget {
   Widget build(BuildContext context) {
     final screen = _screenAround(context);
     final studio = screen._studio;
-    return Column(
-      key: const ValueKey("studio_unread"),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final text in studio.unreadTexts)
-          _ProblemCard(
-            title: studio.typedIn(text.field)?.place?.name,
-            text: [
-              "${text.label} wasn't saved.",
-              if (_isToldOf(text.unread)) 'You entered "${text.unread.text}".',
-              text.unread.reason,
-              if (!studio.canShow(text)) "This field is no longer available.",
-            ].join(" "),
-            actions: [
-              if (studio.canShow(text))
+    return KeyedSubtree(
+      key: screen._unreadCards,
+      child: Column(
+        key: const ValueKey("studio_unread"),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final text in studio.unreadTexts)
+            _ProblemCard(
+              title: studio.typedIn(text.field)?.place?.name,
+              text: [
+                "${text.label} wasn't saved.",
+                if (_isToldOf(text.unread))
+                  'You entered "${text.unread.text}".',
+                text.unread.reason,
+                if (!studio.canShow(text)) "This field is no longer available.",
+              ].join(" "),
+              actions: [
+                if (studio.canShow(text))
+                  _ChromeButton(
+                    key: ValueKey("unread_show:${text.label}"),
+                    label: "Show field",
+                    onPressed: () => screen._showUnread(text),
+                  ),
                 _ChromeButton(
-                  key: ValueKey("unread_show:${text.label}"),
-                  label: "Show field",
-                  onPressed: () => screen._showUnread(text),
+                  key: ValueKey("unread_drop:${text.label}"),
+                  label: "Discard edit",
+                  onPressed: () => studio.dropUnread(text),
                 ),
-              _ChromeButton(
-                key: ValueKey("unread_drop:${text.label}"),
-                label: "Discard edit",
-                onPressed: () => studio.dropUnread(text),
-              ),
-            ],
-          ),
-      ],
+              ],
+            ),
+        ],
+      ),
     );
   }
 
