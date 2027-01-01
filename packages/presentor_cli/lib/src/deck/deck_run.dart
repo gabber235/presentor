@@ -14,6 +14,7 @@ import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/test_start.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -116,7 +117,8 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
       request,
       work,
       launcher: launcher,
-      pinned: snapshot == null ? null : talk,
+      talk: talk,
+      isPinned: snapshot != null,
       log: output.log,
     );
     for (final frames in work.frames) {
@@ -222,35 +224,55 @@ DeckWork _resumed(DeckOutput output, DeckRequest request) {
   );
 }
 
-/// Runs [request] in [work] with [launcher], or throws a [DeckFailure] after
-/// writing the whole [log].
+/// Runs [request], which is about [talk] if about one, in [work], or throws a
+/// [DeckFailure] after writing the whole [log]. It runs in [launcher], which
+/// knows every talk, or in the package of the talk when that is enough. With
+/// [isPinned] the packages stay as they are.
 Future<void> _run(
   DeckRequest request,
   DeckWork work, {
   required WorkspacePackage launcher,
-  required Talk? pinned,
+  required Talk? talk,
+  required bool isPinned,
   required File log,
 }) async {
   work.request.writeAsStringSync(jsonEncode(request.toJson()));
   final shared = Directory(p.join(work.folder.path, FilmProgress.shared))
     ..createSync();
+  final own = talk != null && !isPinned && talk._playsAlone(request.command)
+      ? talk.package
+      : null;
+  final package = own ?? launcher;
+  final start = TestStart(package.path);
+  final talks = talk != null && (isPinned || own != null)
+      ? talksSource([talk])
+      : 'import "package:${launcher.name}/talks.g.dart";';
   final entries = [
     for (var worker = 0; worker < deckWorkers(request); worker++)
-      _writeEntry(launcher, work.request, worker, request.sketch, pinned),
+      _writeEntry(
+        package,
+        work.request,
+        worker,
+        request.sketch,
+        talks: talks,
+        start: start,
+      ),
   ];
   final flutter = HostProgram.flutter();
   final ProcessResult result;
   final String? reported;
   try {
     result = await flutter.found(
-      () => flutter.run([
-        "test",
-        if (pinned != null) "--no-pub",
-        for (final entry in entries) entry.path,
-        if (request.hasDepth) ...spaceTestFlags,
-        "--concurrency=${entries.length}",
-        "--reporter=expanded",
-      ], folder: launcher.path),
+      () => start.run(
+        () => flutter.run([
+          "test",
+          if (isPinned) "--no-pub",
+          for (final entry in entries) entry.path,
+          if (request.hasDepth) ...spaceTestFlags,
+          "--concurrency=${entries.length}",
+          "--reporter=expanded",
+        ], folder: package.path),
+      ),
     );
     final failed = File(p.join(shared.path, "failed"));
     reported = failed.existsSync() ? failed.readAsStringSync() : null;
@@ -328,40 +350,52 @@ int deckWorkers(DeckRequest request, {int? cores}) {
   return min(most, slides.length);
 }
 
-/// Writes the test file of [worker] that runs [request] with every talk, and
-/// the sketch when there is one, inside the launcher, which depends on every
-/// talk. Each run gets its own files, so runs side by side do not overwrite
-/// each other's.
+extension on Talk {
+  /// Whether [command] can run in the package of this talk. A timeline can: it
+  /// plays the script and draws nothing, while the pictures and fonts of a talk
+  /// have another name in its own package. The libraries of the launcher, such as
+  /// the one that plays sound, are not built for it then, which takes minutes the
+  /// first time.
+  bool _playsAlone(DeckCommand command) =>
+      command == DeckCommand.timeline &&
+      package.devDependencies.contains("presentor_test");
+}
+
+/// Writes the test file of [worker] inside [package]. It runs [request] with the
+/// [talks] that this source gives, and the sketch when there is one. Each run
+/// gets its own files, so runs side by side do not overwrite each other's.
 ///
 /// The path of the request is in the file and not a `--dart-define`: Flutter
 /// keeps a compiled copy of the talks per set of defines, so a path of its
 /// own per run would compile every talk from nothing each time.
 File _writeEntry(
-  WorkspacePackage launcher,
+  WorkspacePackage package,
   File request,
   int worker,
-  String? sketch,
-  Talk? pinned,
-) {
-  final dir = Directory(p.join(launcher.path, "build", "deck_tool"))
+  String? sketch, {
+  required String talks,
+  required TestStart start,
+}) {
+  final dir = Directory(p.join(package.path, "build", "deck_tool"))
     ..createSync(recursive: true);
   final sketchImport = sketch == null
       ? ""
       : 'import "${Uri.file(sketch)}" as sketch_file;\n';
   final sketchDeck = sketch == null
       ? ""
-      : '  "sketch": sketchDeck(sketch_file.sketch),\n';
-  final catalog = pinned == null
-      ? 'import "package:${launcher.name}/talks.g.dart";'
-      : talksSource([pinned]);
+      : '    "sketch": sketchDeck(sketch_file.sketch),\n';
   return File(p.join(dir.path, "deck_tool_${pid}_${worker}_test.dart"))
     ..writeAsStringSync("""
 // Generated by `presentor deck` for one run.
+${TestStart.import}
 import "package:presentor_test/presentor_test.dart";
-$sketchImport$catalog
-void main() => runDeckTool({
-  ...talks,
-$sketchDeck}, request: ${_dartString(request.path)}, worker: $worker);
+$sketchImport$talks
+void main() {
+  ${start.sign}
+  runDeckTool({
+    ...talks,
+$sketchDeck  }, request: ${_dartString(request.path)}, worker: $worker);
+}
 """);
 }
 
