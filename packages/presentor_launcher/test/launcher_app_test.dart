@@ -10,37 +10,7 @@ import "package:presentor_launcher/src/deck_stage.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
 import "package:presentor_launcher/src/slide_thumbnail.dart";
 
-class _TextSlide extends Slide {
-  const _TextSlide(this.text) : id = text;
-
-  @override
-  final String id;
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Center(child: Text(text));
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    yield ref.stage("one", (ref) sync* {});
-  }
-}
-
-class _BrokenSlide extends Slide {
-  const _BrokenSlide();
-
-  @override
-  String get id => "_BrokenSlide";
-
-  @override
-  Widget build(BuildContext context) => throw const FormatException("broken");
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    yield ref.stage("one", (ref) sync* {});
-  }
-}
+import "sample_slides.dart";
 
 final _label = Signal.constant("arrived", debugLabel: "staged label");
 
@@ -64,55 +34,32 @@ class _StagedSlide extends Slide {
   }
 }
 
-final _step = Signal.constant("unset", debugLabel: "step label");
-
-/// Shows "one", "two" and "three" at its three stages, and "unset" before
-/// its animation runs.
-class _ThreeStageSlide extends Slide {
-  const _ThreeStageSlide();
-
-  @override
-  String get id => "_ThreeStageSlide";
-
-  @override
-  Widget build(BuildContext context) => Center(child: SignaledText(_step));
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {
-    for (final label in ["one", "two", "three"]) {
-      yield ref.stage(label, (ref) sync* {
-        ref.set(_step, label);
-      });
-    }
-  }
-}
-
-const _first = Deck(title: "First lesson", slides: [_TextSlide("one")]);
+const _first = Deck(title: "First lesson", slides: [TextSlide("one")]);
 const _second = Deck(
   title: "Second lesson",
-  slides: [_TextSlide("two"), _TextSlide("two b")],
+  slides: [TextSlide("two"), TextSlide("two b")],
 );
 const _routers = Deck(
   title: "Routers",
   group: "Computer Networks",
-  slides: [_TextSlide("routers")],
+  slides: [TextSlide("routers")],
 );
 const _switches = Deck(
   title: "Switches",
   group: "Computer Networks",
-  slides: [_TextSlide("switches")],
+  slides: [TextSlide("switches")],
 );
 const _news = Deck(
   title: "January news",
   group: "Tech News",
-  slides: [_TextSlide("news")],
+  slides: [TextSlide("news")],
 );
 const _decks = [_first, _second, _routers, _switches, _news];
 
 /// A deck whose second slide has two stages.
 const _staged = Deck(
   title: "Staged lesson",
-  slides: [_TextSlide("intro"), _StagedSlide()],
+  slides: [TextSlide("intro"), _StagedSlide()],
 );
 
 extension on ui.Image {
@@ -893,7 +840,7 @@ void main() {
             title: "Networks",
             subtitle: "Computer Networks",
           ),
-          _TextSlide("one"),
+          TextSlide("one"),
         ],
       );
 
@@ -1044,7 +991,7 @@ void main() {
     });
 
     testWidgets("captures a still of every stage when live", (tester) async {
-      const deck = Deck(title: "Three stages", slides: [_ThreeStageSlide()]);
+      const deck = Deck(title: "Three stages", slides: [ThreeStageSlide()]);
       final stills = await tester.pumpThumbnail(deck, live: true);
       await tester.pump();
       await tester.pump();
@@ -1091,7 +1038,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpThumbnail(
-        const Deck(title: "Broken deck", slides: [_BrokenSlide()]),
+        const Deck(title: "Broken deck", slides: [BrokenSlide()]),
       );
 
       expect(
