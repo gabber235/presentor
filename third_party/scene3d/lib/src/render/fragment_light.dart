@@ -152,8 +152,13 @@ class FragmentLight {
     _met = met;
     _metEnvironment = (environment, environment.revision);
     _unchanged = isSame ? _unchanged + 1 : 0;
-    return _unchanged > LightTuning.restsAfter;
+    return isAtRest;
   }
+
+  /// Whether the last frame needed no rays, since nothing they meet has changed
+  /// for a while.
+  bool get isAtRest =>
+      LightTuning.restsAfter > 0 && _unchanged > LightTuning.restsAfter;
 
   /// Hands over the moved shapes for the next frame.
   void move(LightTreeData tree) {

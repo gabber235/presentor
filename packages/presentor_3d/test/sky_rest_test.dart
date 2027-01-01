@@ -56,12 +56,11 @@ void main() {
     testWidgets("light at rest follows a sky that gets dark $how", (
       tester,
     ) async {
+      final (_, dark) = place(tester, "dark", under(0));
+      await dark.show();
       final restsAfter = LightTuning.restsAfter;
       addTearDown(() => LightTuning.restsAfter = restsAfter);
       LightTuning.restsAfter = _settles;
-
-      final (_, dark) = place(tester, "dark", under(0));
-      await dark.show();
       final wanted = lightOf(dark);
 
       final (space, stage) = place(tester, "sky", under(.9));
@@ -78,6 +77,11 @@ void main() {
         lightOf(stage).reduce(min),
         greaterThan(wanted.reduce(max) + .2),
         reason: "The sky lights the floor first",
+      );
+      expect(
+        stage.space.scene!.isLightAtRest,
+        isTrue,
+        reason: "Setup: the sky changes only once the light has come to rest",
       );
       for (var step = 1; step <= steps; step++) {
         stage.signals.set(space.light, under(.9 * (1 - step / steps)));
