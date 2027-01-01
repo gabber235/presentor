@@ -341,8 +341,8 @@ class StuckCard implements Exception {
 
   @override
   String toString() =>
-      "The graphics card has finished nothing for "
-      "${CardWatch.patience.inSeconds} seconds.";
+      "The graphics card hasn't responded for "
+      "${CardWatch.patience.inSeconds} seconds. Try again when it responds.";
 }
 
 /// Whether the card is behind with the pictures it was given: it always works

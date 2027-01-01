@@ -17,10 +17,10 @@ class NoDepth implements Exception {
 
   @override
   String toString() =>
-      "3D needs Impeller and Flutter GPU, and they are not both on here. "
-      "The launcher of a talks folder switches them on (presentor doctor "
-      "checks it); a test needs flutter test --enable-impeller "
-      "--enable-flutter-gpu. Flutter says: $reason";
+      "3D couldn't start. It needs Impeller and Flutter GPU.\n"
+      "In the talks folder, run `presentor doctor`.\n"
+      "For tests, run `flutter test --enable-impeller --enable-flutter-gpu`.\n"
+      "$reason";
 }
 
 /// What every space shares: the engine's own resources and the few shaders

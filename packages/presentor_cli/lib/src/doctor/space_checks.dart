@@ -109,12 +109,13 @@ DoctorFinding? spaceFinding(TalksFolder folder) {
     return const DoctorFinding(
       check,
       DoctorLevel.warning,
-      "The launcher can draw talks with 3D, but on Linux with an AMD card "
-          "blocks of the picture can fall away.",
-      "Run presentor upgrade. Where it leaves $launcher/$linuxRunner"
-          ".presentor-new, copy the include of amd_lost_depth.h and the call of "
-          "KeepDepthOnAmdCards from it, as the first line of "
-          "my_application_new.",
+      "On Linux with an AMD graphics card, parts of the 3D scene may "
+          "disappear.",
+      "Run `presentor upgrade`. If it creates "
+          "`$launcher/$linuxRunner$proposalSuffix`, copy these two lines into "
+          "`my_application.cc`.\n"
+          'Put `#include "amd_lost_depth.h"` with the other includes.\n'
+          "Put `KeepDepthOnAmdCards();` first inside `my_application_new`.",
     );
   }
   if (missing.isEmpty) {
@@ -127,11 +128,17 @@ DoctorFinding? spaceFinding(TalksFolder folder) {
   return DoctorFinding(
     check,
     DoctorLevel.problem,
-    "A talk draws in 3D, but ${missing.join(" and ")} "
-        "${missing.length == 1 ? "does" : "do"} not switch on Flutter GPU, so "
-        "it cannot.",
-    "Run presentor upgrade. Where it leaves a .presentor-new file, copy the "
-        "Flutter GPU lines from it, and on Linux also the include of "
-        "amd_lost_depth.h and the call of KeepDepthOnAmdCards.",
+    "A talk needs 3D. Presentor couldn't find the Flutter GPU settings in "
+    "${missing.join(" and ")}.",
+    [
+      "Run `presentor upgrade`.",
+      "For each affected file, copy the Flutter GPU settings from its "
+          "`$proposalSuffix` file if one was created.",
+      if (missing.contains("$launcher/$linuxRunner"))
+        'On Linux, also copy `#include "amd_lost_depth.h"` with the other '
+            "includes and put `KeepDepthOnAmdCards();` first inside "
+            "`my_application_new`.",
+      "Then run `presentor doctor` again.",
+    ].join(" "),
   );
 }

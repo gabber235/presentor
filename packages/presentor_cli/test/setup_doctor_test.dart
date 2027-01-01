@@ -262,12 +262,39 @@ void main() {
             );
             expect(
               finding.message,
-              allOf(contains(linux), isNot(contains("windows"))),
+              "A talk needs 3D. Presentor couldn't find the Flutter GPU "
+              "settings in $linux.",
               reason: "only the runner without the switch is named",
+            );
+            expect(
+              finding.fix,
+              allOf(contains("amd_lost_depth.h"), endsWith("doctor` again.")),
+              reason: "the Linux runner needs a second thing by hand",
             );
           },
         );
       }
+
+      test("says nothing of Linux where another runner lacks it", () {
+        makeFolder();
+        useSpace();
+        syncRunnerFiles(TalksFolder.read(root.path));
+        const windows = "launcher/windows/runner/main.cpp";
+        write(windows, "// my own runner");
+        final finding = spaceFindings().single;
+        expect(
+          finding.message,
+          endsWith("settings in $windows."),
+          reason: "only that runner lacks it",
+        );
+        expect(
+          finding.fix,
+          "Run `presentor upgrade`. For each affected file, copy the Flutter "
+          "GPU settings from its `.presentor-new` file if one was created. "
+          "Then run `presentor doctor` again.",
+          reason: "nothing has to be done for Linux",
+        );
+      });
 
       test("should keep blocks of depth on an AMD card", () {
         makeFolder();

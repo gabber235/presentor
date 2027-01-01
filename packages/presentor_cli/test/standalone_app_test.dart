@@ -365,7 +365,7 @@ presentor: {launcher: true}
           isA<CommandException>().having(
             (error) => error.message,
             "message",
-            contains("presentor upgrade"),
+            allOf(contains("`launcher/$linuxRunner`"), contains("upgrade`")),
           ),
         ),
         reason: "an app that cannot draw its talk should not be built",
