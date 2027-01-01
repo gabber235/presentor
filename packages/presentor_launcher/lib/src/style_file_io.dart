@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:presentor_launcher/src/style_choice.dart";
+import "package:presentor_timing/host.dart";
 import "package:yaml/yaml.dart";
 
 /// Whether the launcher can write the folder style here: only where there
@@ -30,11 +31,11 @@ Future<String> saveStyle(
       throw const FormatException("Invalid talk style.");
     }
     if (style is YamlMap && style.isNotEmpty) {
-      await local.writeAsString(choice.writeInto(source));
+      local.replaceWithString(choice.writeInto(source));
       return local.path;
     }
   }
   final root = File("$folder/pubspec.yaml");
-  await root.writeAsString(choice.writeInto(await root.readAsString()));
+  root.replaceWithString(choice.writeInto(await root.readAsString()));
   return root.path;
 }

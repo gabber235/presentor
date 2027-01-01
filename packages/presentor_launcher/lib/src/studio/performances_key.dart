@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_timing/host.dart";
 
 /// The name the performances of a talks folder are kept under on this
 /// computer. It is written into the talks folder with the first performance,
@@ -56,8 +57,7 @@ class PerformancesKey {
   void keep() {
     if (_written != null) return;
     try {
-      _file.parent.createSync(recursive: true);
-      _file.writeAsStringSync("$value\n", flush: true);
+      _file.replaceWithString("$value\n");
     } on FileSystemException {
       return;
     }
