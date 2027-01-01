@@ -95,7 +95,7 @@ package_part() {
     --reporter failures-only "$@" "${wanted[@]}"
 }
 
-packages=$(echo .; sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - ([^ ]+)$/\1/p')
+packages=$(echo .; .github/scripts/workspace.sh)
 
 # The test files of a package, without those of the packages inside it.
 tests_of() {
