@@ -89,8 +89,9 @@ class ShotPath {
     }
   }
 
-  ShotPath._(this.from, this.legs, ShotPath code)
-    : _code = code,
+  ShotPath._(this.from, List<ShotLeg> legs, ShotPath code)
+    : legs = List.unmodifiable(legs),
+      _code = code,
       curve = code.curve,
       leads = code.leads,
       leans = code.leans;
