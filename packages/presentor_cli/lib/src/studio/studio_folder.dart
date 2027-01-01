@@ -42,9 +42,7 @@ class StudioFolder {
   Talk talk(String id) => folder.known(id);
 
   /// The folder's sound library, or an empty one where it has none.
-  SoundLibrary get library => StudioStore.exists(folder.libraryFile)
-      ? folder.readLibrary((store) => store.library)
-      : SoundLibrary.none;
+  SoundLibrary get library => folder.library;
 
   /// The keys a play of the talk [id] reaches.
   Future<StudioKeys> keys(String id) async =>

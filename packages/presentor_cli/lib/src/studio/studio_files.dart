@@ -47,4 +47,11 @@ extension FolderLibrary on TalksFolder {
   /// Throws a [StudioFileException] when the file cannot be read.
   T readLibrary<T>(T Function(StudioStore store) read) =>
       StudioStore.read(libraryFile, read, schema: StudioSchema.library);
+
+  /// The folder's sound library, or an empty one where it has none.
+  ///
+  /// Throws a [StudioFileException] when the file cannot be read.
+  SoundLibrary get library => StudioStore.exists(libraryFile)
+      ? readLibrary((store) => store.library)
+      : SoundLibrary.none;
 }

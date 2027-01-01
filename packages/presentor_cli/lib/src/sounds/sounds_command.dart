@@ -164,7 +164,7 @@ class _SoundsCommand {
   }
 
   void list() {
-    final library = _read();
+    final library = folder.library;
     if (library.sounds.isEmpty) {
       stdout.writeln(
         "The library has no sounds; add some with presentor sounds add, or "
@@ -196,7 +196,7 @@ class _SoundsCommand {
   }
 
   void rm(String kind, String named) {
-    final group = _read().groupOf(kind);
+    final group = folder.library.groupOf(kind);
     final sound = group
         .where((sound) => sound.name == named || sound.hash == named)
         .firstOrNull;
@@ -345,10 +345,6 @@ class _SoundsCommand {
         for (final note in talk.readStudio((store) => store.rows.notes))
           ...note.keeps,
   };
-
-  SoundLibrary _read() => StudioStore.exists(folder.libraryFile)
-      ? folder.readLibrary((store) => store.library)
-      : SoundLibrary.none;
 
   StudioStore _writable() {
     Directory(folder.libraryFolder).createSync(recursive: true);
