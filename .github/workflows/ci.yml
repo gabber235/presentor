@@ -2,14 +2,17 @@ name: CI
 
 # Parallel jobs, each only for what a change touches (.github/scripts/ci_plan.sh):
 # a change to one example tests that example and its goldens; a change to the
-# framework, its packages, the lockfile or CI tests everything. Pushes to the
-# main branch, the nightly run and manual runs test everything, the guard
-# tests that play every example deck included. The desktop jobs build a talk's
-# app on Linux, macOS and Windows, start it and keep a picture of its window.
+# framework, its packages, the lockfile or CI tests everything. A draft that only
+# changes presentor_3d tests what draws 3D, and everything once it is ready for
+# review. Pushes to the main branch, the nightly run and manual runs test
+# everything, the guard tests that play every example deck included. The desktop
+# jobs build a talk's app on Linux, macOS and Windows, start it and keep a
+# picture of its window.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -37,7 +40,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: plan
-        run: .github/scripts/ci_plan.sh "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'all' }}"
+        run: .github/scripts/ci_plan.sh "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'all' }}" ${{ github.event.pull_request.draft && 'draft' || '' }}
 
   check:
     name: format + analyze
