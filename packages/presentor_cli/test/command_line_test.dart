@@ -827,6 +827,52 @@ void main() {
       );
     });
 
+    group("the timeline runs in the package", () {
+      Future<List<String>> testsOf(String folder, List<String> command) async {
+        presentor.forgetCalls();
+        final result = await presentor.run(command, folder: folder);
+        expect(result.exitCode, 0, reason: "${result.stderr}");
+        return [
+          for (final call in presentor.calls)
+            if (call.startsWith("flutter test"))
+              p.posix.joinAll(
+                p.split(p.relative(call.split(" ")[2], from: folder)).take(2),
+              ),
+        ];
+      }
+
+      test("of its talk, which needs no library that plays sound", () async {
+        final folder = await made();
+        expect(await testsOf(folder, ["deck", "timeline", "my_talk"]), [
+          "talks/my_talk",
+        ], reason: "The launcher takes minutes to build the first time");
+        expect(
+          await testsOf(folder, ["deck", "shoot", "my_talk", "--jobs", "1"]),
+          ["launcher/build"],
+          reason: "What draws finds the pictures of a talk only there",
+        );
+        expect(await testsOf(folder, ["deck", "timeline"]), [
+          "launcher/build",
+        ], reason: "Only the launcher knows every talk");
+      });
+
+      test("of the launcher when the talk has no presentor_test", () async {
+        final folder = await made();
+        final pubspec = File(
+          p.join(folder, "talks", "my_talk", "pubspec.yaml"),
+        );
+        pubspec.writeAsStringSync(
+          pubspec.readAsStringSync().replaceFirst(
+            RegExp(r"\n  presentor_test:[^\n]*(\n    [^\n]*)*"),
+            "",
+          ),
+        );
+        expect(await testsOf(folder, ["deck", "timeline", "my_talk"]), [
+          "launcher/build",
+        ], reason: "The talk cannot run the test itself");
+      });
+    });
+
     for (final command in ["shoot", "probe", "script", "handout", "film"]) {
       test("$command without a talk is no success", () async {
         final folder = await made();

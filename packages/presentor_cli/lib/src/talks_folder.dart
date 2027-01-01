@@ -222,9 +222,14 @@ class WorkspacePackage {
   }
 
   /// The names of the packages this one depends on.
-  Set<String> get dependencies {
+  Set<String> get dependencies => _listed("dependencies");
+
+  /// The names of the packages only its tests depend on.
+  Set<String> get devDependencies => _listed("dev_dependencies");
+
+  Set<String> _listed(String section) {
     final yaml = readYaml(p.join(path, "pubspec.yaml"));
-    final dependencies = yaml is YamlMap ? yaml["dependencies"] : null;
+    final dependencies = yaml is YamlMap ? yaml[section] : null;
     return {
       if (dependencies is YamlMap)
         for (final key in dependencies.keys) key.toString(),

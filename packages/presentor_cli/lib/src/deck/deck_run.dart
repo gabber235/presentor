@@ -225,7 +225,8 @@ DeckWork _resumed(DeckOutput output, DeckRequest request) {
 }
 
 /// Runs [request], which is about [talk] if about one, in [work], or throws a
-/// [DeckFailure] after writing the whole [log]. It runs in [launcher]. With
+/// [DeckFailure] after writing the whole [log]. It runs in [launcher], which
+/// knows every talk, or in the package of the talk when that is enough. With
 /// [isPinned] the packages stay as they are.
 Future<void> _run(
   DeckRequest request,
@@ -238,14 +239,18 @@ Future<void> _run(
   work.request.writeAsStringSync(jsonEncode(request.toJson()));
   final shared = Directory(p.join(work.folder.path, FilmProgress.shared))
     ..createSync();
-  final start = TestStart(launcher.path);
-  final talks = talk != null && isPinned
+  final own = talk != null && !isPinned && talk._playsAlone(request.command)
+      ? talk.package
+      : null;
+  final package = own ?? launcher;
+  final start = TestStart(package.path);
+  final talks = talk != null && (isPinned || own != null)
       ? talksSource([talk])
       : 'import "package:${launcher.name}/talks.g.dart";';
   final entries = [
     for (var worker = 0; worker < deckWorkers(request); worker++)
       _writeEntry(
-        launcher,
+        package,
         work.request,
         worker,
         request.sketch,
@@ -266,7 +271,7 @@ Future<void> _run(
           if (request.hasDepth) ...spaceTestFlags,
           "--concurrency=${entries.length}",
           "--reporter=expanded",
-        ], folder: launcher.path),
+        ], folder: package.path),
       ),
     );
     final failed = File(p.join(shared.path, "failed"));
@@ -343,6 +348,17 @@ int deckWorkers(DeckRequest request, {int? cores}) {
   if (request.film) return most;
   if (slides == null || slides.any((slide) => slide is! int)) return most;
   return min(most, slides.length);
+}
+
+extension on Talk {
+  /// Whether [command] can run in the package of this talk. A timeline can: it
+  /// plays the script and draws nothing, while the pictures and fonts of a talk
+  /// have another name in its own package. The libraries of the launcher, such as
+  /// the one that plays sound, are not built for it then, which takes minutes the
+  /// first time.
+  bool _playsAlone(DeckCommand command) =>
+      command == DeckCommand.timeline &&
+      package.devDependencies.contains("presentor_test");
 }
 
 /// Writes the test file of [worker] inside [package]. It runs [request] with the
