@@ -7,7 +7,9 @@ import "package:flutter/services.dart";
 import "package:flutter_hooks/flutter_hooks.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/core/report.dart";
 import "package:presentor/src/platform/browser.dart";
+import "package:presentor/src/presentation/drawing_buttons.dart";
 import "package:presentor/src/presentation/linked_states.dart";
 import "package:presentor/src/presentation/presentation_history.dart";
 import "package:presentor/src/presentation/recording_pill.dart";
@@ -183,13 +185,9 @@ class Interaction extends HookWidget {
     useEffect(() {
       final conflicts = interface.conflicts;
       if (conflicts.isEmpty) return null;
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: FlutterError(conflicts.join("\n")),
-          library: "presentor",
-          context: ErrorDescription("while binding the presenter actions"),
-        ),
-      );
+      FlutterError(
+        conflicts.join("\n"),
+      ).reportFromPresentor("while binding the presenter actions");
       return null;
     }, [interface]);
     final linkedActions = useMemoized(

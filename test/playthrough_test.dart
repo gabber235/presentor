@@ -1,22 +1,8 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 final _rounds = Signal.constant(0, debugLabel: "rounds");
@@ -79,9 +65,9 @@ extension on Presentor {
 
 void main() {
   const deck = [
-    _Chapter(_raise, id: "raise"),
-    _Chapter(_raiseFurther, id: "raiseFurther"),
-    _Chapter(_rests, id: "rests"),
+    ScriptedSlide(_raise, id: "raise"),
+    ScriptedSlide(_raiseFurther, id: "raiseFurther"),
+    ScriptedSlide(_rests, id: "rests"),
   ];
 
   Presentor present(
@@ -153,8 +139,8 @@ void main() {
     }
 
     final slides = [
-      const _Chapter(_raise, id: "raise"),
-      _Chapter(counted, id: "counted"),
+      const ScriptedSlide(_raise, id: "raise"),
+      ScriptedSlide(counted, id: "counted"),
     ];
     final presentor = present(slides);
     presentor.playthrough.stageCount(1);
@@ -210,8 +196,8 @@ void main() {
 
   test("a loop next to the script stands where the audience saw it", () {
     final presentor = present(const [
-      _Chapter(_counts, id: "counts"),
-      _Chapter(_rests, id: "rests"),
+      ScriptedSlide(_counts, id: "counts"),
+      ScriptedSlide(_rests, id: "rests"),
     ])..jumpTo(PresentationPosition.start);
     expect(
       presentor.signals.read(_rounds),
@@ -224,8 +210,8 @@ void main() {
 
   test("a loop a script starts ends with its chapter", () {
     final play = Playthrough(const [
-      _Chapter(_counts, id: "counts"),
-      _Chapter(_rests, id: "rests"),
+      ScriptedSlide(_counts, id: "counts"),
+      ScriptedSlide(_rests, id: "rests"),
     ]);
     final atStart = play.worldAt(1)[_rounds]?.value;
 
@@ -241,8 +227,8 @@ void main() {
 
   test("a chapter makes the same random choices however it is reached", () {
     const slides = [
-      _Chapter(_rests, id: "rests"),
-      _Chapter(_rolls, id: "rolls"),
+      ScriptedSlide(_rests, id: "rests"),
+      ScriptedSlide(_rolls, id: "rolls"),
     ];
     final played = present(slides)
       ..tick(Duration.zero)
@@ -261,7 +247,7 @@ void main() {
     final signals = Signals()..set(_height, 100.0);
     final presentor = Presentor(
       signals: signals,
-      slides: const [_Chapter(_raiseFurther, id: "raiseFurther")],
+      slides: const [ScriptedSlide(_raiseFurther, id: "raiseFurther")],
     );
     addTearDown(presentor.dispose);
     presentor
@@ -290,10 +276,10 @@ void main() {
     }
 
     final slides = [
-      const _Chapter(_counts, id: "before"),
-      _Chapter(climbs, id: "climbs"),
-      const _Chapter(_counts, id: "after"),
-      const _Chapter(_rolls, id: "rolls"),
+      const ScriptedSlide(_counts, id: "before"),
+      ScriptedSlide(climbs, id: "climbs"),
+      const ScriptedSlide(_counts, id: "after"),
+      const ScriptedSlide(_rolls, id: "rolls"),
     ];
     final changes = {
       "a hold": Overrides({StudioSetting.hold.on("climbs/climb"): 3.seconds}),
@@ -317,7 +303,7 @@ void main() {
 
     test("a forecast keeps a secret of the exit secret", () {
       final slides = [
-        _Chapter((ref) sync* {
+        ScriptedSlide((ref) sync* {
           yield ref.stage("ask", (ref) => [wait(100.ms)]);
           ref.say("It is Paris.", secret: true);
           yield wait(100.ms);
@@ -411,13 +397,13 @@ void main() {
     group("a changed knob", () {
       final lift = Knob.number("lift", 1);
       final chapters = [
-        const _Chapter(_counts, id: "before"),
-        _Chapter((ref) sync* {
+        const ScriptedSlide(_counts, id: "before"),
+        ScriptedSlide((ref) sync* {
           yield ref.stage("lift", (ref) sync* {
             yield _height(ref.read(lift), 1.seconds);
           });
         }, id: "lifts"),
-        const _Chapter(_counts, id: "after"),
+        const ScriptedSlide(_counts, id: "after"),
       ];
       final higher = Overrides({StudioSetting.knob.on("lift"): 5});
 
@@ -480,7 +466,7 @@ void main() {
       test("is tried on a later slide with what it left there", () {
         final before = Playthrough([
           ...chapters,
-          const _Chapter(_counts, id: "last"),
+          const ScriptedSlide(_counts, id: "last"),
         ])..playAhead(() => true);
         final tried = before.trying(higher, chapter: 3);
         final whole = before.withOverrides(higher)..playAhead(() => true);
@@ -499,12 +485,12 @@ void main() {
       test("is tried on a later slide that has moved it since", () {
         final before = Playthrough([
           ...chapters,
-          _Chapter((ref) sync* {
+          ScriptedSlide((ref) sync* {
             yield ref.stage("sets", (ref) sync* {
               yield _height(7, 1.seconds);
             });
           }, id: "sets"),
-          const _Chapter(_counts, id: "last"),
+          const ScriptedSlide(_counts, id: "last"),
         ])..playAhead(() => true);
         expect(
           before.trying(higher, chapter: 4).worldAt(4)[_height]?.value,
@@ -517,7 +503,7 @@ void main() {
 
   test("a jump to a later stage plays on to what a jump there shows", () {
     final slides = [
-      _Chapter((ref) sync* {
+      ScriptedSlide((ref) sync* {
         yield* _counts(ref);
         yield* _raiseFurther(ref);
       }),

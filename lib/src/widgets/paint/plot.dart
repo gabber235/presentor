@@ -1,5 +1,3 @@
-import "dart:math";
-
 import "package:flutter/foundation.dart";
 import "package:flutter/painting.dart";
 import "package:presentor/src/debug/inspect.dart";
@@ -95,7 +93,7 @@ class Plot {
   }) => canvas
     ..inspectAs(name, chart: box)
     ..drawPath(
-      dashed == null ? path : _dashes(path, dashed),
+      dashed == null ? path : path.dashed(dash: dashed.dash, gap: dashed.gap),
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
@@ -103,20 +101,6 @@ class Plot {
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round,
     );
-
-  /// The dashes of [dashed] along [path], as one path.
-  static Path _dashes(Path path, ({double dash, double gap}) dashed) {
-    final dashes = Path();
-    for (final metric in path.computeMetrics()) {
-      for (var at = 0.0; at < metric.length; at += dashed.dash + dashed.gap) {
-        dashes.addPath(
-          metric.extractPath(at, min(at + dashed.dash, metric.length)),
-          Offset.zero,
-        );
-      }
-    }
-    return dashes;
-  }
 
   /// Draws the axis along the bottom of [area], [width] thick, in [color].
   void drawAxis(Canvas canvas, Color color, {double width = 3}) =>

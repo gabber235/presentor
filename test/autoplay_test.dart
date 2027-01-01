@@ -1,21 +1,7 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _moved = Signal.constant(0.0, debugLabel: "moved");
 
@@ -38,8 +24,8 @@ Iterable<Script> _second(AnimationRef ref) sync* {
 }
 
 const _slides = [
-  _Chapter(_first, id: "first"),
-  _Chapter(_second, id: "second"),
+  ScriptedSlide(_first, id: "first"),
+  ScriptedSlide(_second, id: "second"),
 ];
 
 void main() {

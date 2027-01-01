@@ -1,21 +1,7 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Launch extends Slide {
-  const _Launch(this.generator);
-
-  final ScriptGenerator generator;
-
-  @override
-  String get id => "Launch";
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _height = Signal.constant(0.0, debugLabel: "height");
 
@@ -48,7 +34,9 @@ Iterable<Script> _forever(AnimationRef ref) sync* {
 }
 
 List<ScriptBeat> _beatsOf(ScriptGenerator script, Overrides overrides) =>
-    Playthrough([_Launch(script)], overrides: overrides).steps(0).single.beats;
+    Playthrough([
+      ScriptedSlide(script, id: "Launch"),
+    ], overrides: overrides).steps(0).single.beats;
 
 void main() {
   setUp(Playthrough.forgetShared);

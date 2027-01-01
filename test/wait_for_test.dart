@@ -1,17 +1,7 @@
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator);
-
-  @override
-  String get id => "_Chapter";
-
-  final ScriptGenerator generator;
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _clock = ClockSignal(debugLabel: "rest clock");
 final _after = Signal.constant(0.0, debugLabel: "after the rest");
@@ -19,7 +9,7 @@ final _after = Signal.constant(0.0, debugLabel: "after the rest");
 /// Rests for 5 seconds unless [_clock] passes [giveWayAt] seconds first,
 /// then takes 300 ms more.
 List<ScriptStep> _rest({required double giveWayAt}) => Playthrough([
-  _Chapter((ref) sync* {
+  ScriptedSlide(page: null, (ref) sync* {
     yield ref.stage("one", (ref) sync* {
       ref.set(_clock.speed, 1.0);
       yield waitUntil((_) => ref.read(_clock) >= giveWayAt, timeout: 5.seconds);

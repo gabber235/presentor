@@ -35,25 +35,10 @@ class _NarratedSlide extends Slide {
   }
 }
 
-class _ScriptedSlide extends Slide {
-  _ScriptedSlide(this.generator);
-
-  @override
-  String get id => "_ScriptedSlide";
-
-  final ScriptGenerator generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
-
 void main() {
   test("each stage says which labelled signals it moves", () {
     final packets = Signal.list(3, (_) => 0.0, label: "packet");
-    final slide = _ScriptedSlide((ref) sync* {
+    final slide = ScriptedSlide((ref) sync* {
       yield ref.stage("one", (ref) sync* {
         ref.set(_step, 1);
       });
@@ -127,7 +112,7 @@ void main() {
   });
 
   test("each step has the time planned for it in its script", () {
-    final slide = _ScriptedSlide((ref) sync* {
+    final slide = ScriptedSlide((ref) sync* {
       yield ref.stage("one", (ref) sync* {
         ref.plan(30.seconds);
       });

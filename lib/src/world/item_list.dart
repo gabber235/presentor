@@ -287,43 +287,15 @@ class _ListShow extends ArrivingScript {
         if (!spotlight.contains(index) && !adding.contains(index))
           list.items[index].transition,
     ];
-    final focusDuration = _time * 0.8;
-    final dimDuration = _time * 0.7;
     return [
       if (focused.isNotEmpty)
         [
-          for (final transition in focused)
-            [
-              transition.opacity(1.0, focusDuration),
-              transition.wash(0.0, focusDuration),
-              transition.transform.scale(
-                1.1,
-                focusDuration,
-                curve: Entrance.bump,
-              ),
-            ].all().delayed(_time - focusDuration),
+          for (final transition in focused) transition.comeForward(_time),
         ].stagger(),
       if (spotlight.isNotEmpty)
-        for (final transition in dimmed)
-          [
-            transition.wash(dimmedWash, dimDuration),
-            transition.transform.scale(
-              0.9,
-              dimDuration,
-              curve: Curves.fastEaseInToSlowEaseOut,
-            ),
-          ].all(),
+        for (final transition in dimmed) transition.stepBack(_time),
       if (spotlight.isEmpty)
-        for (final transition in staying)
-          [
-            transition.opacity(1.0, _time),
-            transition.wash(0.0, _time),
-            transition.transform.scale(
-              1.0,
-              _time,
-              curve: Curves.fastEaseInToSlowEaseOut,
-            ),
-          ].all(),
+        for (final transition in staying) transition.backToRest(_time),
     ];
   }
 }

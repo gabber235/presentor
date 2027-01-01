@@ -2,6 +2,8 @@ import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
+import "_test_helpers.dart" show ScriptedSlide;
+
 final _clock = ClockSignal(debugLabel: "drum clock");
 final _beats = Signal.constant(0, debugLabel: "drum beats");
 final _tempo = Signal.constant(1.0, debugLabel: "drum tempo");
@@ -20,18 +22,6 @@ final _drum = BoxActor(
     }
   },
 );
-
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
 
 /// Brings the drum on stage and starts its clock, then rests for 2 seconds
 /// before it waits.
@@ -69,9 +59,9 @@ extension on Presentor {
 
 void main() {
   const deck = [
-    _Chapter(_drumEnters, id: "drumEnters"),
-    _Chapter(_rests, id: "rests"),
-    _Chapter(_drumLeaves, id: "drumLeaves"),
+    ScriptedSlide(_drumEnters, id: "drumEnters", page: null),
+    ScriptedSlide(_rests, id: "rests", page: null),
+    ScriptedSlide(_drumLeaves, id: "drumLeaves", page: null),
   ];
 
   Presentor present({PresentationPosition start = PresentationPosition.start}) {
@@ -166,7 +156,7 @@ void main() {
     final presentor = Presentor(
       signals: Signals(),
       slides: [
-        _Chapter((ref) sync* {
+        ScriptedSlide(page: null, (ref) sync* {
           yield ref.stage("one", (ref) sync* {
             yield prop.fadeIn(duration: 100.ms);
             yield prop.leave(duration: 100.ms);

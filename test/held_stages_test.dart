@@ -1,21 +1,7 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _clock = ClockSignal(debugLabel: "clock");
 final _rounds = Signal.constant(0, debugLabel: "rounds");
@@ -46,7 +32,10 @@ Iterable<Script> _rests(AnimationRef ref) sync* {
   yield ref.stage("one", (ref) sync* {});
 }
 
-const _slides = [_Chapter(_runs, id: "runs"), _Chapter(_rests, id: "rests")];
+const _slides = [
+  ScriptedSlide(_runs, id: "runs"),
+  ScriptedSlide(_rests, id: "rests"),
+];
 
 /// How long the presenter talks past the rest of every stage.
 const _hold = Duration(seconds: 1);

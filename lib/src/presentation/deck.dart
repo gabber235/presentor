@@ -1,5 +1,6 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/presentation/still_frame.dart";
 
 /// Wraps the [Presentation] of a [Deck], for example to add providers or an
 /// extra [Theme] around it.
@@ -348,32 +349,7 @@ class Deck {
         state: PresentationContributions.stateOf(context),
       ),
     );
-    final builder = this.builder;
-    var slideWidget = still;
-    for (final extension in extensions.reversed) {
-      final child = slideWidget;
-      slideWidget = Builder(
-        builder: (context) =>
-            extension.preview(context, deck: this, child: child),
-      );
-    }
-    final picture = slideWidget;
-    final shown = builder == null
-        ? picture
-        : Builder(builder: (context) => builder(context, picture));
-    return SizedBox.fromSize(
-      size: canvasSize,
-      child: MediaQuery(
-        data: MediaQuery.of(context).copyWith(size: canvasSize),
-        child: Theme(
-          data: themeFor(brightness ?? Theme.of(context).brightness),
-          child: PresentorCreditScope(
-            enabled: credit,
-            child: secrets ? shown : SecretMode(hidden: false, child: shown),
-          ),
-        ),
-      ),
-    );
+    return framed(context, still, brightness: brightness);
   }
 
   /// Runs this deck as the whole app, in a [DeckApp], with [runPresentor] so

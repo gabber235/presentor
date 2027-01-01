@@ -2,6 +2,7 @@ import "package:collection/collection.dart" show DeepCollectionEquality;
 import "package:flutter/foundation.dart" show setEquals;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/core/report.dart";
 
 /// Gives the starting value of a signal.
 typedef ValueFetcher<T> = T Function();
@@ -288,6 +289,23 @@ sealed class ReactiveSignalData<T> extends SignalData<T> {
 
   /// Works out the value now, reporting which signals it reads.
   ComputeResult<T> refresh(Signals signals);
+
+  /// Stores the value [work] gives and the signals it reads for it.
+  ComputeResult<T> _reading(
+    Signals signals,
+    T Function(DerivedSignals read) work,
+  ) {
+    final read = DerivedSignals(signals: signals);
+    value = work(read);
+    final before = dependencies;
+    dependencies = read.dependencies;
+    return ComputeResult(
+      value,
+      dependencies: dependencies,
+      additionalDependencies: dependencies.difference(before),
+      removedDependencies: before.difference(dependencies),
+    );
+  }
 }
 
 /// Signal data that derives its value from other signals.
@@ -307,29 +325,7 @@ class DerivedSignalData<T> extends ReactiveSignalData<T> {
         ..dependencies = {...dependencies};
 
   /// Runs [derive] again and stores the new value, reporting which signals it now reads.
-  ComputeResult<T> recompute(Signals signals) {
-    final derivedSignals = DerivedSignals(signals: signals);
-
-    final value = derive(derivedSignals);
-    this.value = value;
-
-    final additionalDependencies = derivedSignals.dependencies.difference(
-      dependencies,
-    );
-
-    final removedDependencies = dependencies.difference(
-      derivedSignals.dependencies,
-    );
-
-    dependencies = derivedSignals.dependencies;
-
-    return ComputeResult(
-      value,
-      dependencies: derivedSignals.dependencies,
-      additionalDependencies: additionalDependencies,
-      removedDependencies: removedDependencies,
-    );
-  }
+  ComputeResult<T> recompute(Signals signals) => _reading(signals, derive);
 }
 
 /// Signal data that computes its value from other signals on every tick.
@@ -395,27 +391,7 @@ class ComputedSignalData<T> extends ReactiveSignalData<T> {
     }
     elapsed = Duration.zero;
 
-    final derivedSignals = DerivedSignals(signals: signals);
-
-    final newValue = compute(derivedSignals, value);
-    value = newValue;
-
-    final additionalDependencies = derivedSignals.dependencies.difference(
-      dependencies,
-    );
-
-    final removedDependencies = dependencies.difference(
-      derivedSignals.dependencies,
-    );
-
-    dependencies = derivedSignals.dependencies;
-
-    return ComputeResult(
-      newValue,
-      dependencies: derivedSignals.dependencies,
-      additionalDependencies: additionalDependencies,
-      removedDependencies: removedDependencies,
-    );
+    return _reading(signals, (read) => compute(read, value));
   }
 }
 
@@ -759,14 +735,7 @@ class Signals {
     try {
       run();
     } on Object catch (error, stack) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: "presentor",
-          context: ErrorDescription(what),
-        ),
-      );
+      error.reportFromPresentor(what, stack);
     }
   }
 
@@ -1025,14 +994,11 @@ class Signals {
 
   /// Has [signal] follow the signals it read in [result] and no others, since
   /// what it reads can depend on what it finds.
-  void _follow(Signal signal, ComputeResult<Object?> result) {
-    for (final dependency in result.removedDependencies) {
-      _dependents[dependency]?.remove(signal);
-    }
-    for (final dependency in result.additionalDependencies) {
-      _dependents.putIfAbsent(dependency, () => <Signal>{}).add(signal);
-    }
-  }
+  void _follow(Signal signal, ComputeResult<Object?> result) => _link(
+    signal,
+    from: result.removedDependencies,
+    to: result.additionalDependencies,
+  );
 
   /// Sets a signal's data with the provided SignalData implementation.
   /// This is a low-level method; most code should use [set] instead.

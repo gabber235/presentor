@@ -63,7 +63,6 @@ class PresenterToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final PresenterScene(:audience, :ink, :slide) = PresenterScene.of(context);
     void invoke(Intent intent) => Actions.maybeInvoke(context, intent);
-    final pen = audience.tool == PresenterTool.pen;
 
     return ChromeSurface(
       child: Row(
@@ -88,34 +87,10 @@ class PresenterToolbar extends StatelessWidget {
             onPressed: () => invoke(const RestartStage()),
           ),
           const DockSeparator(),
-          DockButton(
-            icon: Icons.edit_rounded,
-            label: "Pen",
-            keyLabel: "D",
-            active: pen,
-            onPressed: () => invoke(const ToggleTool(PresenterTool.pen)),
-          ),
-          if (ink != null)
-            ListenableBuilder(
-              listenable: ink,
-              builder: (context, _) {
-                if (!pen && ink.strokesOf(slide).isEmpty) {
-                  return const SizedBox.shrink();
-                }
-                return DockButton(
-                  icon: Icons.cleaning_services_rounded,
-                  label: "Clear drawing",
-                  keyLabel: "C",
-                  onPressed: () => invoke(const ClearInk()),
-                );
-              },
-            ),
-          DockButton(
-            icon: Icons.highlight_rounded,
-            label: "Laser",
-            keyLabel: "L",
-            active: audience.tool == PresenterTool.laser,
-            onPressed: () => invoke(const ToggleTool(PresenterTool.laser)),
+          ...audience.tool.drawingButtons(
+            ink: ink,
+            slide: slide,
+            invoke: invoke,
           ),
           const LiveSoundButtons(),
           const DockSeparator(),

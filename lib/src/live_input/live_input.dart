@@ -2,6 +2,7 @@ import "dart:async";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/script.dart";
+import "package:presentor/src/core/report.dart";
 
 /// A message from outside, such as a vote from a phone, on its way to a
 /// [LiveInput].
@@ -193,8 +194,10 @@ class LiveInput<T> {
       },
       onError:
           onError ??
-          (Object error, StackTrace stack) =>
-              _report(error, stack, "while listening for live input"),
+          (Object error, StackTrace stack) => error.reportFromPresentor(
+            "while listening for live input",
+            stack,
+          ),
       onDone: () => _subscriptions.remove(subscription),
     );
     _subscriptions.add(subscription);
@@ -224,18 +227,8 @@ class LiveInput<T> {
       if (id != null) _received[id] = value;
       return LiveAccepted(player.play(script));
     } on Object catch (error, stack) {
-      _report(error, stack, "while playing live input");
+      error.reportFromPresentor("while playing live input", stack);
       return LiveFailed(error);
     }
   }
-
-  static void _report(Object error, StackTrace stack, String what) =>
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: "presentor",
-          context: ErrorDescription(what),
-        ),
-      );
 }

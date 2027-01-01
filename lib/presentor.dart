@@ -145,6 +145,8 @@ export "src/widgets/text/letter_effect.dart";
 export "src/widgets/text/letter_look.dart";
 export "src/widgets/text/letter_range.dart";
 export "src/widgets/text/letter_text.dart";
+export "src/widgets/text/letter_typing.dart";
+export "src/widgets/text/oklab.dart";
 export "src/widgets/text/rising_text.dart";
 export "src/widgets/text/text_frame.dart";
 export "src/widgets/tiles/tile.dart";

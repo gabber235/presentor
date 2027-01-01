@@ -1,5 +1,6 @@
 import "dart:math" as math;
 
+import "package:flutter/foundation.dart" show internal;
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 
@@ -52,13 +53,17 @@ class TileRow extends StatelessWidget {
   /// How many tiles the row has.
   final int count;
 
+  /// What deals the tiles of a row picked from [seed], in turn.
+  @internal
+  static TileDealer dealerFor(BuildContext context, String seed) => TileDealer(
+    math.Random("$seed row".stableHash),
+    colors: context.slide.shapes,
+    paper: Theme.of(context).colorScheme.surface,
+  );
+
   @override
   Widget build(BuildContext context) {
-    final dealer = TileDealer(
-      math.Random("$seed row".stableHash),
-      colors: context.slide.shapes,
-      paper: Theme.of(context).colorScheme.surface,
-    );
+    final dealer = dealerFor(context, seed);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [for (var i = 0; i < count; i++) dealer.next(size)],

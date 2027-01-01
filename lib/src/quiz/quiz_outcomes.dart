@@ -26,13 +26,9 @@ mixin QuizOutcomes on PresentationExtension implements TakeOutcomeEditor {
 
   @override
   List<StudioControl> outcomeFields(TakeOutcome outcome) {
-    final result = outcome.result;
     if (outcome.operation != TakeScores.award ||
         players.isEmpty ||
-        result["award"] is! int ||
-        result["question"] is! String ||
-        result["points"] is! int ||
-        result["player"] is! String) {
+        TakeScores.awardIn(outcome.result) == null) {
       return const [];
     }
     return [

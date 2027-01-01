@@ -3,6 +3,7 @@ import "dart:collection";
 
 import "package:flutter/foundation.dart";
 import "package:presentor/src/animation/animator.dart";
+import "package:presentor/src/core/report.dart";
 import "package:presentor/src/core/signal.dart";
 import "package:presentor/src/script/script.dart";
 import "package:presentor/src/script/script_event.dart";
@@ -520,20 +521,10 @@ class ScriptPlayer extends ChangeNotifier {
     final [(error, stack), ...others] = [..._errors];
     _errors.clear();
     for (final (error, stack) in others) {
-      _report(error, stack, "while playing a script");
+      error.reportFromPresentor("while playing a script", stack);
     }
     Error.throwWithStackTrace(error, stack);
   }
-
-  static void _report(Object error, StackTrace stack, String what) =>
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: "presentor",
-          context: ErrorDescription(what),
-        ),
-      );
 
   /// Does the next thing that is due by [target], and says whether there was
   /// any.
@@ -645,7 +636,7 @@ class ScriptPlayer extends ChangeNotifier {
     try {
       _drive(_now);
     } on Object catch (error, stack) {
-      _report(error, stack, "while a script followed a signal");
+      error.reportFromPresentor("while a script followed a signal", stack);
     }
   }
 
@@ -733,7 +724,7 @@ class ScriptPlayer extends ChangeNotifier {
     try {
       _submit(entry);
     } on Object catch (error, stack) {
-      _report(error, stack, "while a script gave way to another");
+      error.reportFromPresentor("while a script gave way to another", stack);
     }
   }
 
@@ -807,7 +798,7 @@ class ScriptPlayer extends ChangeNotifier {
       try {
         listener(event);
       } on Object catch (error, stack) {
-        _report(error, stack, "while telling of $event");
+        error.reportFromPresentor("while telling of $event", stack);
       }
     }
   }

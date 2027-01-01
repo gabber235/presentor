@@ -11,29 +11,6 @@ BoxActor _actor(String name, {Actor? parent}) => BoxActor(
   parent: parent,
 );
 
-class _Chapter extends Slide {
-  const _Chapter(
-    this.generator, {
-    this.id = "_Chapter",
-    Turn Function(AnimationRef ref)? turn,
-  }) : _turn = turn;
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-  final Turn Function(AnimationRef ref)? _turn;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Turn turn(AnimationRef ref) => _turn?.call(ref) ?? const Turn.cut();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
-
 extension on Presentor {
   /// Presses next and gives the step a second of frames to play.
   void pressNext() {
@@ -73,7 +50,7 @@ void main() {
       final presentor = Presentor(
         signals: Signals(),
         slides: [
-          _Chapter((ref) sync* {
+          ScriptedSlide((ref) sync* {
             for (final MapEntry(key: name, value: parent) in places.entries) {
               final actor = actors[name]!;
               yield actor.fadeIn(duration: Duration.zero);
@@ -81,7 +58,7 @@ void main() {
             }
             yield ref.stage("one", (ref) => const []);
           }, id: "First"),
-          _Chapter((ref) sync* {
+          ScriptedSlide((ref) sync* {
             yield ref.stage("one", (ref) => const []);
           }, id: "Second"),
         ],
@@ -253,7 +230,10 @@ void main() {
       });
     }
 
-    final deck = [_Chapter(opens, id: "opens"), _Chapter(clears, id: "clears")];
+    final deck = [
+      ScriptedSlide(opens, id: "opens"),
+      ScriptedSlide(clears, id: "clears"),
+    ];
 
     Presentor present({
       PresentationPosition start = PresentationPosition.start,
@@ -314,12 +294,12 @@ void main() {
     final presentor = Presentor(
       signals: Signals(),
       slides: [
-        _Chapter((ref) sync* {
+        ScriptedSlide((ref) sync* {
           yield ref.stage("one", (ref) sync* {
             yield prop.fadeIn();
           });
         }),
-        _Chapter(
+        ScriptedSlide(
           (ref) sync* {
             yield ref.stage("one", (ref) sync* {});
           },
@@ -347,7 +327,7 @@ void main() {
     final presentor = Presentor(
       signals: Signals(),
       slides: [
-        _Chapter(
+        ScriptedSlide(
           (ref) sync* {
             yield ref.stage("one", (ref) sync* {});
           },
@@ -364,7 +344,7 @@ void main() {
             ],
           ),
         ),
-        _Chapter(
+        ScriptedSlide(
           (ref) sync* {
             yield ref.stage("one", (ref) sync* {});
           },
@@ -391,7 +371,7 @@ void main() {
       const Place.rect(Rect.fromLTWH(0, 0, 100, 100)).onPage,
       (context) => const SizedBox(),
     );
-    _Chapter shown(String id) => _Chapter(
+    ScriptedSlide shown(String id) => ScriptedSlide(
       (ref) sync* {
         yield ref.stage("one", (ref) sync* {});
       },
@@ -403,7 +383,7 @@ void main() {
       signals: Signals(),
       slides: [
         shown("shown"),
-        _Chapter(
+        ScriptedSlide(
           (ref) sync* {
             yield ref.stage("one", (ref) sync* {});
           },
@@ -441,7 +421,7 @@ void main() {
     final presentor = Presentor(
       signals: Signals(),
       slides: [
-        _Chapter(
+        ScriptedSlide(
           (ref) sync* {
             yield ref.stage("one", (ref) sync* {
               ref.set(clock.speed, 1.0);
@@ -459,7 +439,7 @@ void main() {
             ],
           ),
         ),
-        _Chapter(
+        ScriptedSlide(
           (ref) sync* {
             yield ref.stage("one", (ref) sync* {});
           },

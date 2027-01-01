@@ -2,6 +2,8 @@ import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
+import "_test_helpers.dart" show ScriptedSlide;
+
 final _time = ClockSignal(debugLabel: "chart time");
 final _other = ClockSignal(debugLabel: "other time");
 
@@ -18,18 +20,6 @@ final _plain = BoxActor(
   const Place.rect(Rect.fromLTWH(0, 0, 100, 100)),
   (context) => const SizedBox(),
 );
-
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
 
 /// Brings both actors on and starts both clocks.
 Iterable<Script> _enters(AnimationRef ref) sync* {
@@ -63,8 +53,8 @@ extension on Presentor {
 
 void main() {
   const deck = [
-    _Chapter(_enters, id: "enters"),
-    _Chapter(_clears, id: "clears"),
+    ScriptedSlide(_enters, id: "enters", page: null),
+    ScriptedSlide(_clears, id: "clears", page: null),
   ];
 
   Presentor present({PresentationPosition start = PresentationPosition.start}) {

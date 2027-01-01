@@ -1,21 +1,7 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Chapter extends Slide {
-  const _Chapter(this.generator, {this.id = "_Chapter"});
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _clock = ClockSignal(start: 2, debugLabel: "clock");
 final _seen = Signal.constant(0.0, debugLabel: "seen");
@@ -112,8 +98,8 @@ void main() {
   test("a running clock keeps the presentation awake while it waits", () {
     final presentor =
         present(const [
-            _Chapter(_starts, id: "starts"),
-            _Chapter(_stops, id: "stops"),
+            ScriptedSlide(_starts, id: "starts"),
+            ScriptedSlide(_stops, id: "stops"),
           ])
           ..tick(Duration.zero)
           ..play(3.seconds);
@@ -144,8 +130,8 @@ void main() {
 
   test("a jump lands on the clock as the play of the deck left it", () {
     const slides = [
-      _Chapter(_starts, id: "starts"),
-      _Chapter(_stops, id: "stops"),
+      ScriptedSlide(_starts, id: "starts"),
+      ScriptedSlide(_stops, id: "stops"),
     ];
     final jumped = present(slides, start: const PresentationPosition(1));
 
@@ -162,8 +148,8 @@ void main() {
 
   test("a moment of a waiting stage shows the clock run on to it", () {
     final presentor = present(const [
-      _Chapter(_starts, id: "starts"),
-      _Chapter(_stops, id: "stops"),
+      ScriptedSlide(_starts, id: "starts"),
+      ScriptedSlide(_stops, id: "stops"),
     ])..jumpTo(PresentationPosition.start, time: 3.seconds);
 
     expect(
@@ -185,8 +171,8 @@ void main() {
   test("going back puts the clock back", () {
     final presentor =
         present(const [
-            _Chapter(_starts, id: "starts"),
-            _Chapter(_stops, id: "stops"),
+            ScriptedSlide(_starts, id: "starts"),
+            ScriptedSlide(_stops, id: "stops"),
           ])
           ..tick(Duration.zero)
           ..play(10.seconds)
@@ -203,7 +189,7 @@ void main() {
 
   test("a script waits until the world gets somewhere", () {
     final presentor = present(const [
-      _Chapter(_waitsForThree, id: "waitsForThree"),
+      ScriptedSlide(_waitsForThree, id: "waitsForThree"),
     ])..jumpTo(PresentationPosition.start);
 
     expect(presentor.signals.read(_clock), closeTo(3, 0.04));

@@ -130,36 +130,18 @@ class Presentation extends StatefulWidget {
           ?.signals;
     }
 
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-
-    return data?.signals;
+    return context.getInheritedWidgetOfExactType<PresentationData>()?.signals;
   }
 
   /// The presentor of the closest presentation around [context], without
   /// depending on it.
-  static Presentor? maybePresentorOf(BuildContext context) {
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-    return data?.presentor;
-  }
+  static Presentor? maybePresentorOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PresentationData>()?.presentor;
 
   /// The plan and the rehearsals of the closest presentation around
   /// [context], without depending on it.
-  static TalkTiming? maybeTalkTimingOf(BuildContext context) {
-    final data =
-        context
-                .getElementForInheritedWidgetOfExactType<PresentationData>()
-                ?.widget
-            as PresentationData?;
-    return data?.talkTiming;
-  }
+  static TalkTiming? maybeTalkTimingOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PresentationData>()?.talkTiming;
 
   /// The signals of the presentation around [context]; throws outside one.
   static Signals signalsOf(BuildContext context, {bool listen = true}) {
@@ -262,15 +244,10 @@ class _PresentationState extends State<Presentation> {
 
   /// Plays the deck again with the new [Presentation.overrides], from the
   /// position it shows.
-  void _override() {
-    final position = _presentor.position.value;
-    final accepted = _presentor.accepted;
-    _talkTiming.dispose();
-    _presentor.dispose();
-    _signals = Signals(overrides: widget.overrides);
-    _presentor = _createPresentor(position)..restoreAccepted(accepted);
-    _talkTiming = _createTalkTiming();
-  }
+  void _override() => _replacePresentor(
+    _presentor.position.value,
+    () => _signals = Signals(overrides: widget.overrides),
+  );
 
   void _reloadAfterReassemble(List<Slide> previousSlides) {
     if (!_reassembled) return;
@@ -280,10 +257,19 @@ class _PresentationState extends State<Presentation> {
       previousSlides,
       widget.slides,
     );
+    _replacePresentor(position, () => _signals.patchAll(const {}));
+  }
+
+  /// Goes on at [position] with a new presentor that holds what the old one
+  /// accepted, on the signals [renewSignals] makes ready.
+  void _replacePresentor(
+    PresentationPosition position,
+    VoidCallback renewSignals,
+  ) {
     final accepted = _presentor.accepted;
     _talkTiming.dispose();
     _presentor.dispose();
-    _signals.patchAll(const {});
+    renewSignals();
     _presentor = _createPresentor(position)..restoreAccepted(accepted);
     _talkTiming = _createTalkTiming();
   }

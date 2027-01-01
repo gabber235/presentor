@@ -1,35 +1,25 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
-class _Chapter extends Slide {
-  const _Chapter(this.id, this.generator);
-
-  @override
-  final String id;
-
-  final ScriptGenerator generator;
-
-  @override
-  Widget build(BuildContext context) => const SizedBox();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) => generator(ref);
-}
+import "_test_helpers.dart" show ScriptedSlide;
 
 final _moved = Signal.constant(0.0, debugLabel: "moved");
 
 /// A slide [id] of [count] stages named `s0`, `s1` and on, each moving
 /// for [motion], planned for [plan] when given.
-_Chapter _chapter(String id, int count, {Duration? motion, Duration? plan}) =>
-    _Chapter(id, (ref) sync* {
-      for (var stage = 0; stage < count; stage++) {
-        yield ref.stage("s$stage", (ref) sync* {
-          if (plan != null) ref.plan(plan);
-          yield _moved(stage + 1.0, motion ?? 100.ms);
-        });
-      }
+ScriptedSlide _chapter(
+  String id,
+  int count, {
+  Duration? motion,
+  Duration? plan,
+}) => ScriptedSlide(id: id, (ref) sync* {
+  for (var stage = 0; stage < count; stage++) {
+    yield ref.stage("s$stage", (ref) sync* {
+      if (plan != null) ref.plan(plan);
+      yield _moved(stage + 1.0, motion ?? 100.ms);
     });
+  }
+});
 
 /// Frame [frame] of a film at 60 frames a second, as the deck tool films
 /// one: at the whole microsecond at or below the sixtieth.

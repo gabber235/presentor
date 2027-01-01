@@ -1,9 +1,8 @@
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/engine.dart";
 import "package:presentor/presentor.dart";
 
-import "_test_helpers.dart" show frameOf;
+import "_test_helpers.dart" show MockSlide, frameOf;
 
 void main() {
   group("Animator", () {
@@ -802,15 +801,4 @@ void main() {
 class MockPresentor extends Presentor {
   MockPresentor(Signals signals)
     : super(signals: signals, slides: [MockSlide()]);
-}
-
-class MockSlide extends Slide {
-  @override
-  String get id => "MockSlide";
-
-  @override
-  Widget build(BuildContext context) => Container();
-
-  @override
-  Iterable<Script> script(AnimationRef ref) sync* {}
 }

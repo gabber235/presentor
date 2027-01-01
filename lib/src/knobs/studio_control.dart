@@ -4,6 +4,7 @@ import "dart:math";
 import "package:flutter/rendering.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/core/report.dart";
 import "package:presentor/src/knobs/knob_help.dart";
 
 /// Something the presenter can change in Studio: a [Knob], which brings a
@@ -418,15 +419,9 @@ class _ControlGuardState extends State<ControlGuard> {
     try {
       return widget.builder(context) ?? const SizedBox.shrink();
     } on Object catch (error, stack) {
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: error,
-          stack: stack,
-          library: "presentor",
-          context: ErrorDescription(
-            'while building the control "${widget.label}"',
-          ),
-        ),
+      error.reportFromPresentor(
+        'while building the control "${widget.label}"',
+        stack,
       );
       return _Failed(error);
     }
