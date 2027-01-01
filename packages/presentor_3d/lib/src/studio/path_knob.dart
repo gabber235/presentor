@@ -1,6 +1,7 @@
 import "dart:convert";
 import "dart:math";
 
+import "package:flutter/foundation.dart" show listEquals;
 import "package:material_ui/material_ui.dart" hide Matrix4;
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/render/space_view.dart";
@@ -108,45 +109,111 @@ extension PathTimes on ShotPath {
           ),
     );
   }
-
-  /// Whether [met] has every way go on when [first] and [second] have it, who
-  /// both changed [was]: each where it was moved to, and the ways of [apart],
-  /// by their ids, as [first] has them.
-  bool keepsTimes(
-    PathEdits met, {
-    required PathEdits was,
-    required PathEdits first,
-    required PathEdits second,
-    required Set<String> apart,
-  }) {
-    final [now, before, one, other] = [
-      for (final edits in [met, was, first, second]) edited(edits),
-    ];
-    return legs.indexed.every((it) {
-      final (at, leg) = it;
-      final span = one.spanOf(at);
-      final asked = apart.contains(leg.id) || !span._isAt(before.spanOf(at))
-          ? span
-          : other.spanOf(at);
-      return now.spanOf(at)._isAt(asked);
-    });
-  }
-
-  /// [edits] with every way going on when [times] has it.
-  PathEdits timedAs(PathEdits edits, PathEdits times) =>
-      legs.fold(edits, (all, leg) {
-        final LegEdit(:start, :length) = times.of(leg.id!);
-        return all.having(
-          leg.id!,
-          all.of(leg.id!).copyWith(start: start, length: length),
-        );
-      });
 }
 
 extension on KnobSpan {
   /// Whether it is [other], but for what is lost in counting.
   bool _isAt(KnobSpan other) =>
       (start - other.start).abs() < 1e-6 && (end - other.end).abs() < 1e-6;
+}
+
+/// How two changes of one path meet, where its ways go on at [times].
+///
+/// Two shots that both keep their place in the picture can still be in the way
+/// of each other in time: a shot does not leave before the one it comes after.
+/// Where the two cannot both go on when they were put, the times are one thing
+/// to choose, and everything else of the shots still goes together.
+class PathRule extends PartsRule {
+  /// The rule of [path], with nothing of it but its times.
+  PathRule(ShotPath path)
+    : this._([
+        for (final ShotLeg(:id, :start, :length) in path.legs)
+          (id: id!, start: start, length: length),
+      ]);
+
+  const PathRule._(this.times);
+
+  /// When each way of the path begins and how long it takes, in order.
+  final List<({String id, double start, double length})> times;
+
+  @override
+  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
+    Map<String, Object?> was,
+    Map<String, Object?> ours,
+    Map<String, Object?> theirs,
+  ) {
+    final met = super.meet(was, ours, theirs);
+    final List<PathEdits> read;
+    try {
+      read = [
+        was,
+        ours,
+        theirs,
+        met.ours,
+        met.theirs,
+      ].map(PathEdits.fromJson).toList();
+    } on FormatException {
+      return (ours: ours, theirs: theirs);
+    }
+    final [before, mine, other, one, two] = read;
+    final apart = {
+      for (final id in {...one.byId.keys, ...two.byId.keys})
+        if (one.of(id) != two.of(id)) id,
+    };
+    if (_keeps(one, before, mine, other, apart) &&
+        _keeps(two, before, other, mine, apart)) {
+      return met;
+    }
+    return (
+      ours: _timedAs(one, mine).toJson(),
+      theirs: _timedAs(two, other).toJson(),
+    );
+  }
+
+  /// Whether [met] has every way go on when [first] and [second] have it, who
+  /// both changed [was]: each where it was moved to, and the ways of [apart],
+  /// by their ids, as [first] has them.
+  bool _keeps(
+    PathEdits met,
+    PathEdits was,
+    PathEdits first,
+    PathEdits second,
+    Set<String> apart,
+  ) {
+    const nowhere = Shot.page();
+    final path = ShotPath(nowhere, [
+      for (final (:id, :start, :length) in times)
+        ShotLeg(start, length, nowhere, id: id),
+    ]);
+    final [now, before, one, other] = [
+      for (final edits in [met, was, first, second]) path.edited(edits),
+    ];
+    return times.indexed.every((it) {
+      final (at, (:id, start: _, length: _)) = it;
+      final span = one.spanOf(at);
+      final asked = apart.contains(id) || !span._isAt(before.spanOf(at))
+          ? span
+          : other.spanOf(at);
+      return now.spanOf(at)._isAt(asked);
+    });
+  }
+
+  /// [edits] with every way going on when [timed] has it.
+  PathEdits _timedAs(PathEdits edits, PathEdits timed) =>
+      times.fold(edits, (all, leg) {
+        final LegEdit(:start, :length) = timed.of(leg.id);
+        return all.having(
+          leg.id,
+          all.of(leg.id).copyWith(start: start, length: length),
+        );
+      });
+
+  @override
+  bool operator ==(Object other) =>
+      other is PathRule && listEquals(other.times, times);
+
+  @override
+  int get hashCode => Object.hashAll(times);
 }
 
 /// Changes a path from what its camera shows at one moment.
@@ -213,72 +280,22 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
   /// The space.
   final Space space;
 
-  /// The path as the code has it, for what its shots are called.
+  /// The path as the code gives it to Studio, for what its shots are called.
   final ShotPath path;
 
   @override
-  PathEdits load(Object saved) => switch (saved) {
-    final Map<Object?, Object?> all => PathEdits({
-      for (final MapEntry(:key, :value) in all.entries)
-        "$key": switch (value) {
-          final Map<Object?, Object?> one => LegEdit.fromJson(one),
-          _ => throw FormatException("Can't read the change of $key"),
-        },
-    }),
-    _ => throw const FormatException("Can't read the camera changes"),
-  };
+  PathEdits load(Object saved) => PathEdits.fromJson(saved);
 
   @override
-  Map<String, Object?> save(PathEdits value) => {
-    for (final MapEntry(:key, :value) in value.byId.entries)
-      key: value.toJson(),
-  };
+  Map<String, Object?> save(PathEdits value) => value.toJson();
 
-  /// Two shots that both keep their place in the picture can still be in the
-  /// way of each other in time: a shot does not leave before the one it comes
-  /// after. Where the two cannot both go on when they were put, the times are
-  /// one thing to choose, and everything else of the shots still goes together.
+  /// The times are those of the path the slide shows, which a change is made
+  /// on. They can be others than where the code gives the path to Studio, for a
+  /// path that is worked out anew as the slide goes on.
   @override
-  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
-    Map<String, Object?> was,
-    Map<String, Object?> ours,
-    Map<String, Object?> theirs,
-  ) {
-    final met = super.meet(was, ours, theirs);
-    final List<PathEdits> read;
-    try {
-      read = [
-        for (final saved in [was, ours, theirs, met.ours, met.theirs])
-          load(saved),
-      ];
-    } on FormatException {
-      return (ours: ours, theirs: theirs);
-    }
-    final [before, mine, other, one, two] = read;
-    final apart = {
-      for (final id in {...one.byId.keys, ...two.byId.keys})
-        if (one.of(id) != two.of(id)) id,
-    };
-    final isKept =
-        path.keepsTimes(
-          one,
-          was: before,
-          first: mine,
-          second: other,
-          apart: apart,
-        ) &&
-        path.keepsTimes(
-          two,
-          was: before,
-          first: other,
-          second: mine,
-          apart: apart,
-        );
-    if (isKept) return met;
-    return (
-      ours: save(path.timedAs(one, mine)),
-      theirs: save(path.timedAs(two, other)),
-    );
+  PartsRule ruleIn(SignalReader? read) {
+    final shown = read?.call(space.camera).moment?.path.code;
+    return PathRule(shown != null && shown.hasShotsOf(path) ? shown : path);
   }
 
   @override

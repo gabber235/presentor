@@ -40,6 +40,8 @@ void main() {
       );
       write("$name/assets/photo", "photo of $name");
     }
+    write("kit/hook/build.dart", "// builds the shaders");
+    write("kit/shaders/sky.frag", "// sky");
     write(
       ".dart_tool/package_config.json",
       jsonEncode({
@@ -77,6 +79,13 @@ void main() {
       isTrue,
       reason: "The lesson needs its shared kit and assets",
     );
+    for (final file in ["hook/build.dart", "shaders/sky.frag"]) {
+      expect(
+        File(p.join(snapshot, "kit", file)).existsSync(),
+        isTrue,
+        reason: "The kit cannot be built again without $file",
+      );
+    }
     for (final name in ["package_config", "package_graph"]) {
       expect(
         File(p.join(snapshot, ".dart_tool/$name.json")).readAsStringSync(),

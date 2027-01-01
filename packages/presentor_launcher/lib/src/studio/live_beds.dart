@@ -74,6 +74,8 @@ class LiveBeds {
   bool _asked = false;
   bool _disposed = false;
   bool _secretsHidden = true;
+  bool _isHeld = false;
+  bool _again = false;
   bool Function(LiveSoundPart part) _hears = (_) => true;
 
   /// Stops private audio immediately when secrets are hidden.
@@ -99,6 +101,10 @@ class LiveBeds {
   }
 
   void _fill({Duration? over, bool again = false}) {
+    if (_isHeld && _hears(LiveSoundPart.music)) {
+      _again = _again || again;
+      return;
+    }
     final next = _hears(LiveSoundPart.music) && !_holdsMusic ? _piece : null;
     final now = _filling;
     final isSame =
@@ -117,6 +123,20 @@ class LiveBeds {
               loop: next.clip.loop,
             ),
           );
+  }
+
+  /// Whether the talk stands still ([Presentor.held]). What plays goes on
+  /// then, and what is asked for meanwhile starts once the talk goes on.
+  bool get isHeld => _isHeld;
+
+  set isHeld(bool held) {
+    if (_disposed || _isHeld == held) return;
+    _isHeld = held;
+    if (held) return;
+    final again = _again;
+    _again = false;
+    _reconcile();
+    _fill(again: again);
   }
 
   bool get _holdsMusic =>
@@ -304,8 +324,8 @@ class LiveBeds {
   }
 
   void _reconcile() {
-    if (_disposed) return;
     final signals = _signals;
+    if (_disposed || _isHeld && signals != null) return;
     for (final lane in lanes) {
       final bed = signals?.read(lane);
       if (bed == null) {

@@ -7,8 +7,13 @@ import "package:presentor/src/knobs/knob_edit.dart";
 /// A field whose text is a value. The slide follows while it is typed;
 /// Enter and leaving the field keep it, Escape puts back what there was. A
 /// text [read] does not take, or [KnobEdit.done] refuses with a
-/// [FormatException], shows why and is not kept.
-class KnobEntry<T extends Object> extends StatefulWidget {
+/// [FormatException], shows why and is not kept. It stays to be corrected,
+/// also when the field goes away meanwhile ([KnobEdit.unread]).
+///
+/// What is typed belongs to the value the field had when it was begun. When the
+/// field is given the edit of another one, by what it is called
+/// ([KnobEdit.spoken]), it is kept or put back first, as on leaving it.
+class KnobEntry<T extends Object> extends StatelessWidget {
   /// Creates the field of [edit].
   const KnobEntry(
     this.edit, {
@@ -19,6 +24,7 @@ class KnobEntry<T extends Object> extends StatefulWidget {
     this.lines = 1,
     this.onStep,
     this.align = TextAlign.start,
+    this.focusNode,
     super.key,
   });
 
@@ -49,15 +55,34 @@ class KnobEntry<T extends Object> extends StatefulWidget {
   /// How the text stands in the field.
   final TextAlign align;
 
+  /// The focus of the field, for whoever gives it or follows it, or null.
+  final FocusNode? focusNode;
+
   @override
-  State<KnobEntry<T>> createState() => _KnobEntryState();
+  Widget build(BuildContext context) =>
+      _EntryField(this, key: ValueKey(edit.spoken));
 }
 
-class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
+class _EntryField<T extends Object> extends StatefulWidget {
+  const _EntryField(this.entry, {super.key});
+
+  final KnobEntry<T> entry;
+
+  @override
+  State<_EntryField<T>> createState() => _EntryFieldState();
+}
+
+class _EntryFieldState<T extends Object> extends State<_EntryField<T>>
     with HoldsEdit {
-  late final _text = TextEditingController(text: _shown);
-  final _focus = FocusNode();
-  String? _problem;
+  late final _text = TextEditingController(text: _unread?.text ?? _shown);
+  late final _ownFocus = FocusNode();
+  late final FocusNode _focus;
+
+  /// What does not read, where nobody around the field keeps it.
+  final _own = <String, UnreadText>{};
+
+  /// What did not read when the field last looked.
+  UnreadText? _known;
 
   /// How the text reads since it is typed, and how a step goes since the
   /// field was taken: neither may change with the value on the way.
@@ -71,34 +96,51 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
   /// The value the lead was taken at and how far it was dragged since.
   (T, double)? _dragged;
 
-  String get _shown => widget.show(widget.edit.value);
+  KnobEntry<T> get _entry => widget.entry;
+
+  String get _shown => _entry.show(edit.value);
 
   @override
-  KnobEdit<T> get edit => widget.edit;
+  KnobEdit<T> get edit => _entry.edit;
 
   @override
-  bool get keeps => _problem == null;
+  bool get keeps => _unread == null;
+
+  Map<String, UnreadText> get _texts => edit.unread ?? _own;
+
+  UnreadText? get _unread => _texts[edit.spoken];
+
+  void _refuse(FormatException error) =>
+      _known = _texts[edit.spoken] = UnreadText(_text.text, error.message);
 
   bool get _typing => _read != null;
 
   @override
   void initState() {
     super.initState();
-    _focus.addListener(_changedFocus);
+    _focus = (_entry.focusNode ?? _ownFocus)..addListener(_changedFocus);
+    _known = _unread;
+    if (_known == null) return;
+    _read = _entry.read;
+    _left = _shown;
   }
 
   @override
-  void didUpdateWidget(KnobEntry<T> oldWidget) {
+  void didUpdateWidget(_EntryField<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_left != null && _left != _shown) {
-      _read = _problem = _left = null;
+    if (_left != null && _left != _shown) _own.clear();
+    if (_known != null && _unread == null) {
+      dropHold();
+      _read = _left = null;
     }
+    _known = _unread;
     if (!_typing) _showValue();
   }
 
   @override
   void dispose() {
-    _focus.dispose();
+    _focus.removeListener(_changedFocus);
+    _ownFocus.dispose();
     _text.dispose();
     super.dispose();
   }
@@ -114,7 +156,7 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
       _onStep = null;
       return;
     }
-    if (widget.lines > 1) return;
+    if (_entry.lines > 1) return;
     _text.selection = TextSelection(
       baseOffset: 0,
       extentOffset: _text.text.length,
@@ -123,15 +165,15 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
 
   void _typed(String text) {
     hold();
-    _left = null;
-    final read = _read ??= widget.read;
-    String? problem;
+    _left = _known = null;
+    _own.clear();
+    final read = _read ??= _entry.read;
     try {
       edit.change(read(text));
     } on FormatException catch (error) {
-      problem = error.message;
+      _refuse(error);
     }
-    if (problem != _problem) setState(() => _problem = problem);
+    setState(() {});
   }
 
   /// Keeps what was typed. One that does not read stays in the field with
@@ -139,19 +181,19 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
   /// Gives whether the field is free again.
   bool _settle({bool leaving = false}) {
     if (!_typing) return true;
-    if (_problem == null) {
+    if (_unread == null) {
       try {
         letGo();
       } on FormatException catch (error) {
-        _problem = error.message;
+        _refuse(error);
       }
     }
-    if (_problem == null) {
+    if (_unread == null) {
       _free();
       return true;
     }
     if (leaving) {
-      edit.cancel();
+      if (holds) edit.cancel();
       dropHold();
       _left = _shown;
     }
@@ -160,13 +202,15 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
   }
 
   void _free() {
-    _read = _left = null;
+    _read = _left = _known = null;
+    _texts.remove(edit.spoken);
     if (!mounted) return;
-    setState(() => _problem = null);
+    setState(() {});
     _showValue();
   }
 
   void _restoreValue() {
+    _texts.remove(edit.spoken);
     if (_typing) edit.cancel();
     dropHold();
     _free();
@@ -182,14 +226,14 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
 
   void _step(int steps) {
     if (!_settle()) _restoreValue();
-    final onStep = _onStep ??= widget.onStep;
+    final onStep = _onStep ??= _entry.onStep;
     edit.set(onStep!(edit.value, steps));
     _showValue();
   }
 
   void _take() {
     if (!_settle()) _restoreValue();
-    _onStep = widget.onStep;
+    _onStep = _entry.onStep;
     _dragged = (edit.value, 0);
     hold();
   }
@@ -209,7 +253,7 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
   }
 
   Widget? get _lead {
-    final lead = widget.lead;
+    final lead = _entry.lead;
     if (lead == null) return null;
     final text = Padding(
       padding: const EdgeInsets.only(left: 9, right: 6),
@@ -221,7 +265,7 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
         ),
       ),
     );
-    if (widget.onStep == null) return text;
+    if (_entry.onStep == null) return text;
     return MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
@@ -243,7 +287,7 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
 
   @override
   Widget build(BuildContext context) {
-    final stepped = widget.onStep != null;
+    final stepped = _entry.onStep != null;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): _restore,
@@ -266,8 +310,8 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
             focusNode: _focus,
             controller: _text,
             minLines: 1,
-            maxLines: widget.lines,
-            textAlign: widget.align,
+            maxLines: _entry.lines,
+            textAlign: _entry.align,
             style: 13.0.chrome(),
             cursorColor: StudioColors.accent,
             onChanged: _typed,
@@ -286,10 +330,10 @@ class _KnobEntryState<T extends Object> extends State<KnobEntry<T>>
                 horizontal: 9,
                 vertical: 8,
               ),
-              errorText: _problem,
+              errorText: _unread?.reason,
               errorStyle: 12.0.chrome(color: StudioColors.problem),
               errorMaxLines: 4,
-              hintText: widget.hint,
+              hintText: _entry.hint,
               hintStyle: 13.0.chrome(color: ChromeColors.muted),
               prefixIcon: _lead,
               prefixIconConstraints: const BoxConstraints(minHeight: 30),

@@ -3,7 +3,7 @@ import "dart:ui" show Offset, Size;
 import "package:flutter/animation.dart" show Curves;
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor_3d/presentor_3d.dart";
-import "package:presentor_3d/src/shot.dart" show Sight;
+import "package:presentor_3d/src/shot.dart" show LegEdit, Sight;
 import "package:presentor_3d/src/viewpoint.dart" show viewpointOf;
 import "package:vector_math/vector_math.dart";
 
@@ -23,6 +23,27 @@ void main() {
     ShotLeg(2, 4, shot(1000, 0, turn: 30)),
     ShotLeg(5, 4, shot(1000, 600, turn: -20)),
   ]);
+
+  test("the ways of a path stay as they were given", () {
+    const home = Shot.page();
+    final given = [
+      const ShotLeg(1, 1, home, id: "near"),
+      const ShotLeg(4, 1, home, id: "far"),
+    ];
+    final path = ShotPath(home, given);
+    given.removeLast();
+    final edited = path.edited(
+      const PathEdits().having("near", const LegEdit(start: 1)),
+    );
+    for (final (name, one) in [("given", path), ("edited", edited)]) {
+      expect(
+        () => one.legs.add(one.legs.first),
+        throwsUnsupportedError,
+        reason: "The $name path would get two shots with one id",
+      );
+      expect(one.ids, ["start", "near", "far"], reason: "It has its shots");
+    }
+  });
 
   test("a camera on a path starts and ends at its views", () {
     expect(

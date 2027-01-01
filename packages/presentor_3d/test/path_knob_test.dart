@@ -227,7 +227,7 @@ void main() {
             as Map<String, Object?>;
     const near = LegEdit(turn: 5);
     const far = LegEdit(tilt: 7);
-    final met = meetParts(
+    final met = const PartsRule().meet(
       saved({"near": const LegEdit(turn: 2)}),
       saved({"near": near}),
       saved({"near": const LegEdit(turn: 2), "far": far}),
@@ -259,7 +259,7 @@ void main() {
       0,
       const KnobSpan(2.5, 6.5),
     );
-    final met = meetParts(
+    final met = const PartsRule().meet(
       saved(_camera.kind, before),
       saved(_camera.kind, _flight.timed(before, 1, const KnobSpan(7, 10))),
       saved(theirs, renamed.timed(before, 0, const KnobSpan(3, 6))),
@@ -288,7 +288,9 @@ void main() {
       PathEdits theirs, {
       PathEdits was = const PathEdits(),
     }) {
-      final met = kind.meet(kind.save(was), kind.save(ours), kind.save(theirs));
+      final met = kind
+          .ruleIn(null)
+          .meet(kind.save(was), kind.save(ours), kind.save(theirs));
       return (ours: kind.load(met.ours), theirs: kind.load(met.theirs));
     }
 

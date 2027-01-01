@@ -104,6 +104,25 @@ bool takeSourcesMatch(String directory, String workspace) {
       );
 }
 
+/// What stands for the code and assets [talk] of [workspace] runs with: the
+/// name, size and time of every file, and the Flutter that builds them. Of a
+/// file that the tools write again as it was it is the content. What a build
+/// makes from these files does not count, as it comes after them.
+String sourceStamp(String workspace, {required String talk}) {
+  final sources = _Sources.of(workspace, talk: talk);
+  final config = sources.resolution[_config]! as Map<String, Object?>;
+  final said = [
+    "${config["flutterVersion"]}",
+    for (final MapEntry(key: name, value: file) in sources.files.entries)
+      if (_rewritten.contains(p.posix.basename(name)))
+        "$name ${sha256.convert(file.readAsBytesSync())}"
+      else if (!p.posix.split(name).contains(_built))
+        if (file.statSync() case final stat)
+          "$name ${stat.size} ${stat.modified.microsecondsSinceEpoch}",
+  ]..sort();
+  return sha256.convert(utf8.encode(said.join("\n"))).toString();
+}
+
 const _manifest = "snapshot.json";
 const _config = ".dart_tool/package_config.json";
 const _graph = ".dart_tool/package_graph.json";
@@ -113,6 +132,9 @@ const _resolution = {_config, _graph};
 
 /// The files the tools rewrite in place, which an archive never shares.
 const _rewritten = {"pubspec.yaml", "pubspec.lock", ".flutter-version"};
+
+/// The folder of a package that a build fills with the shaders it made.
+const _built = "flutter_scene_generated";
 
 /// The folder of an archive that holds the packages from outside the
 /// workspace, each in a folder of its name.
@@ -272,6 +294,10 @@ class _LocalPackage {
     _ => false,
   };
 
+  /// Whether it has something built for it, such as shaders, from files that
+  /// its pubspec does not name.
+  bool get _hasHook => Directory(p.join(root, "hook")).existsSync();
+
   String _nameOf(String path) => p.posix.normalize(
     p.posix.joinAll([place, ...p.split(p.relative(path, from: base))]),
   );
@@ -284,6 +310,8 @@ class _LocalPackage {
         File(p.join(root, "pubspec.yaml")),
         ..._below("lib"),
         ..._below("bin"),
+        ..._below("hook"),
+        if (_hasHook) ..._below("shaders"),
         if (pubspec["flutter"] case final YamlMap flutter) ...[
           for (final asset in _assetsOf(flutter)) ..._declared(asset),
           for (final other in _othersOf(flutter)) ..._below(other),

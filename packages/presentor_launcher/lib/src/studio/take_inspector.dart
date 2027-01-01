@@ -1,8 +1,9 @@
 part of "studio_screen.dart";
 
 class _TakeInspector extends StatelessWidget {
-  const _TakeInspector({required this.takes});
+  const _TakeInspector({required this.studio, required this.takes});
 
+  final StudioController studio;
   final StudioTakes takes;
 
   @override
@@ -20,6 +21,7 @@ class _TakeInspector extends StatelessWidget {
         key: ValueKey((takes.selectedVisit, takes.selectedOutcome)),
         padding: const EdgeInsets.all(16),
         children: [
+          if (studio.asksAboutText > 0) const _UnreadCards(),
           if (takes.lost case final lost?)
             _LostEditsCard(takes: takes, lost: lost)
           else if (takes.saveProblem case final problem?)
@@ -198,6 +200,7 @@ class _TakeInspector extends StatelessWidget {
                 showDialog<void>(
                   context: context,
                   builder: (_) => _OutcomeDialog(
+                    studio: studio,
                     takes: takes,
                     outcome: resolved,
                     controls: controls,

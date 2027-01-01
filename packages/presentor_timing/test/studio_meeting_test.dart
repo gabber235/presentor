@@ -34,20 +34,25 @@ RowEdit _parts(Map<String, Object?>? parts) =>
 RowEdit _ordered(Map<String, Object?>? parts) => RowEdit.cell(
   _path,
   parts,
-  parts: const SettingParts(_code, meet: _meetInOrder),
+  parts: const SettingParts(_code, rule: _InOrder()),
 );
 
-({Map<String, Object?> ours, Map<String, Object?> theirs}) _meetInOrder(
-  Map<String, Object?> was,
-  Map<String, Object?> ours,
-  Map<String, Object?> theirs,
-) {
-  final met = meetParts(was, ours, theirs);
-  bool isInOrder(Map<String, Object?> parts) =>
-      (parts["pier"]! as int) <= (parts["harbour"]! as int);
-  return isInOrder(met.ours) && isInOrder(met.theirs)
-      ? met
-      : (ours: ours, theirs: theirs);
+class _InOrder extends PartsRule {
+  const _InOrder();
+
+  @override
+  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
+    Map<String, Object?> was,
+    Map<String, Object?> ours,
+    Map<String, Object?> theirs,
+  ) {
+    final met = super.meet(was, ours, theirs);
+    bool isInOrder(Map<String, Object?> parts) =>
+        (parts["pier"]! as int) <= (parts["harbour"]! as int);
+    return isInOrder(met.ours) && isInOrder(met.theirs)
+        ? met
+        : (ours: ours, theirs: theirs);
+  }
 }
 
 /// Each version there is to choose of the one conflict of these rows, a
@@ -461,6 +466,75 @@ void main() {
         fits.rows.conflicts,
         isEmpty,
         reason: "Two changes that go together are no question",
+      );
+    });
+
+    test("keeps a part that someone sets to nothing", () {
+      final before = _with([
+        _parts({"pier": 2, "harbour": 3}),
+      ]);
+      for (final (mine, theirs) in [
+        ({"pier": null, "harbour": 3}, {"pier": 2, "harbour": 4}),
+        ({"pier": 2, "harbour": 4}, {"pier": null, "harbour": 3}),
+      ]) {
+        final applied = meet(
+          seen: before,
+          theirs: [_parts(theirs)],
+          mine: [_parts(mine)],
+        );
+        expect(applied.rows.layer.settings.cells[_path], {
+          "pier": null,
+          "harbour": 4,
+        }, reason: "Nothing is a value too, and nobody else changed the pier");
+        expect(
+          applied.rows.conflicts,
+          isEmpty,
+          reason: "Each changed another part",
+        );
+      }
+    });
+
+    test("asks about a part that one sets to nothing and one to a value", () {
+      final applied = meet(
+        seen: _with([
+          _parts({"pier": 2, "harbour": 3}),
+        ]),
+        theirs: [
+          _parts({"pier": 9, "harbour": 3}),
+        ],
+        mine: [
+          _parts({"pier": null, "harbour": 3}),
+        ],
+      );
+      expect(
+        [
+          for (final version in applied.rows.versions)
+            StudioValue.json.load(version),
+        ],
+        [
+          {"pier": null, "harbour": 3},
+          {"pier": 9, "harbour": 3},
+        ],
+        reason: "Nothing and 9 are two different answers",
+      );
+    });
+
+    test("tells a part set to nothing from one that is taken out", () {
+      final applied = meet(
+        seen: _with([
+          _parts({"pier": 2, "harbour": 3}),
+        ]),
+        theirs: [
+          _parts({"harbour": 3}),
+        ],
+        mine: [
+          _parts({"pier": null, "harbour": 3}),
+        ],
+      );
+      expect(
+        applied.rows.conflicts,
+        hasLength(1),
+        reason: "The code fills in the one and not the other",
       );
     });
 

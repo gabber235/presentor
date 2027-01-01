@@ -17,6 +17,7 @@ export "src/bed_mix.dart";
 export "src/clip_mix.dart";
 export "src/durations.dart";
 export "src/film_progress.dart";
+export "src/first_picture_index.dart";
 export "src/overrides.dart";
 export "src/placed_clip.dart";
 export "src/script_key.dart";

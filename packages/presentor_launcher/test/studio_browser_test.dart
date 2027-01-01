@@ -20,6 +20,7 @@ import "package:presentor_launcher/src/studio_live_io.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 
+import "knob_studio.dart" show LiveTime;
 import "studio_fakes.dart";
 
 final _height = Signal.constant(0.0, debugLabel: "height");
@@ -440,6 +441,56 @@ void main() {
     await tester.tap(find.byTooltip("Close Media"));
     await tester.pumpAndSettle();
   });
+
+  for (final (how, end, isKept)
+      in <(String, Future<void> Function(WidgetTester), bool)>[
+        ("that Studio closes around", (_) async {}, true),
+        ("just saved", (tester) => tester.tap(find.text("Save")), true),
+        ("just canceled", (tester) => tester.tap(find.text("Cancel")), false),
+      ]) {
+    testWidgets("Tags in a window $how are ${isKept ? "saved" : "gone"}", (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1200, 850);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await open(tester);
+      final labels = File(
+        "${studio.session.file.folders.library}/media/${talk.jingle.hash}.json",
+      );
+      await tester.tap(_key("browser:media"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Select"));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: _key("media:row:${talk.jingle.hash}"),
+          matching: find.byType(Checkbox),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Add tags"));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(EditableText),
+        ),
+        "bright",
+      );
+      await end(tester);
+      await tester.pump(40.ms);
+      final isFree = await tester.live(studio.settle());
+      expect(isFree, isTrue, reason: "There is nothing to ask");
+      expect(
+        labels.existsSync() && labels.readAsStringSync().contains("bright"),
+        isKept,
+        reason: "It should end as the presenter ended it",
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing, reason: "It is answered");
+    });
+  }
 
   testWidgets("Tags that are not saved name their files and stay selected", (
     tester,

@@ -5,6 +5,7 @@ import "package:path/path.dart" as p;
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/space_runner_files.dart";
 import "package:presentor_cli/src/doctor/doctor_finding.dart";
+import "package:presentor_cli/src/setup/managed_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 
 /// The package that draws 3D on a slide.
@@ -59,13 +60,36 @@ final _directive = RegExp(
 
 final _quoted = RegExp("\"([^\"]*)\"|'([^']*)'");
 
-/// The runner files of the launcher at [path] that do not switch on Flutter
-/// GPU, which 3D is drawn with, by their path in it.
-List<String> runnersWithoutSpace(String path) => [
-  for (final runner in gpuRunners)
+/// The text of each runner file of the launcher at [path] that 3D changes, by
+/// its path in it ([plainRunners]).
+Map<String, String> runnersOf(String path) => {
+  for (final runner in plainRunners.keys)
     if (File(p.join(path, runner)) case final file when file.existsSync())
-      if (!latin1.decode(file.readAsBytesSync()).switchesOnGpu(runner)) runner,
-];
+      runner: latin1.decode(file.readAsBytesSync()),
+};
+
+/// Whether a file of the Linux runner of the launcher at [path] names
+/// [amdHeader] and so may not build without it. A runner that is put aside
+/// ([withoutRunner]) does not count, nor does a template that waits to be
+/// merged.
+bool needsAmdHeader(String path, {required bool withoutRunner}) {
+  final linux = Directory(p.join(path, "linux"));
+  if (!linux.existsSync()) return false;
+  final aside = {
+    p.join(path, amdHeader),
+    if (withoutRunner) p.join(path, linuxRunner),
+  };
+  return linux
+      .listSync(recursive: true, followLinks: false)
+      .whereType<File>()
+      .where(
+        (file) =>
+            !aside.any((other) => p.equals(other, file.path)) &&
+            !file.path.endsWith(proposalSuffix) &&
+            !p.split(file.path).contains("ephemeral"),
+      )
+      .any((file) => latin1.decode(file.readAsBytesSync()).namesAmdHeader);
+}
 
 /// Whether the Linux runner of the launcher at [path] lost what keeps depth
 /// from getting lost on an AMD card.
@@ -82,8 +106,10 @@ DoctorFinding? spaceFinding(TalksFolder folder) {
   if (!folder.hasTalksWithSpace) return null;
   const launcher = FolderTemplate.launcherFolder;
   final missing = [
-    for (final runner in runnersWithoutSpace(p.join(folder.root, launcher)))
-      "$launcher/$runner",
+    for (final MapEntry(key: runner, value: text) in runnersOf(
+      p.join(folder.root, launcher),
+    ).entries)
+      if (!text.switchesOnGpu(runner)) "$launcher/$runner",
   ];
   if (missing.isEmpty && _losesDepth(p.join(folder.root, launcher))) {
     return const DoctorFinding(

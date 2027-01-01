@@ -473,32 +473,34 @@ void main() {
     );
   });
 
-  test(
-    "3D is switched on in every desktop runner, and out again to the dot",
-    () {
-      for (final (path, line) in const [
-        (
-          "linux/runner/my_application.cc",
-          "fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
-        ),
-        ("macos/Runner/Info.plist", "<key>FLTEnableFlutterGPU</key>"),
-        ("windows/runner/main.cpp", "project.set_enable_flutter_gpu(true);"),
-      ]) {
-        final text = spaceRunnerFiles[path]!;
-        expect(text, contains(line), reason: "$path lets the launcher draw 3D");
-        expect(
-          text.withoutSpace(path).text,
-          runnerFiles[path] ?? plainLinuxRunner,
-          reason: "$path without 3D is the one of a plain launcher",
-        );
-      }
+  test("3D is switched on in every desktop runner, and not in a plain one", () {
+    for (final (path, line) in const [
+      (
+        "linux/runner/my_application.cc",
+        "fl_dart_project_set_enable_flutter_gpu(project, TRUE);",
+      ),
+      ("macos/Runner/Info.plist", "<key>FLTEnableFlutterGPU</key>"),
+      ("windows/runner/main.cpp", "project.set_enable_flutter_gpu(true);"),
+    ]) {
+      final text = spaceRunnerFiles[path]!;
+      expect(text, contains(line), reason: "$path lets the launcher draw 3D");
       expect(
-        hashOf(utf8.encode(plainLinuxRunner)),
-        stockRunnerFiles[linuxRunner],
-        reason: "the plain Linux runner is the one flutter create makes",
+        (text.isAsWritten(path), text.switchesOnGpu(path)),
+        (true, true),
+        reason: "$path is known again",
       );
-    },
-  );
+      expect(
+        plainRunners[path]!.switchesOnGpu(path),
+        isFalse,
+        reason: "$path of a plain launcher has no 3D",
+      );
+    }
+    expect(
+      hashOf(utf8.encode(plainLinuxRunner)),
+      stockRunnerFiles[linuxRunner],
+      reason: "the plain Linux runner is the one flutter create makes",
+    );
+  });
 
   test("runner files match the launcher of this repository", () {
     final launcher = Directory("../../apps/launcher");

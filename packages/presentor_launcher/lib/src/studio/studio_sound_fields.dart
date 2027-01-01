@@ -239,10 +239,12 @@ class _Dial extends StatefulWidget {
 }
 
 class _DialState extends State<_Dial> {
-  bool _typing = false;
-  String? _problem;
+  bool _opened = false;
   SeenTalk? _seen;
-  final _focus = FocusNode();
+  late final FocusNode _focus = FocusNode()
+    ..addListener(() {
+      if (!_focus.hasFocus) setState(() => _opened = false);
+    });
 
   @override
   void dispose() {
@@ -250,33 +252,26 @@ class _DialState extends State<_Dial> {
     super.dispose();
   }
 
-  void _begin() => _seen = _seenIn(context);
+  void _begin() => _seen = _screenAround(context)._studio.seen;
 
   void _edit(VoidCallback make) => _seen == null ? make() : _seen!.edit(make);
 
   void _type() {
-    _begin();
-    setState(() => _typing = true);
-  }
-
-  void _finish() {
-    setState(() {
-      _typing = false;
-      _problem = null;
-    });
-    Focus.maybeOf(context, createDependency: false)?.requestFocus();
+    setState(() => _opened = true);
+    _focus.requestFocus();
   }
 
   void _submit(String text) {
-    final bare = text.trim().replaceFirst("−", "-").replaceFirst(",", ".");
+    final bare = text
+        .replaceFirst(widget.unit.trim(), "")
+        .replaceFirst("−", "-")
+        .replaceFirst(",", ".")
+        .trim();
     final value = double.tryParse(bare);
     if (value == null || !value.isFinite || !widget.accepts(value)) {
-      setState(() => _problem = widget.range);
-      _focus.requestFocus();
-      return;
+      throw FormatException(widget.range);
     }
-    _edit(() => widget.onType(value));
-    _finish();
+    widget.onType(value);
   }
 
   @override
@@ -316,29 +311,15 @@ class _DialState extends State<_Dial> {
             ),
           ),
         ),
-        if (_typing)
+        if (_opened || _TypedField.typedIn(context, widget.label) != null)
           SizedBox(
             width: 80,
-            child: CallbackShortcuts(
-              bindings: {
-                const SingleActivator(LogicalKeyboardKey.escape): _finish,
-              },
-              child: TextFormField(
-                autofocus: true,
-                focusNode: _focus,
-                initialValue: widget.typed,
-                style: 13.0.chrome(),
-                decoration: InputDecoration(
-                  isDense: true,
-                  errorText: _problem,
-                  errorMaxLines: 4,
-                  errorStyle: 11.0.chrome(color: StudioColors.problem),
-                  suffixText: widget.unit,
-                  suffixStyle: 12.0.chrome(color: ChromeColors.muted),
-                ),
-                onTapOutside: (_) => _finish(),
-                onFieldSubmitted: _submit,
-              ),
+            child: _TypedField(
+              label: widget.label,
+              text: "${widget.typed}${widget.unit}",
+              align: TextAlign.end,
+              focusNode: _focus,
+              onSubmit: _submit,
             ),
           )
         else

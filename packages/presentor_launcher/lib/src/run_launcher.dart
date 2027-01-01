@@ -4,6 +4,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_launcher/src/launcher_app.dart";
+import "package:presentor_launcher/src/opening/opening.dart";
 import "package:presentor_launcher/src/standalone/bundled_studios.dart";
 import "package:presentor_launcher/src/studio/studio_session.dart";
 import "package:presentor_launcher/src/studio_live.dart";
@@ -19,6 +20,9 @@ const _talksRoot = String.fromEnvironment("TALKS_ROOT");
 
 // ignore: do_not_use_environment
 const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
+
+// ignore: do_not_use_environment
+const _firstPictures = String.fromEnvironment("PRESENTOR_FIRST_PICTURES");
 
 /// Runs the launcher with [talks], keyed by id, in the order of the picker.
 ///
@@ -42,6 +46,9 @@ const _studio = String.fromEnvironment("PRESENTOR_STUDIO");
 /// launcher, and on a web page from the first touch or key on, since a
 /// browser keeps a page silent until then.
 ///
+/// A talk with 3D opens with the picture of its first moment until the 3D is
+/// ready ([firstPicturesFromDefine]).
+///
 /// On a desktop with a talk's folder known, S opens the talk's studio,
 /// which writes its studio file ([TalkStudio.openSession]); a built app and a
 /// web page have no studio and never write.
@@ -52,16 +59,23 @@ Future<void> runLauncher(
   String title = "Presentor",
 }) async {
   final built = studioFromDefine(_studio);
+  final talksRoot = kIsWeb || _talksRoot.isEmpty ? null : _talksRoot;
+  final pictures = firstPicturesFromDefine(_firstPictures, root: talksRoot);
   final launcher = launcherOf(
     talks,
     talk: _talkId,
     folders: kIsWeb ? const {} : talkFoldersFromDefine(_talkFolders),
-    talksRoot: kIsWeb || _talksRoot.isEmpty ? null : _talksRoot,
+    talksRoot: talksRoot,
     built: built,
     bundled: await bundledStudios(built),
+    pictures: pictures,
     title: title,
   );
-  runPresentor(launcher.app, title: launcher.title);
+  runPresentor(
+    launcher.app,
+    title: launcher.title,
+    opens: pictures[_talkId]?.opened,
+  );
 }
 
 /// The app [runLauncher] runs, and the title of its window: the picker of
@@ -71,7 +85,8 @@ Future<void> runLauncher(
 /// in [built], and only those may open a studio session that writes it;
 /// with [talksRoot] the studio follows the folder's sound library too. A
 /// talk without a followed file has its studio in [bundled], which plays the
-/// sound a built app carries.
+/// sound a built app carries. A talk with 3D has its first moments in
+/// [pictures].
 ///
 /// Throws an [ArgumentError] when [talk] names no talk of [talks].
 ({Widget app, String title}) launcherOf(
@@ -81,6 +96,7 @@ Future<void> runLauncher(
   String? talksRoot,
   Map<String, StudioLayer> built = const {},
   Map<String, TalkStudio> bundled = const {},
+  Map<String, StoredPictures> pictures = const {},
   String title = "Presentor",
   Map<String, TalkStudio> Function(
         Map<String, String> files, {
@@ -125,12 +141,19 @@ Future<void> runLauncher(
           for (final MapEntry(key: id, value: deck) in recorded.entries)
             deck: ?studios[id],
         },
+        pictures: {
+          for (final MapEntry(key: id, value: deck) in recorded.entries)
+            deck: ?pictures[id],
+        },
       ),
       title: title,
     );
   }
   final deck = recorded[talk]!;
-  return (app: TalkApp(deck: deck, studio: studios[talk]), title: deck.title);
+  return (
+    app: TalkApp(deck: deck, studio: studios[talk], pictures: pictures[talk]),
+    title: deck.title,
+  );
 }
 
 /// The sound library file of the talks folder at [root], whose groups the

@@ -89,8 +89,9 @@ class ShotPath {
     }
   }
 
-  ShotPath._(this.from, this.legs, ShotPath code)
-    : _code = code,
+  ShotPath._(this.from, List<ShotLeg> legs, ShotPath code)
+    : legs = List.unmodifiable(legs),
+      _code = code,
       curve = code.curve,
       leads = code.leads,
       leans = code.leans;
@@ -187,6 +188,11 @@ class ShotPath {
   /// that has none.
   @internal
   List<String?> get ids => [startId, for (final leg in legs) leg.id];
+
+  /// Whether it goes along the same shots as [other], by their ids, so that it
+  /// is the same path at another moment.
+  @internal
+  bool hasShotsOf(ShotPath other) => listEquals(ids, other.ids);
 
   /// Throws an [ArgumentError] when a leg has no [ShotLeg.id], which a path
   /// that Studio can change needs.

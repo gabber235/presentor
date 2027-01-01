@@ -50,7 +50,8 @@ class StudioFiles {
   /// writing onto the rows of it ([StudioRows.of]), until its file is read,
   /// and the folder's sound [library] file when given, looking every
   /// [every]; in a background isolate unless [background] is false, and
-  /// then only when told to ([look]) with no [every].
+  /// then only when told to ([look]) with no [every]. What cannot be sent to
+  /// another isolate is refused all the same.
   StudioFiles(
     Map<String, String> files, {
     Map<String, StudioLayer> start = const {},
@@ -75,7 +76,15 @@ class StudioFiles {
         library: library,
       );
       _owner = owner;
-      _post = (message) => scheduleMicrotask(() => owner.handle(message));
+      _post = (message) {
+        final trial = RawReceivePort();
+        try {
+          trial.sendPort.send(message);
+        } finally {
+          trial.close();
+        }
+        scheduleMicrotask(() => owner.handle(message));
+      };
       if (every != null) _timer = Timer.periodic(every, (_) => owner.look());
       owner.look();
       return;
@@ -191,8 +200,18 @@ class StudioFiles {
       _waiting.add(message);
       return;
     }
-    post(message);
+    try {
+      post(message);
+    } on Object catch (error) {
+      debugPrint("studio: cannot send to the owner of the files: $error");
+      post(_Unsent(message.by, message.failed(_unsendable)));
+    }
   }
+
+  static const _unsendable =
+      "Studio cannot save this change, because the talk put something in it "
+      "that does not fit in a file. Change something else, or fix the setting "
+      "in the code.";
 
   /// The owner is gone, for [reason], so nothing it was asked for comes back
   /// and nothing sent to it after is done.
@@ -216,9 +235,9 @@ class StudioFiles {
         debugPrint("studio: the owner of the files failed: $error");
       case final SendPort port:
         _post = port.send;
-        _waiting
-          ..forEach(port.send)
-          ..clear();
+        final waiting = [..._waiting];
+        _waiting.clear();
+        waiting.forEach(_send);
       case _Happened(:final id, by: null, event: final StudioFileRead read):
         _show(id, read.rows);
         for (final writer in _writersOf(id)) {
@@ -412,6 +431,8 @@ class _Owner {
       case _Repair(:final id, :final by, :final asked):
         send(_Repaired(id, by, asked, failure: _repair(id)));
         look();
+      case _Unsent(:final answer):
+        send(answer);
     }
   }
 
@@ -735,6 +756,29 @@ sealed class _ToOwner {
 
   /// The number of the writer that sent it.
   final int by;
+
+  /// What comes back when it is not done, for [reason].
+  _FromOwner failed(String reason) => switch (this) {
+    _Apply(:final id) => _Happened(id, StudioFileFailed(reason), by: by),
+    _Measure(:final asked) => _MeasureFailed(by, asked, reason, format: false),
+    _Share(:final asked) => _Shared(by, asked, failure: reason),
+    _Keep(:final asked) => _Kept(by, asked),
+    _Repair(:final id, :final asked) => _Repaired(
+      id,
+      by,
+      asked,
+      failure: reason,
+    ),
+    _Unsent(:final answer) => answer,
+  };
+}
+
+/// Stands in for a message that could not be sent, so that its [answer] comes
+/// back in its turn, after what was sent before it.
+final class _Unsent extends _ToOwner {
+  const _Unsent(super.by, this.answer);
+
+  final _FromOwner answer;
 }
 
 /// Writes [change] to the file of [id], for writer [by], with the audio

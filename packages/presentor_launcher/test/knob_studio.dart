@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:io";
 
 import "package:flutter/rendering.dart";
@@ -15,17 +16,22 @@ import "package:presentor_studio/presentor_studio.dart";
 import "studio_fakes.dart";
 
 /// A talks folder with one studio file, for a test of the controls of a talk.
+///
+/// In the [background] the file is followed and written as the app does it, by
+/// another isolate, which answers in real time ([LiveTime.live]).
 class TalkFolder {
-  TalkFolder() {
+  TalkFolder({this.background = false}) {
     StudioStore.create(db).close();
   }
+
+  final bool background;
 
   final path = Directory.systemTemp.createTempSync("studio_controls").path;
   late final files = StudioFiles(
     {"talk": db},
     library: "$path/sounds/${SoundLibrary.file}",
-    background: false,
-    every: null,
+    background: background,
+    every: background ? 16.ms : null,
   );
 
   String get db => "$path/studio.db";
@@ -66,9 +72,47 @@ class TalkFolder {
   /// Sees what another process wrote.
   void follow() => files.look();
 
+  /// Deletes the folder, also while the isolate that wrote it is still ending.
   void delete() {
     files.dispose();
-    Directory(path).deleteSync(recursive: true);
+    final folder = Directory(path);
+    final watch = Stopwatch()..start();
+    while (folder.existsSync()) {
+      try {
+        folder.deleteSync(recursive: true);
+      } on FileSystemException {
+        if (!background || watch.elapsed > 5.seconds) rethrow;
+        sleep(10.ms);
+      }
+    }
+  }
+}
+
+/// Waits for what goes on outside a test, such as the isolate that writes the
+/// files, while the app goes on too.
+extension LiveTime on WidgetTester {
+  /// What [work] completes with, or null when it does not within [most].
+  Future<T?> live<T>(Future<T> work, {Duration? most}) async {
+    T? result;
+    var isDone = false;
+    unawaited(
+      work.then((value) {
+        result = value;
+        isDone = true;
+      }),
+    );
+    final watch = Stopwatch()..start();
+    while (!isDone && watch.elapsed < (most ?? 20.seconds)) {
+      await runAsync(() => Future<void>.delayed(10.ms));
+      await pump(10.ms);
+    }
+    return result;
+  }
+
+  /// Waits until every edit of [studio] is written, or is known not to be.
+  Future<void> written(StudioController studio) async {
+    await live(studio.flush().onError<StateError>((_, _) {}));
+    await pumpAndSettle();
   }
 }
 

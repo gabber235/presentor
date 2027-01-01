@@ -92,8 +92,9 @@ extension SpaceKnobs on Space {
   /// a block for every way it goes, to change when it begins and ends.
   ///
   /// A path that is worked out anew as the slide goes on has the same shots at
-  /// every moment, so give it here as it is at any of them: only what its shots
-  /// are called is taken from it.
+  /// every moment, so give it here as it is at any of them. What its shots are
+  /// called is taken from it, and when they begin only while the slide does not
+  /// show this path.
   ///
   /// Read it where the path is, and list it in [Deck.controls] or
   /// [Slide.controls]. The space and its setting need each other, so both go at

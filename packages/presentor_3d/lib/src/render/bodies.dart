@@ -511,6 +511,10 @@ class SpaceScene {
   /// How many textures its bounced light holds.
   int get lightTextures => _scene.fragmentLight?.heldTextures ?? 0;
 
+  /// Whether the light that bounces around stays as it is, since nothing it
+  /// meets has changed for a while.
+  bool get isLightAtRest => _scene.fragmentLight?.isAtRest ?? false;
+
   /// Lets go of everything on the graphics card.
   void dispose() {
     for (final body in _bodies.values) {

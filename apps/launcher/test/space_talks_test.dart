@@ -3,6 +3,7 @@ library;
 
 import "dart:ui" as ui;
 
+import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 
@@ -40,6 +41,7 @@ void main() {
     testPlays(
       id,
       deck,
+      size: const Size(640, 360),
       timeout: const Timeout(Duration(minutes: 60)),
       onStage: (tester) async {
         final root = tester.renderObject(find.byType(Presentation));

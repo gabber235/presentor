@@ -480,6 +480,15 @@ extension on StudioClip {
   };
 }
 
+/// The box to type in of the field called [label].
+Finder _typedIn(String label) => find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) => widget is KnobEntry<String> && widget.edit.label == label,
+    description: "the field $label",
+  ),
+  matching: find.byType(TextField),
+);
+
 void main() {
   late _Talk talk;
 
@@ -798,7 +807,7 @@ void main() {
     );
     await tester.tap(find.text(shown(level)));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), "${level - 7.3}");
+    await tester.enterText(_typedIn("Volume"), "${level - 7.3}");
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(
@@ -2994,7 +3003,7 @@ void main() {
 
       await tester.tap(find.text("${pick().stretch.toStringAsFixed(2)}×"));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), "9");
+      await tester.enterText(_typedIn("Speed"), "9");
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(
@@ -3002,7 +3011,7 @@ void main() {
         findsOneWidget,
         reason: "a speed out of reach should say what is possible",
       );
-      await tester.enterText(find.byType(TextFormField), "0,5");
+      await tester.enterText(_typedIn("Speed"), "0,5");
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       final slow = pick();
@@ -6505,6 +6514,93 @@ void main() {
         ..close();
       talk.follow();
     }
+
+    for (final (how, end, isKept)
+        in <(String, Future<void> Function(WidgetTester), bool)>[
+          (
+            "Enter",
+            (tester) =>
+                tester.testTextInput.receiveAction(TextInputAction.done),
+            true,
+          ),
+          (
+            "a second Enter",
+            (tester) async {
+              await tester.testTextInput.receiveAction(TextInputAction.done);
+              await tester.testTextInput.receiveAction(TextInputAction.done);
+            },
+            true,
+          ),
+          (
+            "its button",
+            (tester) => tester.tap(find.byKey(const ValueKey("note_save"))),
+            true,
+          ),
+          (
+            "a click beside it",
+            (tester) => tester.tapAt(const Offset(5, 5)),
+            true,
+          ),
+          (
+            "Escape",
+            (tester) => tester.sendKeyEvent(LogicalKeyboardKey.escape),
+            false,
+          ),
+          ("Studio that closes", (_) async {}, true),
+        ]) {
+      for (final wait in [Duration.zero, 40.ms, 300.ms]) {
+        testWidgets("a note ended by $how is ${isKept ? "saved once" : "gone"} "
+            "when Studio closes ${wait.inMilliseconds} ms later", (
+          tester,
+        ) async {
+          final studio = await _open(tester, talk);
+          await press(tester, LogicalKeyboardKey.keyM);
+          await tester.enterText(
+            find.byKey(const ValueKey("note_text")),
+            "a pop when it lands",
+          );
+          await end(tester);
+          await tester.pump();
+          await tester.pump(wait);
+          expect(await studio.settle(), isTrue, reason: "All of it is known");
+          expect(
+            find.byType(StudioScreen),
+            findsOneWidget,
+            reason: "Only the note should go away",
+          );
+          await studio.close();
+          await tester.pumpAndSettle();
+          expect(
+            [for (final note in held().notes) note.text],
+            [if (isKept) "a pop when it lands"],
+            reason: "It should end once, as the presenter ended it",
+          );
+        });
+      }
+    }
+
+    testWidgets("words that are typed on a note stay with it when another one "
+        "is shown", (tester) async {
+      final studio = await _open(tester, talk);
+      await write(tester, "softer");
+      studio.seek(studio.playhead + 2.seconds, sound: false);
+      await tester.pumpAndSettle();
+      await write(tester, "later");
+      studio.goToNote("1");
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey("note_words:1")),
+        "much softer",
+      );
+      await tester.pump();
+      studio.goToNote("2");
+      await tester.pumpAndSettle();
+      expect(
+        {for (final note in held().notes) note.id: note.text},
+        {"1": "much softer", "2": "later"},
+        reason: "Nobody wrote on the second one",
+      );
+    });
 
     testWidgets("a note that is written when the studio closes is saved", (
       tester,

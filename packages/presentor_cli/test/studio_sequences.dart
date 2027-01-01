@@ -55,29 +55,9 @@ class _Held {
   /// A setting of several parts, and what the code has of them.
   static final legs = StudioSetting.knob.on("legs");
   static const code = <String, Object?>{"a": 1, "b": 1};
-  static const parts = SettingParts(code, meet: _meet);
+  static const parts = SettingParts(code, rule: _EvenTogether());
   static final legsKey = jsonEncode([legs.key, legs.setting.name]);
   static const _parts = ["a", "b", "c"];
-
-  /// As [meetParts], but where one changed a and the other b, the two only go
-  /// together when they are both even or both odd.
-  static ({Map<String, Object?> ours, Map<String, Object?> theirs}) _meet(
-    Map<String, Object?> was,
-    Map<String, Object?> ours,
-    Map<String, Object?> theirs,
-  ) {
-    final met = meetParts(was, ours, theirs);
-    bool clashes(String mine, String other) =>
-        ours[mine] != was[mine] &&
-        theirs[other] != was[other] &&
-        (ours[mine]! as num).toInt().isEven !=
-            (theirs[other]! as num).toInt().isEven;
-    if (!clashes("a", "b") && !clashes("b", "a")) return met;
-    return (
-      ours: {...met.ours, "a": ours["a"], "b": ours["b"]},
-      theirs: {...met.theirs, "a": theirs["a"], "b": theirs["b"]},
-    );
-  }
 
   /// The parts of [version], one of [legs].
   static Map<String, Object?> partsOf(_Version version) =>
@@ -1102,5 +1082,30 @@ class _Sequence {
     }
 
     return bases.every(since);
+  }
+}
+
+/// As every setting of parts, but where one changed a and the other b, the two
+/// only go together when they are both even or both odd.
+class _EvenTogether extends PartsRule {
+  const _EvenTogether();
+
+  @override
+  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
+    Map<String, Object?> was,
+    Map<String, Object?> ours,
+    Map<String, Object?> theirs,
+  ) {
+    final met = super.meet(was, ours, theirs);
+    bool clashes(String mine, String other) =>
+        ours[mine] != was[mine] &&
+        theirs[other] != was[other] &&
+        (ours[mine]! as num).toInt().isEven !=
+            (theirs[other]! as num).toInt().isEven;
+    if (!clashes("a", "b") && !clashes("b", "a")) return met;
+    return (
+      ours: {...met.ours, "a": ours["a"], "b": ours["b"]},
+      theirs: {...met.theirs, "a": theirs["a"], "b": theirs["b"]},
+    );
   }
 }

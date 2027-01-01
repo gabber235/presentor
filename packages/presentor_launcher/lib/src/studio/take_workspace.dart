@@ -9,12 +9,14 @@ const _problemInk = Color(0xFFFF9C8A);
 /// its slides, its visits in the order they were performed and its edits.
 class _TakeWorkspace extends StatefulWidget {
   const _TakeWorkspace({
+    required this.studio,
     required this.takes,
     required this.onPerform,
     required this.onFilm,
     required this.onLeaveField,
   });
 
+  final StudioController studio;
   final StudioTakes takes;
   final VoidCallback? onPerform;
   final VoidCallback? onFilm;
@@ -181,7 +183,12 @@ class _TakeWorkspaceState extends State<_TakeWorkspace>
                           ],
                         ),
                       ),
-                    Expanded(child: _TakeInspector(takes: _takes)),
+                    Expanded(
+                      child: _TakeInspector(
+                        studio: widget.studio,
+                        takes: _takes,
+                      ),
+                    ),
                   ],
                 ),
               ),

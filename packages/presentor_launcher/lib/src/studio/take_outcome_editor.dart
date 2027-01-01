@@ -20,11 +20,13 @@ extension _OutcomeEditor on TakeOutcome {
 
 class _OutcomeDialog extends StatefulWidget {
   const _OutcomeDialog({
+    required this.studio,
     required this.takes,
     required this.outcome,
     required this.controls,
   });
 
+  final StudioController studio;
   final StudioTakes takes;
   final ResolvedOutcome outcome;
   final List<StudioControl> controls;
@@ -33,7 +35,7 @@ class _OutcomeDialog extends StatefulWidget {
   State<_OutcomeDialog> createState() => _OutcomeDialogState();
 }
 
-class _OutcomeDialogState extends State<_OutcomeDialog> {
+class _OutcomeDialogState extends State<_OutcomeDialog> with TypedDialog {
   late final TakeBranch _branch;
   late final _record = widget.outcome.record;
   late final _original = widget.takes.opened!.take.outcomes[_record.id]!.result;
@@ -42,6 +44,31 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
   /// The result before the change that goes on, or null between changes.
   Map<String, Object?>? _before;
 
+  /// What is typed in the fields and does not read.
+  final _unread = <String, UnreadText>{};
+
+  @override
+  StudioController get typedFor => widget.studio;
+
+  @override
+  String get typedLabel => _record.label(widget.takes.deck);
+
+  /// What is changed here waits for an answer before Studio is left.
+  @override
+  void keepTyped(String text) {
+    if (!_isChanged && _unread.isEmpty) return;
+    setState(() => _isAsked = true);
+    throw const FormatException(_open);
+  }
+
+  bool _isAsked = false;
+
+  static const _open =
+      "This outcome is still open. Apply the change or cancel it.";
+
+  bool get _isChanged =>
+      !const DeepCollectionEquality().equals(_record.result, _result);
+
   late final _knobs = {for (final control in widget.controls) ...control.knobs};
 
   KnobValues _valuesOf(StudioControl control, Map<String, Object?> result) =>
@@ -49,6 +76,7 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
 
   KnobEdit<KnobValues> _editOf(StudioControl control) => KnobEdit(
     label: control.label,
+    unread: _unread,
     back: "Back to the recording",
     value: () => _valuesOf(control, _result),
     original: () => _valuesOf(control, _original),
@@ -81,10 +109,7 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
   @override
   Widget build(BuildContext context) {
     final takes = widget.takes;
-    final changed = !const DeepCollectionEquality().equals(
-      _record.result,
-      _result,
-    );
+    final changed = _isChanged;
     final valid = _knobs.every(
       (knob) => knob.problemOf(_result[knob.name]) == null,
     );
@@ -110,13 +135,17 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
         _ChromeButton(
           key: const ValueKey("outcome_cancel"),
           label: "Cancel",
-          onPressed: () => Navigator.pop(context),
+          onPressed: typed.drop,
         ),
         _ChromeButton(
           key: const ValueKey("outcome_apply"),
           label: "Apply",
           on: true,
-          onPressed: !valid || !changed || review?.problem != null
+          onPressed:
+              !valid ||
+                  !changed ||
+                  _unread.isNotEmpty ||
+                  review?.problem != null
               ? null
               : () {
                   if (takes.branch == _branch) {
@@ -126,7 +155,7 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
                       "The performance changed. Reopen this outcome to edit it.",
                     );
                   }
-                  Navigator.pop(context);
+                  typed.drop();
                 },
         ),
       ],
@@ -140,6 +169,11 @@ class _OutcomeDialogState extends State<_OutcomeDialog> {
                 label: control.label,
                 builder: (context) => control.build(context, _editOf(control)),
               ),
+            ),
+          if (_isAsked)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(_open, style: 13.0.chrome(color: _problemInk)),
             ),
           if (review?.problem case final problem?)
             Padding(

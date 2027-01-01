@@ -36,6 +36,7 @@ import "package:presentor_launcher/src/studio/take_outcome_fields.dart";
 import "package:presentor_launcher/src/studio/take_picture.dart";
 import "package:presentor_launcher/src/studio/take_store.dart";
 import "package:presentor_launcher/src/studio/talk_code.dart";
+import "package:presentor_launcher/src/studio/typed_dialog.dart";
 
 part "studio_clip_fields.dart";
 part "studio_conflict_panel.dart";
@@ -95,6 +96,15 @@ class StudioScreen extends StatefulWidget {
   State<StudioScreen> createState() => _StudioScreenState();
 }
 
+/// What the inspector shows the fields of: a visit of a performance, or what is
+/// selected in the talk, or null for the talk itself.
+typedef _Place = ({
+  String? take,
+  String? visit,
+  StudioItem? item,
+  bool isInWaveform,
+});
+
 class _StudioScreenState extends State<StudioScreen>
     with SingleTickerProviderStateMixin {
   late final Ticker _ticker = createTicker(_tick);
@@ -127,6 +137,70 @@ class _StudioScreenState extends State<StudioScreen>
   }
 
   late bool _inTakes = widget.showTakes && _studio.takes != null;
+
+  int _asksAboutText = 0;
+
+  /// What the fields of the inspector are about.
+  _Place get _place {
+    final takes = _inTakes ? _studio.takes : null;
+    if (takes != null) {
+      return (
+        take: takes.opened?.take.id,
+        visit: takes.selectedVisit,
+        item: null,
+        isInWaveform: false,
+      );
+    }
+    return (
+      take: null,
+      visit: null,
+      item: _studio.selected,
+      isInWaveform: _studio.waveform != null,
+    );
+  }
+
+  void _goTo(_Place place) {
+    final takes = place.take == null ? null : _studio.takes;
+    setState(() => _inTakes = takes != null);
+    if (takes != null) {
+      unawaited(_goToVisit(takes, place.take!, place.visit));
+      return;
+    }
+    _studio.select(place.item);
+    if (place.isInWaveform) _studio.openWaveform();
+  }
+
+  Future<void> _goToVisit(StudioTakes takes, String take, String? visit) async {
+    if (takes.opened?.take.id != take) await takes.open(take);
+    if (takes.opened?.take.id == take) takes.select(visit: visit);
+  }
+
+  /// Shows the field [text] was typed in, if it is still there.
+  void _showUnread(UnreadField text) {
+    setState(() {
+      _showInspector = true;
+      if (text.field is StudioControl) _inTakes = false;
+      if (MediaQuery.sizeOf(context).width < 900) _browser = false;
+    });
+    _studio.showUnread(text);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _bringIntoView(text);
+    });
+  }
+
+  void _bringIntoView(UnreadField text) {
+    void visit(Element element) {
+      if (element.widget case KnobEntry(
+        :final edit,
+      ) when identical(edit.unread?[edit.spoken], text.unread)) {
+        unawaited(Scrollable.ensureVisible(element, duration: 180.ms));
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+  }
 
   /// Shows the performance whose edits hold up leaving the studio.
   void _showUnsettled() {
@@ -182,6 +256,10 @@ class _StudioScreenState extends State<StudioScreen>
     }
     if (!ticking && _ticker.isActive) _ticker.stop();
     setState(_showNote);
+    final asks = _studio.asksAboutText;
+    final isAsked = asks > _asksAboutText;
+    _asksAboutText = asks;
+    if (isAsked) _showUnread(_studio.unreadTexts.first);
   }
 
   final _conflicts = GlobalKey();
@@ -540,6 +618,7 @@ class _StudioScreenState extends State<StudioScreen>
                 if (_studio.takes case final takes? when _inTakes) ...[
                   Expanded(
                     child: _TakeWorkspace(
+                      studio: _studio,
                       takes: takes,
                       onPerform: switch (widget.onPerform) {
                         null => null,

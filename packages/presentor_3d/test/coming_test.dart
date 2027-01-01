@@ -117,6 +117,24 @@ void main() {
     );
     expect(space().error, isNull, reason: "No model shows here");
 
+    for (final slide in [0, 4]) {
+      presentor.jumpTo(PresentationPosition(slide));
+      await tester.pump(16.ms);
+    }
+    presentor.nextStage();
+    await tester.runAsync(() => Future<void>.delayed(500.ms));
+    await tester.pump(1.seconds);
+    expect(
+      presentor.currentSlideIndex,
+      _solids.length,
+      reason: "The talk should be past its last slide",
+    );
+    expect(
+      wrong,
+      everyElement(contains("models/no_")),
+      reason: "Nothing comes after the end of a talk",
+    );
+
     presentor.jumpTo(const PresentationPosition(2));
     await rest();
     expect(space().error, isNotNull, reason: "Now the model is needed");

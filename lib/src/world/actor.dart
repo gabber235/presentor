@@ -90,6 +90,12 @@ abstract class Actor {
   /// Read every signal through [signals], as in [box].
   Matrix4? transform(DerivedSignals signals) => null;
 
+  /// Whether its view may need time before it can show it, such as one that
+  /// loads what it draws with. The view says so itself
+  /// ([Presentor.holdWhile]). A talk that is shown live waits for the frame in
+  /// which it can, before it plays on with this actor on stage.
+  bool get takesTime => false;
+
   /// Whether, when it is fully there, it hides everything behind its box.
   /// The world does not draw what an opaque actor covers.
   bool get opaque => false;

@@ -9,7 +9,7 @@
 # Usage, in packages/presentor_3d: space_tests.sh [job]
 set -euo pipefail
 
-slow=(film life light model ready room_lamp room_mirror room_shade room_sky space)
+slow=(film life light model opening ready room_lamp room_mirror room_shade room_sky space)
 
 # Files whose tests take long enough to split over several machines.
 shards_of() {

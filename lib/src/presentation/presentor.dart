@@ -9,6 +9,15 @@ import "package:presentor/src/presentation/animator_host.dart";
 import "package:presentor/src/presentation/visit.dart";
 import "package:presentor/src/script/script_player.dart" show ScriptPeers;
 
+/// A moment of a stage that a talk can open at.
+enum StageEdge {
+  /// It begins, as when the presenter comes to it.
+  start,
+
+  /// It has played, as when the presenter jumps to it.
+  end,
+}
+
 /// Shows a deck as one script over one world: the [signals] hold the world,
 /// every slide is a chapter of the script, and a position is a chapter, a
 /// stage and a time.
@@ -382,30 +391,99 @@ class Presentor with ChangeNotifier {
   }
 
   final _waits = <bool Function()>[];
-  Duration _held = Duration.zero;
 
-  /// How long the clock stands still at most for a [holdWhile], so a talk
-  /// goes on without what never gets ready.
-  static const patience = Duration(seconds: 5);
+  /// Whether the talk stands still since the slide cannot show yet what plays
+  /// ([holdWhile]).
+  ///
+  /// No time passes meanwhile, also not for [visitTime]. What starts is told
+  /// ([listen]) once the talk goes on. [nextStage] is made then too, and where
+  /// the stage plays by itself once it has played, so an impatient press skips
+  /// nothing. More of them count as one. Every other way to move goes at once.
+  ValueListenable<bool> get held => _held;
+  final _held = ValueNotifier(false);
 
-  /// Lets the clock stand still while something plays and [isWaiting] says
-  /// that a slide cannot show it yet, such as a scene that still loads, so
-  /// nothing of a move is missed. The callback that comes back ends it.
+  /// Lets the talk stand still while [isWaiting] says that a slide cannot show
+  /// yet what plays, such as a scene that still loads ([held]). The callback
+  /// that comes back ends it.
+  ///
+  /// The talk waits for as long as it says so. Something that may never get
+  /// ready has to give up by itself.
   VoidCallback holdWhile(bool Function() isWaiting) {
     bool entry() => isWaiting();
     _waits.add(entry);
     return () => _waits.remove(entry);
   }
 
-  /// Whether the time that [passed] is not to be played ([holdWhile]).
-  bool _holds(Duration passed) {
-    if (_waits.isEmpty) return false;
-    if (_isSettled || !_waits.any((isWaiting) => isWaiting())) {
-      _held = Duration.zero;
-      return false;
+  int _watching = 0;
+  Cast? _castSeen;
+  Set<Actor> _slow = const {};
+
+  /// The ticks left until the view had a frame to build what came on stage.
+  int _unbuilt = 0;
+
+  /// Tells that a view shows the talk live, until the callback that comes back
+  /// is called.
+  ///
+  /// The view of an actor can only say that it is not ready ([holdWhile]) in
+  /// the frame after the actor came on stage. When that actor may take its
+  /// time ([Actor.takesTime]), the talk is [held] until then.
+  VoidCallback watch() {
+    _watching++;
+    var released = false;
+    return () {
+      if (released) return;
+      released = true;
+      _watching--;
+    };
+  }
+
+  void _lookIfHeld() {
+    final cast = _watching > 0 ? signals.read(Cast.onStage) : null;
+    if (cast != null && !identical(cast, _castSeen)) {
+      _castSeen = cast;
+      final slow = {
+        for (final actor in cast.actors)
+          if (actor.takesTime) actor,
+      };
+      if (slow.any((actor) => !_slow.contains(actor))) _unbuilt = 2;
+      _slow = slow;
     }
-    _held += passed;
-    return _held <= patience;
+    final isHeld = _unbuilt > 0 || _waits.any((isWaiting) => isWaiting());
+    if (isHeld != _held.value) _tell(() => _held.value = isHeld);
+  }
+
+  /// Where in the stage shown a talk that opens there has everything as it is
+  /// now: no answer, no click and nothing a slide before left behind changed
+  /// it. Null in the middle of a move.
+  ///
+  /// It plays the talk to that moment beside this one to find out.
+  StageEdge? get opensAt {
+    final opened = Presentor(
+      signals: Signals(overrides: signals.overrides),
+      slides: slides,
+      playthrough: playthrough,
+    )..reducesMotion = reducesMotion;
+    try {
+      opened.jumpTo(_position.value, time: Duration.zero);
+      if (signals.hold(opened.signals)) return StageEdge.start;
+      opened.jumpTo(_position.value);
+      return signals.hold(opened.signals) ? StageEdge.end : null;
+    } finally {
+      opened.dispose();
+    }
+  }
+
+  /// Where next was pressed while the talk was [held].
+  PresentationPosition? _keptPress;
+
+  void _makeKeptPress() {
+    final at = _keptPress;
+    if (at == null) return;
+    if (at != _position.value) {
+      _keptPress = null;
+    } else if (!_held.value && (_activeAnimator?.waitsForInput ?? true)) {
+      nextStage();
+    }
   }
 
   int _between = 0;
@@ -438,6 +516,9 @@ class Presentor with ChangeNotifier {
   bool get _isSettled =>
       autoplay == null &&
       _keptAwake == 0 &&
+      !_held.value &&
+      _keptPress == null &&
+      _press == null &&
       !(_scripts?.isActive ?? false) &&
       (_activeAnimator?.isSettled(signals) ?? true) &&
       !signals.hasWatchedComputedSignals;
@@ -449,30 +530,42 @@ class Presentor with ChangeNotifier {
     PresentationPosition(_currentSlideIndex, _activeAnimator?.stage ?? 0),
   );
 
-  void _moveTo(PresentationPosition at) => _tell(() => _position.value = at);
+  void _moveTo(PresentationPosition at) {
+    _lookIfHeld();
+    _tell(() => _position.value = at);
+  }
 
   var _animators = <int, Animator>{};
 
   int _playingForward = 0;
 
-  /// The cues told while the presentation rested, each with how long
-  /// before the moment it plays to it started: the tick that wakes it
-  /// plays no time, so they started at that tick.
+  /// The cues that are still to be told, each with how long before the moment
+  /// it plays to it started: those of a move until it is made, those told
+  /// while the presentation rested until the tick that wakes it, which plays
+  /// no time, and those told while it was [held] until it goes on.
   var _restingCues = <RestingCue>[];
 
   void _tellCue(String key, StudioKind kind, Duration at) => _emit(
     PresentationCue((key: key, kind: kind, at: at), isReview: _parked != null),
   );
 
-  /// Tells the cues held while the presentation rested, at the tick that
-  /// woke it.
-  void _tellRestingCues() {
-    if (_restingCues.isEmpty) return;
+  /// Tells the cues that waited, at the moment [now], unless the talk is
+  /// [held].
+  void _tellRestingCues(Duration now) {
+    if (_restingCues.isEmpty || _held.value) return;
     final cues = List.of(_restingCues);
     _restingCues.clear();
     for (final (key, kind, ago) in cues) {
-      _tellCue(key, kind, _elapsed - ago);
+      _tellCue(key, kind, now - ago);
     }
+  }
+
+  /// Tells the cues of the move that was just made, now that it is known
+  /// whether the view has to get ready for what it brought.
+  void _tellNewCues() {
+    if (_watching == 0) return;
+    _lookIfHeld();
+    if (_awake.value) _tellRestingCues(_elapsed);
   }
 
   T _forward<T>(T Function() play) {
@@ -481,6 +574,7 @@ class Presentor with ChangeNotifier {
       return _show(play);
     } finally {
       _playingForward--;
+      _tellNewCues();
     }
   }
 
@@ -586,18 +680,23 @@ class Presentor with ChangeNotifier {
   void tick(Duration elapsed) {
     if (elapsed < _elapsed) return;
     final passed = elapsed - _elapsed;
-    final deltaTime = _resuming || _holds(passed) ? Duration.zero : passed;
+    _lookIfHeld();
+    final isHeld = _held.value;
+    final deltaTime = _resuming || isHeld ? Duration.zero : passed;
     _resuming = false;
+    if (isHeld && _restedIn == null) _away += passed;
     _countRest(passed);
     _elapsed = elapsed;
     _soughtTime = null;
     _partFrame += deltaTime.inMicroseconds * framesPerSecond;
-    _tellRestingCues();
+    _tellRestingCues(elapsed - deltaTime);
     _forward(() {
       _playPassed();
+      _makeKeptPress();
       _playOnByItself();
     });
     if (_scripts case final scripts?) scripts.advance(scripts.now + deltaTime);
+    if (_unbuilt > 0) _unbuilt--;
     _awake.value = !_isSettled;
   }
 
@@ -700,6 +799,7 @@ class Presentor with ChangeNotifier {
     if (animator == null) return;
 
     final result = _seeded(() => play(animator, animator.refIn(this)));
+    _tellNewCues();
     if (result is! Finished || animator.stage == 0) return;
     _nextSlide();
   }
@@ -995,6 +1095,12 @@ class Presentor with ChangeNotifier {
   /// Moves to the next stage, or to the next slide after the last stage. In
   /// a review, the step that would reach the [parked] visit returns to it.
   void nextStage() {
+    _lookIfHeld();
+    if (_held.value) {
+      _keptPress ??= _position.value;
+      return wake();
+    }
+    _keptPress = null;
     final animator = _activeAnimator;
     if (animator == null) return;
     if ((animator.waitsForInput || animator.isFlowing) &&
@@ -1086,6 +1192,7 @@ class Presentor with ChangeNotifier {
     signals.activity.removeListener(wake);
     _position.dispose();
     _parkedAt.dispose();
+    _held.dispose();
     _listeners.clear();
     _awake.dispose();
     super.dispose();
@@ -1156,7 +1263,7 @@ class _Host implements AnimatorHost {
       return;
     }
     if (_presentor._parked != null && _presentor._hurrying) return;
-    if (!_presentor._awake.value) {
+    if (!_presentor._awake.value || _presentor._watching > 0) {
       _presentor._restingCues.add((key, kind, ago));
       return;
     }

@@ -7,11 +7,13 @@ import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/widgets.dart";
 import "package:flutter_scene/scene.dart";
+import "package:material_ui/material_ui.dart" show Theme;
 import "package:presentor/presentor.dart";
 import "package:presentor_3d/src/axes.dart";
 import "package:presentor_3d/src/light.dart";
 import "package:presentor_3d/src/render/bodies.dart";
 import "package:presentor_3d/src/render/engine.dart";
+import "package:presentor_3d/src/render/opening.dart";
 import "package:presentor_3d/src/render/outside.dart";
 import "package:presentor_3d/src/render/pace.dart";
 import "package:presentor_3d/src/render/page_picture.dart";
@@ -79,14 +81,38 @@ class _SpacePicture extends LeafRenderObjectWidget {
     _screenOf(context),
     Presentation.maybePresentorOf(context),
     coming,
-  );
+  )..opensWith(FirstPictures.maybeOf(context), _pagesIn(context));
+
+  /// What the pages of the solids look like besides what their code says, as
+  /// far as the picture of a first moment depends on it.
+  static Map<String, Object?> _pagesIn(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return {
+      "colors": [
+        for (final color in [
+          colors.surface,
+          colors.onSurface,
+          colors.primary,
+          colors.onPrimary,
+          colors.secondary,
+          colors.tertiary,
+          colors.surfaceContainerHighest,
+          colors.onSurfaceVariant,
+          colors.outline,
+        ])
+          color.toARGB32(),
+      ],
+      "font": Theme.of(context).textTheme.bodyMedium?.fontFamily,
+      "text": MediaQuery.textScalerOf(context).scale(1),
+    };
+  }
 
   static SpaceScreen _screenOf(BuildContext context) => (
+    window: View.of(context),
     ratio: max(
       MediaQuery.devicePixelRatioOf(context),
       DrawingFor.scaleOf(context) ?? 0,
     ),
-    refreshes: View.of(context).display.refreshRate,
     use: DrawnFor.of(context),
   );
 
@@ -95,13 +121,17 @@ class _SpacePicture extends LeafRenderObjectWidget {
     renderObject
       ..signals = Presentation.signalsOf(context)
       ..screen = _screenOf(context)
-      ..presentor = Presentation.maybePresentorOf(context);
+      ..presentor = Presentation.maybePresentorOf(context)
+      ..opensWith(FirstPictures.maybeOf(context), _pagesIn(context));
   }
 }
 
-/// The screen a space is on: the dots of a pixel where nothing is scaled, or of
-/// the picture that is made where that has more, how often a second it refreshes, and what its pictures are for.
-typedef SpaceScreen = ({double ratio, double refreshes, DrawnFor use});
+/// Where a space is seen: the window it is in, the dots of a pixel where nothing
+/// is scaled, or of the picture that is made where that has more, and what its
+/// pictures are for.
+///
+/// The window may not know its screen before its first frame is there.
+typedef SpaceScreen = ({ui.FlutterView window, double ratio, DrawnFor use});
 
 /// Whether an audience looks at a screen now, so pictures have to be in time.
 extension LiveScreen on SpaceScreen {
@@ -355,8 +385,93 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _endWait = _endBetween = null;
   }
 
-  /// Whether something moves that cannot be shown yet.
-  bool get _isWaiting => error == null && !_now.isFlat && !_canShow;
+  /// Whether something moves that cannot be shown yet. Where nothing comes
+  /// nearer for a while the talk goes on without it, and the slide says so.
+  bool get _isWaiting {
+    if (error != null || _now.isFlat || _canShow && !_isOpening) {
+      _progress = null;
+      _tellLate(isLate: false);
+      return false;
+    }
+    final progress = (stepsLeft, _slices);
+    if (progress != _progress) {
+      _progress = progress;
+      _sinceProgress
+        ..reset()
+        ..start();
+    }
+    final isLate = _sinceProgress.elapsed >= CardWatch.patience;
+    _tellLate(isLate: isLate);
+    return !isLate;
+  }
+
+  bool _isLate = false;
+
+  void _tellLate({required bool isLate}) {
+    if (_isLate == isLate) return;
+    _isLate = isLate;
+    markNeedsPaint();
+  }
+
+  (int, int)? _progress;
+  final _sinceProgress = Stopwatch();
+
+  /// The pieces of work the card has done to get ready.
+  int _slices = 0;
+
+  FirstPictures? _pictures;
+  Map<String, Object?> _pages = const {};
+  Opening? _opening;
+  _Moment? _opensAt;
+  PresentationPosition? _opensIn;
+  bool _hasOpened = false;
+
+  /// The pictures of first moments are in [pictures], if there are any, and the
+  /// pages of the solids are made with [pages].
+  void opensWith(FirstPictures? pictures, Map<String, Object?> pages) {
+    _pictures = pictures;
+    _pages = pages;
+  }
+
+  /// Whether it comes with depth and has not shown itself yet.
+  bool get _isOpening => !_hasOpened && !_hasLain && !_now.isFlat;
+
+  /// Shows what there is until the space can show itself. It goes on from a
+  /// picture of that moment, so that has to have its light at rest as well.
+  /// Where the talk went on without it, the picture of how the stage began
+  /// stays.
+  void _paintOpening(Canvas canvas, Offset offset) {
+    final now = _now;
+    final pictures = _pictures;
+    final presentor = _presentor;
+    if (pictures != null && presentor != null && !identical(now, _opensAt)) {
+      _opensAt = now;
+      final look = FirstLook.of(presentor, space.name, {
+        "size": [size.width, size.height],
+        if (now.stances.keys.any((solid) => solid.page != null))
+          "pages": _pages,
+      });
+      final at = presentor.position.value;
+      if (at != _opensIn || look != null && look != _opening?.look) {
+        _opensIn = at;
+        _opening?.dispose();
+        _opening = Opening(pictures, look, markNeedsPaint);
+      }
+    }
+    final opening = _opening;
+    if (_drawn != null && (opening?.look == null || !_isSettling)) {
+      _hasOpened = true;
+      opening?.end(size, _dotsPerPixel, (canvas) {
+        _paintAll(canvas, Offset.zero);
+      });
+      _opening = null;
+      return _paintAll(canvas, offset);
+    }
+    final box = offset & size;
+    if (opening?.paint(canvas, box) ?? false) return;
+    if (space.behind == null || !_screen.isLive) return;
+    canvas.drawRect(box, Paint()..color = now.light.onGround);
+  }
 
   final _views = <Solid, RenderSolid>{};
   final _heard = <Signal, SignalSubscription>{};
@@ -374,15 +489,15 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _dropPictures();
   }
 
-  final _pictures = <Solid, PagePicture>{};
+  final _pagePictures = <Solid, PagePicture>{};
 
   /// What stands on the surface of [solid].
   PagePicture pictureOf(Solid solid) =>
-      _pictures[solid] ??= PagePicture(pageChanged);
+      _pagePictures[solid] ??= PagePicture(pageChanged);
 
   void _dropPictures() {
     final coming = this.coming?.value ?? const [];
-    _pictures.removeWhere((solid, picture) {
+    _pagePictures.removeWhere((solid, picture) {
       if (_views.containsKey(solid) || coming.contains(solid)) return false;
       picture.dispose();
       return true;
@@ -413,6 +528,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (scene == null || presentor == null || !_isWarm) return;
     final at = _lookedFrom = presentor.position.value;
     final play = presentor.playthrough;
+    if (at.slide >= play.slides.length) return _expect(const []);
     final isLast = at.stage + 1 >= play.stageCount(at.slide);
     if (isLast && at.slide + 1 >= play.slides.length) return _expect(const []);
     final next = Signals(overrides: _signals.overrides)
@@ -475,11 +591,12 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   @override
   void dispose() {
     _lent.dispose();
+    _opening?.dispose();
     _picture = null;
-    for (final picture in _pictures.values) {
+    for (final picture in _pagePictures.values) {
       picture.dispose();
     }
-    _pictures.clear();
+    _pagePictures.clear();
     _notice.dispose();
     _giveUpDrawing?.call();
     _scene?.dispose();
@@ -795,11 +912,36 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     );
   }
 
+  /// Ends once the window shows the app.
+  ///
+  /// Getting 3D ready holds up every frame and every picture that comes after
+  /// it. So what the app opens with goes first, when it waits for that. On Linux
+  /// a window is one dot large until its first frame is there, and stays black
+  /// until the next one has its real size.
+  Future<void> _appIsSeen() async {
+    final binding = WidgetsBinding.instance;
+    bool isOpen() =>
+        binding.sendFramesToEngine &&
+        _screen.window.physicalSize.shortestSide > 1;
+    if (isOpen()) return;
+    while (!isOpen()) {
+      await binding.endOfFrame;
+    }
+    for (var frame = 0; frame < _framesToShow; frame++) {
+      await binding.endOfFrame;
+    }
+  }
+
+  /// The frame in the real size of the window, and the one in which the window
+  /// shows it.
+  static const _framesToShow = 2;
+
   Future<void> _wake() async {
     if (_waking || _scene != null || _error != null || !attached) return;
     if (_screen.use == DrawnFor.glance) return;
     _waking = true;
     try {
+      await _appIsSeen();
       final loads = outside(() async => space.loads?.call())..ignore();
       final engine = await Engine.load();
       await loads;
@@ -845,7 +987,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   }
 
   /// Whether it has let go of everything on the graphics card.
-  bool get holdsNothing => _scene == null && _pictures.isEmpty;
+  bool get holdsNothing => _scene == null && _pagePictures.isEmpty;
 
   /// The solids as the engine draws them, for looking at what they hold.
   SpaceScene? get scene => _scene;
@@ -867,6 +1009,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
           NoDepth() => "This app cannot draw 3D: Flutter GPU is not on.",
           StuckCard() =>
             "The graphics card is stuck. This comes back once it goes on.",
+          null => "This part takes too long. It comes once it is ready.",
           _ => "This part did not load. Click to try again.",
         },
         style: const TextStyle(color: Color(0xffffffff), fontSize: 26),
@@ -914,11 +1057,21 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _wake();
     final scene = _scene;
     if (scene != null && !size.isEmpty) _prepare(scene);
-    _paintLayer(_seen.behind, context.canvas, offset);
-    _paintSolids(context.canvas, offset);
-    _paintLayer(_seen.front, context.canvas, offset);
+    if (_isOpening && !_isLeftOut) {
+      _paintOpening(context.canvas, offset);
+    } else {
+      _paintAll(context.canvas, offset);
+    }
     if (_scene != null) _layered = _seen;
-    if (error != null && !_isLeftOut) _paintError(context.canvas, offset);
+    if ((error != null || _isLate) && !_isLeftOut) {
+      _paintError(context.canvas, offset);
+    }
+  }
+
+  void _paintAll(Canvas canvas, Offset offset) {
+    _paintLayer(_seen.behind, canvas, offset);
+    _paintSolids(canvas, offset);
+    _paintLayer(_seen.front, canvas, offset);
   }
 
   /// Draws a new picture when there is a turn for one.
@@ -1014,7 +1167,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     void Function(Duration work)? tellPace;
     if (_screen.isLive) {
       pace.open(
-        refreshes: _screen.refreshes,
+        refreshes: _screen.window.display.refreshRate,
         dots: size.width * size.height * ratio * ratio,
       );
       tellPace = pace.asked(frame: _frame, isBehind: isCardBehind);
@@ -1072,6 +1225,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
       await scene.warmUp(
         _screen.isLive
             ? () {
+                _slices++;
                 _card.look();
                 return _breath();
               }
