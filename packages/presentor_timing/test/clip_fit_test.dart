@@ -1,12 +1,11 @@
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
+import "sound_hash.dart";
+
 StudioSound _sound(String name, Duration length, {Duration? hit}) =>
     StudioSound(
-      hash: name.codeUnits
-          .map((unit) => unit.toRadixString(16).padLeft(2, "0"))
-          .join()
-          .padRight(64, "0"),
+      hash: hashOf(name),
       name: name,
       format: "wav",
       length: length,
