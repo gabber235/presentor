@@ -25,7 +25,6 @@ mixin TypedDialog<W extends StatefulWidget> on State<W> {
     this,
     label: typedLabel,
     onKeep: keepTyped,
-    onShow: () {},
     onEnd: _leave,
   );
 

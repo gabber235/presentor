@@ -391,9 +391,14 @@ void main() {
       ),
       matching: find.byType(TextField),
     );
-    final asks = find.textContaining("This outcome is still open");
     await tester.tapOn("take_outcome:${award.id}");
-    for (final typed in ["0", "6"]) {
+    for (final (typed, how) in [
+      ("0", "Fix the marked fields or choose Cancel to discard them."),
+      ("6", "Choose Apply to keep them or Cancel to discard them."),
+    ]) {
+      final asks = find.textContaining(
+        "This outcome has unsaved changes. $how",
+      );
       await tester.tapOn("take_edit_outcome");
       await tester.enterText(amount, typed);
       await tester.pump();
@@ -558,6 +563,19 @@ void main() {
       takes.branch.steps,
       isEmpty,
       reason: "an ambiguous award should never be saved",
+    );
+    final studio = tester
+        .widget<StudioScreen>(find.byType(StudioScreen))
+        .controller;
+    expect(await studio.settle(), isFalse, reason: "It is not answered yet");
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        "This outcome has unsaved changes. Fix the problem below or choose "
+        "Cancel to discard them.",
+      ),
+      findsOneWidget,
+      reason: "It cannot be applied, so Studio should not ask for that",
     );
   });
 

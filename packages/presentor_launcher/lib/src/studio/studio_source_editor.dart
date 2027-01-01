@@ -463,14 +463,9 @@ class _SourceTimeState extends State<_SourceTime> {
   void _submit(String raw) {
     try {
       final text = raw.trim();
-      final time = StudioValue.duration.parse(
-        RegExp(r"^\d+(?:\.\d+)?$").hasMatch(text)
-            ? "${text}s"
-            : studioTimeInput(text),
-      );
-      if (time is Duration && widget.onSet(time.inMilliseconds)) {
-        return _finish();
-      }
+      final isBare = RegExp(r"^\d+(?:\.\d+)?$").hasMatch(text);
+      final time = studioTimeInput(isBare ? "${text}s" : text);
+      if (widget.onSet(time.inMilliseconds)) return _finish();
     } on FormatException {
       setState(() => _invalid = true);
       return;

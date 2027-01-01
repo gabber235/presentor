@@ -586,7 +586,6 @@ class _NoteTextState extends State<_NoteText> {
 
   void _type(String text) {
     final _NoteText(text: before, :onSet) = widget;
-    final place = _screen._place;
     _screen._studio
             .typing(
               _field,
@@ -595,7 +594,7 @@ class _NoteTextState extends State<_NoteText> {
                 final said = text.trim();
                 return said == before ? null : onSet(said);
               },
-              onShow: () => _screen._goTo(place),
+              place: _screen._typedPlace,
             )
             .text =
         text;

@@ -120,11 +120,8 @@ class _Inspector extends StatelessWidget {
                     label: start ? "In" : "Out",
                     text: studioTime(start ? r.start : r.end),
                     onSubmit: (raw) {
-                      final time = StudioValue.duration.parse(
-                        studioTimeInput(raw),
-                      );
-                      if (time is! Duration ||
-                          time > studio.timeline.length ||
+                      final time = studioTimeInput(raw);
+                      if (time > studio.timeline.length ||
                           (start ? r.end - time : time - r.start) < 1.frames) {
                         throw const FormatException("Outside range");
                       }

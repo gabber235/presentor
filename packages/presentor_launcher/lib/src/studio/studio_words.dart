@@ -33,6 +33,50 @@ extension StudioWords on StudioController {
         : studioName(key);
   }
 
+  /// What the inspector calls [item], such as `Stage "start"`, with what it is
+  /// part of where another one is called the same. Null for what has no name
+  /// there.
+  String? nameOfItem(StudioItem? item) => switch (item) {
+    SelectedStage(:final key) => _nameOfStage(key),
+    SelectedBeat(:final key) => _nameOfBeat(key),
+    SelectedClip(:final id) => _nameOfPlaced(id),
+    _ => null,
+  };
+
+  String _nameOfStage(String key) {
+    final name = studioName(key);
+    final named = timeline.stages.where((one) => studioName(one.key) == name);
+    final stage = named.firstWhereOrNull((one) => one.key == key);
+    return stage == null || named.length == 1
+        ? 'Stage "$name"'
+        : 'Slide "${nameOfSlide(stage.slide)}", stage "$name"';
+  }
+
+  String _nameOfBeat(String key) {
+    final name = studioName(key);
+    final stages = {
+      for (final stage in timeline.stages)
+        for (final beat in stage.beats)
+          if (studioName(beat.key) == name) beat.key: stage.key,
+    };
+    return switch (stages[key]) {
+      final stage? when stages.length > 1 =>
+        '${_nameOfStage(stage)}, beat "$name"',
+      _ => 'Beat "$name"',
+    };
+  }
+
+  String _nameOfPlaced(String id) {
+    final placed = _placedOf(id);
+    final name = audioTitle(placed?.sound.name ?? nameOfClip(id));
+    final others = timeline.clips.where(
+      (one) => one.clip.id != id && audioTitle(one.sound.name) == name,
+    );
+    return others.isEmpty || placed == null
+        ? 'Clip "$name"'
+        : 'Clip "$name" at ${studioTime(placed.start)}';
+  }
+
   /// What the [column] of [row] of [table] holds.
   String sayCell(StudioTable table, String column, Map<String, Object?> row) {
     final field = table.column(column);

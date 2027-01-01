@@ -336,10 +336,8 @@ class _ClockReadoutState extends State<_ClockReadout> {
   void _submit(String raw) {
     try {
       final text = raw.trim();
-      final value = RegExp(r"^\d+(?:\.\d+)?$").hasMatch(text)
-          ? "${text}s"
-          : studioTimeInput(text);
-      final time = StudioValue.duration.parse(value);
+      final isBare = RegExp(r"^\d+(?:\.\d+)?$").hasMatch(text);
+      final time = studioTimeInput(isBare ? "${text}s" : text);
       final p = widget.studio.waveform;
       final start = p?.part.start ?? Duration.zero;
       final end = p == null
@@ -347,7 +345,7 @@ class _ClockReadoutState extends State<_ClockReadout> {
           : p.loops
           ? p.part.end
           : p.sourceAt(p.end);
-      if (time is! Duration || time < start || time > end) {
+      if (time < start || time > end) {
         throw const FormatException();
       }
       widget.studio.seek(p == null ? time : p.timeAt(time), sound: false);

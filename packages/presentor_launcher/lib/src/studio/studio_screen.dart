@@ -159,6 +159,32 @@ class _StudioScreenState extends State<StudioScreen>
     );
   }
 
+  /// Where a field of the inspector is, for what is typed in it.
+  TypedPlace get _typedPlace {
+    final place = _place;
+    return (
+      name: _nameOf(place),
+      isThere: () => _isThere(place),
+      show: () => _goTo(place),
+    );
+  }
+
+  TakeSegment? _partOf(_Place place) => _studio.takes?.resolved.segments
+      .firstWhereOrNull((part) => part.visit.id == place.visit);
+
+  String? _nameOf(_Place place) => _studio.nameOfItem(
+    place.take == null
+        ? place.item
+        : switch (_partOf(place)) {
+            final part? => SelectedStage(part.visit.key),
+            null => null,
+          },
+  );
+
+  bool _isThere(_Place place) => place.take == null
+      ? _studio.holds(place.item)
+      : _studio.takes?.opened?.take.id != place.take || _partOf(place) != null;
+
   void _goTo(_Place place) {
     final takes = place.take == null ? null : _studio.takes;
     setState(() => _inTakes = takes != null);

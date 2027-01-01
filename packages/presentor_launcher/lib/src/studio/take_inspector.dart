@@ -383,9 +383,12 @@ class _ProblemCard extends StatelessWidget {
   const _ProblemCard({
     required this.text,
     required this.actions,
+    this.title,
     this.detail = const [],
   });
 
+  /// What it is about, above the [text].
+  final String? title;
   final String text;
   final List<Widget> detail;
   final List<Widget> actions;
@@ -401,6 +404,10 @@ class _ProblemCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (title case final title?) ...[
+          Text(title, style: 13.0.chrome(weight: 650)),
+          const SizedBox(height: 2),
+        ],
         Text(text, style: 13.0.chrome()),
         const SizedBox(height: 10),
         ...detail,

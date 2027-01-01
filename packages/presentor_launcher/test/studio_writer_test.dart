@@ -114,9 +114,15 @@ void main() {
       await tester.written(studio);
       expect(studio.error, isNotNull, reason: "It should say what went wrong");
       expect(
-        find.textContaining("cannot save this change"),
-        findsWidgets,
-        reason: "The presenter should see it",
+        find.descendant(
+          of: find.byTooltip(
+            "This edit wasn't saved.\nYou can still edit other settings. Ask "
+            "the person who made the talk to fix this setting.",
+          ),
+          matching: find.text("This edit wasn't saved."),
+        ),
+        findsOne,
+        reason: "The line should say it, and the tooltip what to do",
       );
       expect(studio.editOf(_heavy).of(_heavy).value, const {
         "left": 1,
@@ -153,10 +159,18 @@ void main() {
     await tester.pump();
     expect(await leaves(), isFalse, reason: "The presenter should know first");
     await tester.pumpAndSettle();
+    const line =
+        "This edit wasn't saved. Close Studio again to leave without it.";
     expect(
-      find.textContaining("cannot save this change"),
-      findsWidgets,
-      reason: "It should say why Studio is still open",
+      find.descendant(
+        of: find.byTooltip(
+          "$line\nYou can still edit other settings. Ask the person who made "
+          "the talk to fix this setting.",
+        ),
+        matching: find.text(line),
+      ),
+      findsOne,
+      reason: "It should say why Studio is still open and how to leave",
     );
     expect(await leaves(), isTrue, reason: "They know it now");
     expect(await closes(tester, studio), isTrue, reason: "Studio should close");

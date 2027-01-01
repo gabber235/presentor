@@ -73,7 +73,7 @@ class _GainState extends State<_Gain> {
       show: _decibels,
       typed: volume.toStringAsFixed(1),
       unit: " dB",
-      range: "−96 to +12 dB",
+      range: "Enter −96 to +12 dB.",
       accepts: (value) => value >= -96 && value <= 12,
       tooltip: "${_compared(change)}. Click to type a volume",
       back: _back,
@@ -173,7 +173,7 @@ class _SpeedState<T> extends State<_Speed<T>> {
       show: (doublings) => speedText(pow(2, doublings).toDouble()),
       typed: speed.toStringAsFixed(2),
       unit: "×",
-      range: "$slowest to ${fastest.round()}×",
+      range: "Enter $slowest to ${fastest.round()}×.",
       accepts: (value) => value >= slowest && value <= fastest,
       tooltip: "Click to type a speed",
       back: widget.back,
@@ -470,7 +470,7 @@ class _Length extends StatelessWidget {
 /// A time typed as seconds, or with its unit.
 Duration _seconds(String text) {
   final bare = double.tryParse(text) == null ? text : "${text}s";
-  return StudioValue.duration.parse(bare.replaceAll(" ", "")) as Duration;
+  return studioTimeInput(bare.replaceAll(" ", ""));
 }
 
 class _Segments extends StatelessWidget {
