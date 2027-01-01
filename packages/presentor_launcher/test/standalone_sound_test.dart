@@ -160,6 +160,27 @@ class _Folder {
     return sound;
   }
 
+  /// Puts a tone called [name] in the talk's folder in [format], which ffmpeg
+  /// writes.
+  StudioSound encoded(String name, int hertz, {required String format}) {
+    final wav = File(p.join(talk, "$name.wav"))..writeAsBytesSync(_tone(hertz));
+    final file = File(p.join(talk, "$name.$format"));
+    final made = Process.runSync("ffmpeg", [
+      ...["-nostdin", "-loglevel", "error", "-i", wav.path, file.path],
+    ]);
+    expect(
+      made.exitCode,
+      0,
+      reason: "ffmpeg should make a $format file: ${made.stderr}",
+    );
+    wav.deleteSync();
+    final sound = file.measured(name: name);
+    final kept = File(p.join(talk, sound.file))
+      ..parent.createSync(recursive: true);
+    file.renameSync(kept.path);
+    return sound;
+  }
+
   void place(Iterable<StudioClip> clips) =>
       StudioStore.create(p.join(talk, StudioStore.file))
         ..apply(
@@ -311,6 +332,51 @@ void main() {
     await player.dispose();
     presentor.dispose();
     setting.dispose();
+  });
+
+  test("what the player cannot read is decoded ahead", () {
+    final folder = _Folder();
+    final read = folder.encoded("read", 220, format: "flac");
+    final decoded = [
+      for (final (index, format) in ["m4a", "aiff"].indexed)
+        folder.encoded(format, 330 + index * 110, format: format),
+    ];
+    folder.place([
+      for (final sound in [read, ...decoded])
+        StudioClip(
+          id: sound.name,
+          key: "Talk/one",
+          track: ClipTrack.sound,
+          sound: TalkSound(sound),
+        ),
+    ]);
+
+    expect(
+      folder.gather(_deck).problems,
+      isEmpty,
+      reason: "ffmpeg should read every one of them",
+    );
+    expect(
+      Directory(folder.out).readSoundBundle()!.files,
+      unorderedEquals([
+        for (final sound in [read, ...decoded]) "talks/talk/${sound.file}",
+        for (final sound in decoded)
+          "talks/talk/build/studio_preview/${sound.hash}.wav",
+      ]),
+      reason: "a built app finds the copies where the player looks for them",
+    );
+    for (final sound in decoded) {
+      expect(
+        File(
+          p.join(
+            folder.out,
+            "talks/talk/build/studio_preview/${sound.hash}.wav",
+          ),
+        ).measuredWav(name: sound.name).length,
+        greaterThan(400.ms),
+        reason: "the copy of ${sound.name} should hold its half second of tone",
+      );
+    }
   });
 
   testWidgets("only what plays live is taken", (tester) async {
