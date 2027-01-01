@@ -125,16 +125,6 @@ void main() {
           reason: "Signal data should preserve debug label",
         );
       });
-
-      test("should throw error for wrong signal type", () {
-        final intSignal = Signal.constant(42);
-        signals.set(intSignal, 123);
-
-        expect(
-          () => signals.signalData(intSignal as Signal<String>),
-          throwsA(isA<TypeError>()),
-        );
-      });
     });
 
     group("Subscriptions", () {

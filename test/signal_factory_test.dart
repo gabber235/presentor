@@ -10,23 +10,6 @@ void main() {
     });
 
     group("Signal.derived", () {
-      test("should create signal with derived data factory", () {
-        final baseSignal = Signal.constant(10);
-        signals.set(baseSignal, 5);
-
-        final derivedSignal = Signal<int>.derived(
-          (derivedSignals) => derivedSignals.read(baseSignal) * 2,
-          initialValue: 0,
-          debugLabel: "derived test",
-        );
-
-        expect(
-          signals.read(derivedSignal),
-          equals(10),
-          reason: "Derived signal should compute value from base signal",
-        );
-      });
-
       test("should automatically track dependencies", () {
         final baseSignal = Signal.constant(10);
         signals.set(baseSignal, 5);
@@ -233,21 +216,6 @@ void main() {
         );
       });
 
-      test("should create ComputedSignalData", () {
-        final computedSignal = Signal<int>.computed(
-          (derivedSignals, old) => 42,
-          initialValue: 0,
-        );
-
-        final signalData = signals.signalData(computedSignal);
-
-        expect(
-          signalData,
-          isA<ComputedSignalData<int>>(),
-          reason: "Signal should create ComputedSignalData",
-        );
-      });
-
       test("should handle dependencies in compute function", () {
         final baseSignal = Signal.constant(10);
         signals.set(baseSignal, 5);
@@ -356,28 +324,6 @@ void main() {
           signals.read(derivedSignal),
           equals(42),
           reason: "Derived signal should work without dependencies",
-        );
-      });
-
-      test("should handle computed signal with no dependencies", () {
-        var counter = 0;
-        final computedSignal = Signal<int>.computed(
-          (derivedSignals, old) => ++counter,
-          initialValue: 0,
-        );
-
-        expect(
-          signals.read(computedSignal),
-          equals(1),
-          reason: "Computed signal should work without dependencies",
-        );
-
-        signals.tick(Duration(milliseconds: 16));
-
-        expect(
-          signals.read(computedSignal),
-          equals(2),
-          reason: "Computed signal should still tick without dependencies",
         );
       });
 

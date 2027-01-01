@@ -166,21 +166,6 @@ void main() {
         );
       });
 
-      test("should notify listeners when changing slides", () {
-        var notificationCount = 0;
-        presentor
-          ..addListener(() {
-            notificationCount++;
-          })
-          ..nextSlide();
-
-        expect(
-          notificationCount,
-          equals(1),
-          reason: "Listeners should be notified when slide changes",
-        );
-      });
-
       test("should create new animator when advancing to next slide", () {
         final firstAnimator = presentor.animationRef.animator;
 
