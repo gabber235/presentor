@@ -107,6 +107,31 @@ void main() {
       );
     });
 
+    for (final endless in ["1e999", "-1e999", "1e305"]) {
+      test("keeps the other runs when a step of one took $endless", () {
+        file.writeAsStringSync("""
+{
+  "runs": [
+    {"started": "2026-12-01T20:00:00.000", "seconds": {"Launch/gone": $endless}},
+    {"started": "2026-12-02T20:00:00.000", "seconds": {"Launch/liftoff": 42}}
+  ],
+  "plan": {"steps": [{"key": "Launch/liftoff", "slide": 0, "stage": 0}]}
+}
+""");
+        final (:out, :err) = reported();
+        expect(
+          out.join("\n"),
+          allOf(contains("Rehearsals: 1,"), contains("0:42")),
+          reason: "one time that cannot be should not cost the whole report",
+        );
+        expect(
+          err.join(),
+          allOf(contains("run 1"), contains("2026-12-01")),
+          reason: "the presenter should know which run is left out",
+        );
+      });
+    }
+
     for (final (text, said) in [
       ("{", "is no JSON"),
       ("[]", "holds no runs"),
