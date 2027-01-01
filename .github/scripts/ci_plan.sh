@@ -34,7 +34,7 @@ stage=${2:-}
 out=${GITHUB_OUTPUT:-/dev/stdout}
 
 mapfile -t talks < <(
-  sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - (examples\/[^ ]+)$/\1/p'
+  .github/scripts/workspace.sh | grep '^examples/'
 )
 with_3d=$(.github/scripts/space_packages.sh)
 draws_3d() { grep -qxF "$1" <<<"$with_3d"; }
@@ -66,7 +66,21 @@ matches '^apps/launcher/' && launcher=true
 space=$core
 matches '^third_party/' && space=true
 
-every_package='["cli","launcher","test timing studio video"]'
+# A job for each package with many tests and one for all others, so a new package
+# is in there by itself. Those of presentor_3d have jobs of their own.
+every_package=$(
+  quick=()
+  while read -r name; do
+    [[ -d packages/presentor_$name/test ]] || continue
+    case $name in
+      3d) ;;
+      cli | launcher) echo "$name" ;;
+      *) quick+=("$name") ;;
+    esac
+  done < <(.github/scripts/workspace.sh | sed -nE 's|^packages/presentor_([a-z0-9_]+)$|\1|p')
+  echo "${quick[*]}"
+)
+every_package=$(jq -cRn '[inputs | select(. != "")]' <<<"$every_package")
 every_space_job=$(.github/scripts/space_tests.sh)
 
 selected=()

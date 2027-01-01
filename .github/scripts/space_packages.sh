@@ -5,7 +5,7 @@
 # answer for a talk.
 set -euo pipefail
 
-sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - ([^ ]+)$/\1/p' | while read -r dir; do
+"$(dirname "$0")/workspace.sh" | while read -r dir; do
   name=$(sed -nE 's/^name: *([a-z0-9_]+).*/\1/p' "$dir/pubspec.yaml")
   echo "package $name $dir"
   sed -n '/^dependencies:/,/^[^ #]/p' "$dir/pubspec.yaml" | sed -nE "s/^  ([a-z0-9_]+):.*/needs $name \1/p"

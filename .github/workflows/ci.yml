@@ -355,19 +355,7 @@ jobs:
       - name: Tests of every package
         env:
           PACKAGES: ${{ matrix.packages }}
-        run: |
-          failed=()
-          for package in $PACKAGES; do
-            tool=dart
-            grep -q "sdk: flutter" "packages/presentor_$package/pubspec.yaml" && tool=flutter
-            echo "::group::presentor_$package"
-            (cd "packages/presentor_$package" && $tool test) || failed+=("$package")
-            echo "::endgroup::"
-          done
-          if ((${#failed[@]})); then
-            echo "::error::Tests failed in: ${failed[*]}"
-            exit 1
-          fi
+        run: DIRS=$(printf 'packages/presentor_%s ' $PACKAGES) .github/scripts/test_each.sh
 
   launcher:
     name: launcher app goldens
@@ -459,14 +447,4 @@ jobs:
       - name: Tests
         env:
           DIRS: ${{ matrix.talk.dirs }}
-        run: |
-          failed=()
-          for dir in $DIRS; do
-            echo "::group::$dir"
-            (cd "$dir" && flutter test ${{ matrix.talk.flags }} --total-shards ${{ matrix.talk.shards }} --shard-index ${{ matrix.talk.shard }}) || failed+=("$dir")
-            echo "::endgroup::"
-          done
-          if ((${#failed[@]})); then
-            echo "::error::Tests failed in: ${failed[*]}"
-            exit 1
-          fi
+        run: .github/scripts/test_each.sh ${{ matrix.talk.flags }} --total-shards ${{ matrix.talk.shards }} --shard-index ${{ matrix.talk.shard }}

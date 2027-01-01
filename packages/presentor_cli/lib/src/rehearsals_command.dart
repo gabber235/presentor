@@ -156,10 +156,12 @@ bool _readsAsRun(Map<String, Object?> run) => switch (run) {
     "started": final String started,
     "seconds": final Map<String, Object?> seconds,
   } =>
-    DateTime.tryParse(started) != null &&
-        seconds.values.every((value) => value is num),
+    DateTime.tryParse(started) != null && seconds.values.every(_readsAsSeconds),
   _ => false,
 };
+
+bool _readsAsSeconds(Object? value) =>
+    value is num && (value * Duration.microsecondsPerSecond).isFinite;
 
 bool _readsAsStep(Object? step) => switch (step) {
   {"key": String _, "slide": int _, "stage": int _} =>

@@ -227,6 +227,88 @@ import "package:presentor_3d/$part.dart";
     );
   });
 
+  test("a new package is tested without a change to the plan", () {
+    write("packages/presentor_chart/pubspec.yaml", "name: presentor_chart\n");
+    write("packages/presentor_chart/lib/chart.dart", "");
+    write(
+      "packages/presentor_chart/test/chart_test.dart",
+      "import \"package:presentor_chart/chart.dart\";\n",
+    );
+    final workspace = File(p.join(root.path, "pubspec.yaml"));
+    workspace.writeAsStringSync(
+      workspace.readAsStringSync().replaceFirst(
+        "  - packages/presentor_video\n",
+        "  - packages/presentor_video\n  - packages/presentor_chart\n",
+      ),
+    );
+    commit();
+    final ready = planAfter("packages/presentor_video/lib/video.dart");
+    expect(jsonDecode(ready["packages"]!), [
+      "cli",
+      "video chart",
+    ], reason: "The workspace names it, and it is quick to test");
+    final draft = planAfter(
+      "packages/presentor_chart/lib/chart.dart",
+      draft: true,
+    );
+    expect(jsonDecode(draft["packages"]!), [
+      "chart",
+    ], reason: "Only its own test reaches the change");
+  });
+
+  test("tests every folder, also after one that fails", () {
+    write(
+      "examples/flat/pubspec.yaml",
+      "name: flat\ndependencies:\n  flutter:\n    sdk: flutter\n",
+    );
+    write("packages/presentor_cli/fails", "");
+    for (final tool in ["dart", "flutter"]) {
+      write(
+        "tools/$tool",
+        "#!/usr/bin/env bash\n"
+            "echo \"$tool \${PWD##*/}: \$*\"\n"
+            "[[ ! -e fails ]]\n",
+      );
+      run("chmod", ["+x", "tools/$tool"]);
+    }
+    ProcessResult testEach(List<String> folders) => Process.runSync(
+      ".github/scripts/test_each.sh",
+      ["--shard-index", "1"],
+      workingDirectory: root.path,
+      environment: {
+        "DIRS": folders.join(" "),
+        "PATH": "${p.join(root.path, "tools")}:${Platform.environment["PATH"]}",
+      },
+    );
+
+    final failed = testEach([
+      "packages/presentor_cli",
+      "examples/flat",
+      "packages/presentor_video",
+    ]);
+    expect(
+      const LineSplitter()
+          .convert("${failed.stdout}")
+          .where((line) => !line.startsWith("::endgroup")),
+      [
+        "::group::packages/presentor_cli",
+        "dart presentor_cli: test --shard-index 1",
+        "::group::examples/flat",
+        "flutter flat: test --shard-index 1",
+        "::group::packages/presentor_video",
+        "dart presentor_video: test --shard-index 1",
+        "::error::Tests failed in: packages/presentor_cli",
+      ],
+      reason: "One that fails should not hide the others",
+    );
+    expect(failed.exitCode, 1, reason: "The job has to fail with it");
+    expect(
+      testEach(["examples/flat"]).exitCode,
+      0,
+      reason: "Every test passed",
+    );
+  });
+
   test("a pull request that is ready also runs what only reaches the change "
       "through a text", () {
     write("packages/presentor_cli/test/engine_test.dart", """
@@ -539,6 +621,34 @@ const program = 'import "package:engine/engine.dart";';
       run(".github/scripts/recheck_hooks.sh", []);
       expect(exists(".dart_tool"), isFalse, reason: "No hook has run yet");
     });
+  });
+
+  test("a full run tests every package of this repository", () {
+    final result = Process.runSync(
+      ".github/scripts/ci_plan.sh",
+      ["all"],
+      workingDirectory: _repository,
+      environment: {"GITHUB_OUTPUT": "/dev/stdout"},
+    );
+    expect(result.exitCode, 0, reason: "${result.stderr}");
+    final planned = const LineSplitter()
+        .convert("${result.stdout}")
+        .firstWhere((line) => line.startsWith("packages="));
+    expect(
+      [
+        for (final job in jsonDecode(planned.split("=").last) as List)
+          ...(job as String).split(" "),
+        "3d",
+      ],
+      unorderedEquals([
+        for (final package in Directory(
+          p.join(_repository, "packages"),
+        ).listSync())
+          if (Directory(p.join(package.path, "test")).existsSync())
+            p.basename(package.path).replaceFirst("presentor_", ""),
+      ]),
+      reason: "Each has one job, and presentor_3d has jobs of its own",
+    );
   });
 
   test("the checks and the command line agree on which talk draws 3D", () {

@@ -6,7 +6,10 @@ extension AloneWithFile on File {
   /// made when it is not there. It waits for one that is, until that is done or
   /// ends in any other way.
   ///
-  /// It keeps programs apart, not two calls within one.
+  /// It keeps programs apart, not two calls within one: on Linux a call for the
+  /// same file inside [body] lets go of the lock of the outer one. [body] has to
+  /// do its work before it returns, since an `async` one loses the lock at its
+  /// first `await`.
   T alone<T>(T Function() body) {
     final lock = openSync(mode: FileMode.append);
     try {

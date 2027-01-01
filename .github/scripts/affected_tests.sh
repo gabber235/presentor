@@ -26,7 +26,7 @@ changed=${1:?file with the changed paths}
 packages() {
   {
     echo .
-    sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - ([^ ]+)$/\1/p'
+    "$(dirname "$0")/workspace.sh"
     sed -n '/^dependency_overrides:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^    path: ([^ ]+)$/\1/p'
   } | while read -r dir; do
     echo "$(sed -nE 's/^name: *([a-z0-9_]+).*/\1/p' "$dir/pubspec.yaml") $dir"
