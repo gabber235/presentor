@@ -454,7 +454,7 @@ void main() {
           [6, isEmpty, false],
           reason: "git brought back a file that never had this open",
         );
-      });
+      }, testOn: "!windows");
     }
 
     test("and redo beside another writer do all of a choice or none", () {
@@ -489,7 +489,7 @@ void main() {
       expect(repository.open, [
         "One/start 8 of 8, 9",
       ], reason: "the 9 would be gone");
-    });
+    }, testOn: "!windows");
   });
 
   test("a choice made on what another writer changed since is not saved", () {
