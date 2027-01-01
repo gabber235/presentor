@@ -1,5 +1,6 @@
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor/src/presentation/still_frame.dart";
 import "package:presentor/src/presentation/take_signals.dart";
 import "package:presentor_timing/takes.dart";
 
@@ -78,7 +79,7 @@ class TakeSlide extends StatelessWidget {
   );
 
   Widget _build(BuildContext context) {
-    Widget picture = Builder(
+    final picture = Builder(
       builder: (context) => SlideAtStage(
         slides: deck.slides,
         index: slide,
@@ -93,34 +94,6 @@ class TakeSlide extends StatelessWidget {
         },
       ),
     );
-    for (final extension in deck.extensions.reversed) {
-      final child = picture;
-      picture = Builder(
-        builder: (context) =>
-            extension.preview(context, deck: deck, child: child),
-      );
-    }
-    final builder = deck.builder;
-    final shown = builder == null
-        ? picture
-        : Builder(builder: (context) => builder(context, picture));
-    return SizedBox.fromSize(
-      size: deck.canvasSize,
-      child: MediaQuery(
-        data: MediaQuery.of(context).copyWith(size: deck.canvasSize),
-        child: Theme(
-          data: deck.themeFor(Theme.of(context).brightness),
-          child: PresentorCreditScope(
-            enabled: deck.credit,
-            child: LiveMode(
-              enabled: false,
-              child: deck.secrets
-                  ? shown
-                  : SecretMode(hidden: false, child: shown),
-            ),
-          ),
-        ),
-      ),
-    );
+    return LiveMode(enabled: false, child: deck.framed(context, picture));
   }
 }
