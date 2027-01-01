@@ -31,7 +31,9 @@ jobs:
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile
 
-      - uses: ./.github/actions/built-shaders
+      - uses: ./.github/actions/build-hooks
+        with:
+          of: launcher
 
       - name: Draw goldens
         run: |

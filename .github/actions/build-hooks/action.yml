@@ -1,0 +1,25 @@
+name: Build hooks
+description: What the build hooks of the packages made in an earlier job, such as the shaders of the 3D engine and the sound library, which take minutes to compile. Comes after pub get, in every job that builds or tests the launcher or what draws 3D.
+inputs:
+  of:
+    description: The package the job builds or tests, since each runs the hooks of its own dependencies
+    required: true
+  target:
+    description: What it is built for, when that is no test
+    default: test
+runs:
+  using: composite
+  steps:
+    # An old file is built anew and never used: the hook runner keeps a hash of
+    # the content of every source and every output, and the 3D engine stamps each
+    # shader with its compiler and the content of its sources. Both stand in one
+    # entry, since the runner does not know the shaders are its output.
+    - uses: actions/cache@v4
+      with:
+        path: |
+          .dart_tool/hooks_runner
+          build/standalone/*/.dart_tool/hooks_runner
+          packages/presentor_3d/flutter_scene_generated
+          ${{ env.PUB_CACHE }}/hosted/pub.dev/flutter_scene-*/flutter_scene_generated
+        key: hooks-${{ inputs.of }}-${{ inputs.target }}-${{ runner.os }}-${{ hashFiles('.flutter-version') }}-${{ hashFiles('pubspec.lock', 'third_party/scene3d/**', 'packages/presentor_3d/shaders/**', 'packages/presentor_3d/hook/**') }}
+        restore-keys: hooks-${{ inputs.of }}-${{ inputs.target }}-${{ runner.os }}-${{ hashFiles('.flutter-version') }}-
