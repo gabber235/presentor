@@ -1,3 +1,5 @@
+import "dart:convert";
+
 import "package:collection/collection.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -229,10 +231,10 @@ class Knob<T extends Object> extends Signal<T> implements StudioControl {
   /// when it does.
   String? problemOf(Object? saved) => _load(saved).problem;
 
-  /// [saved], a value as it is saved, in words, or as it is when the knob
-  /// does not take it.
+  /// [saved], a value as it is saved, in words, or as the file has it when the
+  /// knob does not take it.
   String describe(Object? saved) => switch (_load(saved).value) {
-    null => "$saved",
+    null => jsonEncode(saved),
     final value => kind.show(value),
   };
 

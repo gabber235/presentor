@@ -307,14 +307,18 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
     ].join("; ");
   }
 
-  /// What the shot with [id] is called, with the id where another shot is
-  /// called the same or the code has no such shot any more.
+  /// What the shot with [id] is called, so that no two shots read the same:
+  /// with the id where another shot is called the same or the name has signs
+  /// that stand for something here, and only the id where the code has no such
+  /// shot any more.
   String _nameOf(String id) {
     final at = path.ids.indexOf(id);
-    if (at < 0) return id;
+    if (at < 0) return "${id._asWord} (no longer in the talk)";
     final name = path.names[at];
     final isAlone = path.names.where((it) => it == name).length == 1;
-    return isAlone ? name : "$name ($id)";
+    return isAlone && !name.contains(RegExp('[(":;]'))
+        ? name
+        : "$name (${id._asWord})";
   }
 
   @override
@@ -332,30 +336,43 @@ class PathKind extends KnobKind<PathEdits> with PartsKind<PathEdits> {
 }
 
 extension on double {
-  /// It with every digit that a change can have, so that two different ones
-  /// never read the same.
-  String get _inFull => toStringAsFixed(6).replaceFirst(RegExp(r"\.?0+$"), "");
+  /// It with every digit that a change made in Studio can have.
+  String get _short {
+    final text = toStringAsFixed(6);
+    if (!text.contains(".")) return text;
+    return text.replaceFirst(RegExp(r"\.?0+$"), "");
+  }
+
+  /// It in full behind what shows less of it, for a file changed by hand.
+  String get _rest => double.parse(_short) == this ? "" : " ($this)";
+}
+
+extension on String {
+  /// It as the file has it, in quotes when it is no plain word.
+  String get _asWord =>
+      RegExp(r"^[\w-]+$").hasMatch(this) ? this : jsonEncode(this);
 }
 
 extension on LegEdit {
   /// What it changes, in the words of the settings of a shot, and as the file
   /// has it where this version of Presentor knows nothing of it.
   String get words => [
-    for (final (label, change, unit) in [
-      ("Starts", start, " s"),
-      ("Lasts", length, " s"),
-      ("Right", aside, " ×"),
-      ("Up", up, " ×"),
-      ("Back", back, " ×"),
-      ("Turn", -turn, "°"),
-      ("Tilt", tilt, "°"),
-      ("Lean", lean, "°"),
-      ("Distance", far - 1, " ×"),
-      ("Lens", lens, "°"),
+    for (final (label, change, unit, saved) in [
+      ("Starts", start, " s", start),
+      ("Lasts", length, " s", length),
+      ("Right", aside, " ×", aside),
+      ("Up", up, " ×", up),
+      ("Back", back, " ×", back),
+      ("Turn", -turn, "°", turn),
+      ("Tilt", tilt, "°", tilt),
+      ("Lean", lean, "°", lean),
+      ("Distance", far - 1, " ×", far),
+      ("Lens", lens, "°", lens),
     ])
-      if (change != 0) "$label ${change > 0 ? "+" : ""}${change._inFull}$unit",
+      if (change != 0)
+        "$label ${change > 0 ? "+" : ""}${change._short}$unit${saved._rest}",
     for (final MapEntry(:key, :value) in unread.entries)
-      "$key ${jsonEncode(value)}",
+      "${key._asWord} ${jsonEncode(value)}",
     if (this == const LegEdit()) "no change",
   ].join(", ");
 }

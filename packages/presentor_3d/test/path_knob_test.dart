@@ -158,7 +158,7 @@ void main() {
       _camera.kind.show(
         const PathEdits().having("gone", const LegEdit(tilt: 3)),
       ),
-      "gone: Tilt +3°",
+      "gone (no longer in the talk): Tilt +3°",
       reason: "A shot the code no longer has only has its id left",
     );
   });
@@ -189,7 +189,10 @@ void main() {
             "gone": {"angle": angle},
           }),
       ],
-      ["gone: angle 9", "gone: angle 50", "gone: angle null"],
+      [
+        for (final angle in [9, 50, null])
+          "gone (no longer in the talk): angle $angle",
+      ],
       reason: "What Presentor does not know yet should read as it was saved",
     );
     expect(
@@ -202,6 +205,71 @@ void main() {
       hasLength(2),
       reason: "A small difference is one too",
     );
+  });
+
+  test("no two versions read the same, whatever their shots are called", () {
+    final ways = {
+      "a": "shore",
+      "b": "pier",
+      "c": "pier",
+      "d": "pier (b)",
+      "e": "boat: Starts +2 s; pier",
+      "f": "gone (no longer in the talk)",
+      "g": 'quay ("b")',
+      "h h": "pier",
+    };
+    final knob = Space("harbour").pathKnob(
+      "ways",
+      ShotPath(_flight.from, [
+        for (final (at, MapEntry(key: id, value: name)) in ways.entries.indexed)
+          ShotLeg(at * 4.0, 4, const Shot.page(), name: name, id: id),
+      ]),
+    );
+    final versions = <Map<String, Object?>>[
+      {},
+      for (final id in [
+        ...ways.keys,
+        ...ways.values.toSet(),
+        "gone",
+        'gone" (no longer in the talk)',
+        "pier (c)",
+        "boat",
+      ])
+        for (final change in <Map<String, Object?>>[
+          {"start": 2},
+          {"start": 2.0000001},
+          {"start": 1e30},
+          {"start": 1e300},
+          {"far": 1.5},
+          {"far": 1.50000001},
+          {"start": 2, "angle": 9},
+          {"start": 2, "angle": "9"},
+          {"start": 2, "angle 9, lamp": 9},
+          {"start": 2, "angle": 9, "lamp": 9},
+          {"start": "2"},
+          {
+            "start": ["2"],
+          },
+          {
+            "start": [2],
+          },
+        ])
+          {id: change},
+      {
+        "b": {"start": 2},
+        "c": {"start": 2},
+      },
+    ];
+    final read = <String, Object>{};
+    for (final version in versions) {
+      final words = knob.describe(version);
+      expect(
+        read[words],
+        isNull,
+        reason: '"$words" should be $version and nothing else',
+      );
+      read[words] = version;
+    }
   });
 
   test("what Presentor knows nothing of stays as it is, also null", () {
