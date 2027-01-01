@@ -572,10 +572,39 @@ A talk can keep its timings in a studio file, `talks/<talk>/studio.db`, which `p
 - Gone, with nothing in their place: `ref.plant`, `ref.payOff` and `deck.threads`; `list.indices`, `list.randomOrNull()`, `list.randomElement()`, `size.mainAxisSize`, `size.crossAxisSize`, `text.titleCase()` and the `InnerShadow` widget. Write the few that a talk uses in the talk.
 - The last `ScriptStep` of a slide carries its `exit`, the part of the script after its last stage block, timed on the clock of the last stage.
 
+### Settings and drawings of your own
+
+Only for code that adds a kind of setting to Studio, draws pictures of its own, or moves a 3D camera. Where you follow the development version, these changed on the way to 1.0.
+
+- **A kind of setting** extends `KnobKind`. When its value is a map of parts that stand on their own, two people can each change another part at the same time and both keep theirs. Say so with `PartsKind`. It takes the place of `hasParts`, and a kind without parts needs nothing:
+
+```dart
+class LampsKind extends KnobKind<Lamps> with PartsKind<Lamps> {
+  const LampsKind();
+
+  @override
+  Lamps load(Object saved) => Lamps.read(saved);
+
+  @override
+  Map<String, Object?> save(Lamps value) => value.strengths;
+
+  @override
+  Widget control(BuildContext context, KnobEdit<Lamps> edit) =>
+      LampsControl(edit);
+}
+```
+
+  Override `meet` too when two parts can be in the way of each other, such as two times that have to follow one another. What it gives back as different becomes a choice in Studio.
+- **A control with blocks on the timeline** implements `TimelineControl`. One without them implements `StudioControl` with its five members.
+- **A drawing that needs some frames** implements `GettingReady`, whose `stepsLeft` tells how many steps are left. An export gives up once that number has not gone down for five minutes, whatever `waitsFor` says.
+- **A drawing that makes a picture of its own** gives it `DrawingFor.scaleOf(context)` dots for a pixel where that is not null, so that an export at twice the size is as sharp.
+- **A camera path that Studio can change** (`Space.pathKnob`) has an `id` on every `ShotLeg`. Without one it is an error when the knob is declared. Changes that were saved without an id stay in the file, and Studio shows them as belonging to no shot.
+
 ### The command line
 
 - `presentor build <talk>` builds for the web, macOS, Windows and Linux. `apk` and `ios` are gone.
 - Every command stops at an option it does not know; some ignored it before.
+- `presentor deck film` of a talk with 3D uses one process unless `--jobs` says otherwise. Its light goes on from frame to frame, so every process has to draw all of them, and more of them take longer.
 - `presentor deck film --output` takes a name that ends in `.mp4` or `.mkv`.
 - `presentor doctor` also reports a talk that does not build.
 - `presentor add <talk>` adds a talk to the folder, and `presentor deck check <talk>` runs lint, checks notes against their plan and draws every stage in one run.
