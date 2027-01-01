@@ -46,10 +46,7 @@ class StudioRows {
 
   static const _keys = ListEquality<Object?>();
 
-  static StudioTable _tableOf(String name) => {
-    ...StudioTable.all,
-    ...StudioTable.library,
-  }.firstWhere((table) => table.name == name);
+  static StudioTable _tableOf(String name) => StudioTable.called(name)!;
 
   static Map<List<Object?>, Map<String, Object?>> _byKey(
     StudioTable table,
@@ -148,13 +145,7 @@ class StudioRows {
   /// conflicts that does not read, in that order, with why ([unreadable]).
   late final List<({StudioTable table, Map<String, Object?> row, String why})>
   unread = [
-    for (final table in <StudioTable>[
-      StudioTable.settings,
-      StudioTable.sounds,
-      StudioTable.clips,
-      StudioTable.notes,
-      StudioTable.conflicts,
-    ])
+    for (final table in StudioTable.all)
       for (final row in rowsOf(table))
         if (unreadable(table, row) case final why?)
           (table: table, row: row, why: why),
