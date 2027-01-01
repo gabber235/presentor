@@ -26,7 +26,6 @@ let
   flutter =
     inputs.flutter-overlay.legacyPackages.${pkgs.stdenv.hostPlatform.system}.versions.${flutterVersion}
       or (throw "flutter-overlay has no Flutter ${flutterVersion}; update it with `devenv update flutter-overlay`.");
-  dartFiles = "$(git ls-files '*.dart')";
 in
 {
   packages = [
