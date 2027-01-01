@@ -336,6 +336,10 @@ jobs:
         if: success() || failure()
         run: dart test
         working-directory: packages/presentor_studio
+      - name: Tests of what several film workers share
+        if: success() || failure()
+        run: flutter test test/shared_work_test.dart
+        working-directory: packages/presentor_test
 
   install:
     name: install like a person (${{ matrix.platform }})

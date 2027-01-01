@@ -126,7 +126,8 @@ class SharedWork {
     try {
       file.lockSync();
       return false;
-    } on FileSystemException {
+    } on FileSystemException catch (error) {
+      if (!error.isHeld) rethrow;
       return true;
     } finally {
       file.closeSync();
@@ -135,4 +136,16 @@ class SharedWork {
 
   /// Writes a file no other worker reads half of.
   void _place(String name, String text) => _file(name).replaceWithString(text);
+}
+
+/// Tells a lock that another process has from one that cannot be had at all.
+extension HeldLock on FileSystemException {
+  /// Whether another process holds the lock that was asked for. Anything else,
+  /// such as a disk that knows no locks, says nothing of that process.
+  bool get isHeld => _heldCodes.contains(osError?.errorCode);
+
+  /// EAGAIN and EACCES of Linux and macOS, and ERROR_LOCK_VIOLATION of Windows.
+  static final _heldCodes = Platform.isWindows
+      ? const {33}
+      : {if (Platform.isMacOS) 35 else 11, 13};
 }

@@ -6,7 +6,8 @@ import "package:presentor_test/src/film_encoder.dart";
 import "package:presentor_test/src/shared_work.dart";
 
 final _dart =
-    "${Platform.environment["FLUTTER_ROOT"]}/bin/cache/dart-sdk/bin/dart";
+    "${Platform.environment["FLUTTER_ROOT"]}/bin/cache/dart-sdk/bin/dart"
+    "${Platform.isWindows ? ".exe" : ""}";
 
 /// Where a script finds the packages of this one.
 String get _packages {
@@ -16,6 +17,19 @@ String get _packages {
     if (folder.path == folder.parent.path) {
       throw StateError("The packages are not there yet: flutter pub get");
     }
+  }
+}
+
+extension on Process {
+  /// Waits until it says that it is ready. Throws what it says instead when it
+  /// ends before that.
+  Future<void> untilReady() async {
+    final wrong = this.stderr.transform(utf8.decoder).join();
+    final lines = this.stdout.transform(utf8.decoder);
+    await for (final text in lines) {
+      if (text.contains("ready")) return;
+    }
+    throw StateError("It never got ready: ${await wrong}");
   }
 }
 
@@ -88,21 +102,20 @@ void main() {
 
   test("a worker that is killed never keeps the lead waiting", () async {
     final script = File("${folder.path}/worker.dart")
-      ..writeAsStringSync("""
+      ..writeAsStringSync(r"""
 import "dart:io";
-void main() {
-  final alive = File("${folder.path}/1.worker").openSync(mode: FileMode.write);
+void main(List<String> arguments) {
+  final folder = arguments.single;
+  final alive = File("$folder/1.worker").openSync(mode: FileMode.write);
   alive.lockSync();
-  File("${folder.path}/a.claim").writeAsStringSync("1");
+  File("$folder/a.claim").writeAsStringSync("1");
   print("ready");
   sleep(const Duration(minutes: 1));
   alive.closeSync();
 }
 """);
-    final worker = await Process.start(_dart, [script.path]);
-    await worker.stdout
-        .transform(utf8.decoder)
-        .firstWhere((text) => text.contains("ready"));
+    final worker = await Process.start(_dart, [script.path, folder.path]);
+    await worker.untilReady();
     final lead = join(0);
 
     expect(lead.result("a"), isNull, reason: "the worker is still at it");
@@ -116,6 +129,27 @@ void main() {
     );
   });
 
+  test("only a lock of another worker shows that it lives", () {
+    FileSystemException failed(int code) =>
+        FileSystemException("lock failed", "1.worker", OSError("", code));
+    final held = switch (Platform.operatingSystem) {
+      "windows" => 33,
+      "macos" => 35,
+      _ => 11,
+    };
+    expect(failed(held).isHeld, isTrue, reason: "another process has it");
+    expect(
+      failed(5).isHeld,
+      isFalse,
+      reason: "a disk that fails should end the run, not be waited for",
+    );
+    expect(
+      const FileSystemException("lock failed").isHeld,
+      isFalse,
+      reason: "nothing says that somebody has it",
+    );
+  });
+
   test("a note that a dead worker never finished is not read", () {
     final lead = join(0)..note(7);
     File("${folder.path}/.1.12-3.part.progress").createSync();
@@ -124,15 +158,15 @@ void main() {
 
   test("how far a run is can be read while a worker writes it", () async {
     final script = File("${folder.path}/writer.dart")
-      ..writeAsStringSync("""
+      ..writeAsStringSync(r"""
 import "dart:io";
 import "package:presentor_test/src/shared_work.dart";
-void main() {
-  final work = SharedWork(Directory("${folder.path}/run"), 1);
+void main(List<String> arguments) {
+  final work = SharedWork(Directory(arguments.single), 1);
   print("ready");
   final since = Stopwatch()..start();
   for (var count = 1000; since.elapsed < const Duration(seconds: 6); count++) {
-    work..note(count)..finish("a", "\$count");
+    work..note(count)..finish("a", "$count");
   }
   work.note(9999999);
 }
@@ -144,15 +178,16 @@ void main() {
     final writer = await Process.start(_dart, [
       "--packages=$_packages",
       script.path,
+      lead.folder.path,
     ]);
-    final wrong = writer.stderr.transform(utf8.decoder).join();
-    await writer.stdout
-        .transform(utf8.decoder)
-        .firstWhere((text) => text.contains("ready"));
+    var isGone = false;
+    final ended = writer.exitCode.whenComplete(() => isGone = true);
+    await writer.untilReady();
 
     var last = 0;
     var reads = 0;
     while (last < 9999999) {
+      final wasGone = isGone;
       final progress = lead.progress;
       expect(
         progress,
@@ -160,6 +195,11 @@ void main() {
         reason: "read $reads should see all of what the worker noted, once",
       );
       last = progress;
+      expect(
+        wasGone && last < 9999999,
+        isFalse,
+        reason: "the writer stopped with ${isGone ? await ended : "nothing"}",
+      );
       if (lead.result("a") case final done?) {
         expect(
           int.tryParse(done),
@@ -170,7 +210,7 @@ void main() {
       reads++;
       if (reads % 100 == 0) await Future<void>.delayed(Duration.zero);
     }
-    expect(await writer.exitCode, 0, reason: await wrong);
+    expect(await ended, 0, reason: "the writer should end well");
   });
 
   test("the stretches of a film hold each of its frames once", () {
