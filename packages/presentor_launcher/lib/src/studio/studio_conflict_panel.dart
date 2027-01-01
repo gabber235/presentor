@@ -78,10 +78,9 @@ class _ConflictPanelState extends State<_ConflictPanel> {
     )) {
       return "Only the current version is available. You can decide later.";
     }
-    return [
-      "There are different edits here.",
-      if (!_studio.playing && !_studio.recording) "Hover to compare.",
-    ].join(" ");
+    if (_studio.recording) return "You can compare versions after recording.";
+    if (_studio.playing) return "Pause to preview the versions.";
+    return "Point to a version or use Tab to preview it.";
   }
 
   @override

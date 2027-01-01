@@ -430,10 +430,19 @@ void main() {
       reason: "each version should have its card",
     );
     expect(
-      find.textContaining("Hover to compare."),
+      find.text("Point to a version or use Tab to preview it."),
       findsOne,
       reason: "the panel should say how to see each",
     );
+    studio.togglePlay();
+    await tester.pump();
+    expect(
+      find.text("Pause to preview the versions."),
+      findsOne,
+      reason: "nothing can be tried while the talk plays",
+    );
+    studio.togglePlay();
+    await tester.pumpAndSettle();
     await press(tester, _choice((VersionOrigin.other, 2)));
     expect(
       [folder.saved("height"), open().length],
@@ -447,6 +456,26 @@ void main() {
       "80.0",
       "90.0",
     ], reason: "undo should open every version again");
+  });
+
+  testWidgets("a recording is not to be stopped to compare versions", (
+    tester,
+  ) async {
+    heights([60, 80]);
+    final studio = await openStudio(tester);
+    expect(
+      await studio.startRecording("One/start"),
+      isTrue,
+      reason: "the microphone should start",
+    );
+    await tester.pump();
+    expect(
+      find.text("You can compare versions after recording."),
+      findsOne,
+      reason: "the choice can wait",
+    );
+    await studio.stopRecording();
+    await tester.pumpAndSettle();
   });
 
   testWidgets("a choice that removes a sound says first what goes with it", (
