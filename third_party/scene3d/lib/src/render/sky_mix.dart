@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:scene_core/src/base/foundation.dart' show listEquals;
 import 'package:scene3d/src/material/environment.dart';
 import 'package:scene3d/src/render/env_prefilter.dart';
 import 'package:scene3d/src/render/frame_transients.dart';
