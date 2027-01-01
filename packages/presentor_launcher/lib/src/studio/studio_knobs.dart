@@ -4,7 +4,7 @@ part of "studio_controller.dart";
 /// a handle until it is let go, given up on, or goes away. The studio has one
 /// at a time and is the only one to begin and end it.
 class _KnobChange {
-  _KnobChange(this.host, this.knobs, this.start, this.seen);
+  _KnobChange(this.host, this.knobs, this.start, this.seen, this.rules);
 
   /// The control or handle that makes it.
   final Object host;
@@ -14,6 +14,10 @@ class _KnobChange {
 
   /// The talk as it was when the change began.
   final SeenTalk seen;
+
+  /// How the parts of each knob that has any meet those of someone else, as it
+  /// was for the slide on which the change began.
+  final Map<Knob<Object>, PartsRule> rules;
 
   /// The knobs that are changed: what another process writes to the others
   /// in the meantime stays.
@@ -130,7 +134,11 @@ extension StudioKnobs on StudioController {
     if (_knobChange?.host == host) return;
     _keepKnobs();
     look(null);
-    _knobChange = _KnobChange(host, knobs, _valuesIn(_saved, knobs), seen);
+    _knobChange = _KnobChange(host, knobs, _valuesIn(_saved, knobs), seen, {
+      for (final knob in knobs)
+        if (knob.kind case final PartsKind<Object> kind)
+          knob: kind.ruleIn(slideData?.signals.read),
+    });
     cancelGesture = () {
       _endKnobs(host, keep: false);
       _givenUp = host;
@@ -175,7 +183,13 @@ extension StudioKnobs on StudioController {
           _same(change.now.savedOf(knob), code.savedOf(knob))
               ? null
               : change.now.savedOf(knob),
-          parts: _partsOf(knob, code.savedOf(knob)),
+          parts: switch ((change.rules[knob], code.savedOf(knob))) {
+            (final rule?, final Map<String, Object?> parts) => SettingParts(
+              parts,
+              rule: rule,
+            ),
+            _ => null,
+          },
         ),
     ];
     _tryKnobs();
@@ -186,29 +200,20 @@ extension StudioKnobs on StudioController {
     _notify();
   }
 
-  /// The parts of [knob], which its code has as [coded], or null where it has
-  /// none.
-  static SettingParts? _partsOf(Knob<Object> knob, Object coded) =>
-      switch ((knob.kind, coded)) {
-        (final PartsKind<Object> kind, final Map<String, Object?> code) =>
-          SettingParts(code, meet: kind.meet),
-        _ => null,
-      };
-
   /// What [change] and whoever saved another value of [knob] meanwhile make
   /// of it, as long as it goes on.
   Object _metOf(_KnobChange change, Knob<Object> knob) {
     final mine = change.now.savedOf(knob);
     final was = change.start.savedOf(knob);
     final theirs = _valuesIn(_saved, [knob]).savedOf(knob);
-    return switch ((knob.kind, was, mine, theirs)) {
+    return switch ((change.rules[knob], was, mine, theirs)) {
       (
-        final PartsKind<Object> kind,
+        final rule?,
         final Map<String, Object?> was,
         final Map<String, Object?> ours,
         final Map<String, Object?> theirs,
       ) =>
-        kind.meet(was, ours, theirs).ours,
+        rule.meet(was, ours, theirs).ours,
       _ => mine,
     };
   }

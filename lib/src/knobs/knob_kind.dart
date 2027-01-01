@@ -96,17 +96,15 @@ mixin PartsKind<T extends Object> on KnobKind<T> {
   @override
   Map<String, Object?> save(T value);
 
-  /// What [ours] and [theirs], which two people made of [was] at the same time,
-  /// hold together, all as [save] gives them. Where the two differ, a person
-  /// has to choose one of them.
+  /// What two people who change it at the same time make of it together, for a
+  /// change that begins while the slide shows what [read] gives, or null while
+  /// there is no slide.
   ///
-  /// Override it where two parts can be in the way of each other, so that what
-  /// the value does is never something nobody asked for.
-  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
-    Map<String, Object?> was,
-    Map<String, Object?> ours,
-    Map<String, Object?> theirs,
-  ) => meetParts(was, ours, theirs);
+  /// Give a [PartsRule] of your own where two parts can be in the way of each
+  /// other. It is asked for before the change, and goes with it to what writes
+  /// the file, so have it hold what it needs of the slide as plain numbers and
+  /// text.
+  PartsRule ruleIn(SignalReader? read) => const PartsRule();
 }
 
 /// A number from [min] to [max], with a slider where it has both.

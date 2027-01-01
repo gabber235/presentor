@@ -506,7 +506,7 @@ class StudioRows {
   }
 
   /// What [edit] of a setting of several parts and whoever wrote [held]
-  /// meanwhile made of it, as its parts meet ([SettingParts.meet]), or null
+  /// meanwhile made of it, as its parts meet ([SettingParts.rule]), or null
   /// where it holds what was there when the edit was made, or has no parts.
   static ({Map<String, Object?>? ours, Map<String, Object?>? theirs})? _partsOf(
     RowEdit edit,
@@ -530,7 +530,7 @@ class StudioRows {
       partsIn(held),
     );
     if (before == null || mine == null || other == null) return null;
-    final met = known.meet(before, mine, other);
+    final met = known.rule.meet(before, mine, other);
     Map<String, Object?>? rowOf(Map<String, Object?> parts) =>
         _equality.equals(parts, code)
         ? null

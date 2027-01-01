@@ -1132,12 +1132,17 @@ class StudioController extends ChangeNotifier {
   /// was recorded for, in place of its voice ([StudioVoiceRecorder.stop]).
   Future<StudioClip?> stopRecording() => _voice.stop();
 
-  /// Whether the studio can be left without losing anything that needs a
-  /// decision first: edits of a performance that could not be saved. When it
-  /// is not, [takes] ask for that decision ([StudioTakes.asksToSettle]). What
-  /// is still being typed is kept first.
+  /// Whether the studio can be left without losing anything the presenter does
+  /// not know of. What is still being typed or dragged is kept first. When that
+  /// cannot be written, [error] says so, and the next time it can be left.
+  /// Edits of a performance that could not be saved need a decision, for which
+  /// [takes] ask ([StudioTakes.asksToSettle]).
   Future<bool> settle() async {
+    final failures = _writeFailures;
     _keepTyped();
+    _keepKnobs();
+    await _sent();
+    if (_writeFailures != failures) return false;
     return await takes?.settle() ?? true;
   }
 

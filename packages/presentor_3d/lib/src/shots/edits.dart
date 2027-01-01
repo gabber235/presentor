@@ -164,6 +164,19 @@ class PathEdits {
   /// Creates the changes [byId]; without any the path stays as it is.
   const PathEdits([@internal this.byId = const {}]);
 
+  /// Reads what [toJson] gave. Throws a [FormatException] for anything else.
+  @internal
+  factory PathEdits.fromJson(Object saved) => switch (saved) {
+    final Map<Object?, Object?> all => PathEdits({
+      for (final MapEntry(:key, :value) in all.entries)
+        "$key": switch (value) {
+          final Map<Object?, Object?> one => LegEdit.fromJson(one),
+          _ => throw FormatException("Can't read the change of $key"),
+        },
+    }),
+    _ => throw const FormatException("Can't read the camera changes"),
+  };
+
   /// The change of each shot that is changed, by its id.
   @internal
   final Map<String, LegEdit> byId;
@@ -171,6 +184,12 @@ class PathEdits {
   /// The change of the shot with [id].
   @internal
   LegEdit of(String id) => byId[id] ?? const LegEdit();
+
+  /// The change of each shot, by its id.
+  @internal
+  Map<String, Object?> toJson() => {
+    for (final MapEntry(:key, :value) in byId.entries) key: value.toJson(),
+  };
 
   /// These changes with [edit] for the shot with [id].
   @internal

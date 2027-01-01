@@ -203,52 +203,76 @@ class RowVersions {
 /// stays, and how two changes of it meet.
 @immutable
 class SettingParts {
-  /// Parts that are [code] without a row, and that [meet].
-  const SettingParts(this.code, {this.meet = meetParts});
+  /// Parts that are [code] without a row, and that meet by [rule].
+  const SettingParts(this.code, {this.rule = const PartsRule()});
 
   /// What the code has of them, which the setting holds without a row.
   final Map<String, Object?> code;
 
-  /// What two people made of parts that both had: the same where what both did
-  /// goes together, and else the two to choose from.
-  final ({Map<String, Object?> ours, Map<String, Object?> theirs}) Function(
-    Map<String, Object?> was,
-    Map<String, Object?> ours,
-    Map<String, Object?> theirs,
-  )
-  meet;
+  /// What two people who changed them at the same time made of them.
+  final PartsRule rule;
 
   @override
   bool operator ==(Object other) =>
       other is SettingParts &&
-      other.meet == meet &&
+      other.rule == rule &&
       const DeepCollectionEquality().equals(other.code, code);
 
   @override
   int get hashCode =>
-      Object.hash(meet, const DeepCollectionEquality().hash(code));
+      Object.hash(rule, const DeepCollectionEquality().hash(code));
 }
 
-/// What two people made of a setting of several parts, each by a key that
-/// stays, that both had as [was]: a part only one of them changed is in both
-/// [ours] and [theirs], so these differ only in what both changed.
-({Map<String, Object?> ours, Map<String, Object?> theirs}) meetParts(
-  Map<String, Object?> was,
-  Map<String, Object?> ours,
-  Map<String, Object?> theirs,
-) {
-  const same = DeepCollectionEquality();
-  final mine = <String, Object?>{};
-  final other = <String, Object?>{};
-  for (final key in {...theirs.keys, ...ours.keys}) {
-    final (before, a, b) = (was[key], ours[key], theirs[key]);
-    final isTheirs = same.equals(a, before);
-    final isOurs = same.equals(b, before);
-    mine[key] = isTheirs ? b : a;
-    other[key] = isOurs ? a : b;
+/// How two changes of a setting of several parts meet, when two people made
+/// them at the same time.
+///
+/// It goes along with an edit to whatever writes the file, which Studio does
+/// on another isolate. So a rule that needs to know something holds just that,
+/// as numbers, text and lists and maps of them, and never something of the
+/// slide, such as a widget, a signal or a function.
+@immutable
+class PartsRule {
+  /// The rule of parts that stand on their own.
+  const PartsRule();
+
+  /// What two people made of parts that both had as [was]: a part only one of
+  /// them changed is in both [ours] and [theirs], so these differ only in what
+  /// both changed. Where they differ, a person has to choose one of them.
+  ///
+  /// Override it where two parts can be in the way of each other, so that what
+  /// the value does is never something nobody asked for.
+  ({Map<String, Object?> ours, Map<String, Object?> theirs}) meet(
+    Map<String, Object?> was,
+    Map<String, Object?> ours,
+    Map<String, Object?> theirs,
+  ) {
+    const same = DeepCollectionEquality();
+    final mine = <String, Object?>{};
+    final other = <String, Object?>{};
+    for (final key in {...theirs.keys, ...ours.keys}) {
+      final [before, a, b] = [
+        for (final parts in [was, ours, theirs])
+          if (parts.containsKey(key)) parts[key] else _none,
+      ];
+      final isTheirs = same.equals(a, before);
+      final isOurs = same.equals(b, before);
+      mine[key] = isTheirs ? b : a;
+      other[key] = isOurs ? a : b;
+    }
+    bool isNone(String key, Object? part) => identical(part, _none);
+    return (
+      ours: mine..removeWhere(isNone),
+      theirs: other..removeWhere(isNone),
+    );
   }
-  return (
-    ours: mine..removeWhere((_, part) => part == null),
-    theirs: other..removeWhere((_, part) => part == null),
-  );
+
+  /// What a part is that a side does not have, which is something else than a
+  /// part that is null.
+  static const _none = Object();
+
+  @override
+  bool operator ==(Object other) => other.runtimeType == runtimeType;
+
+  @override
+  int get hashCode => runtimeType.hashCode;
 }

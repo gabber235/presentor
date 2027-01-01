@@ -189,6 +189,11 @@ class ShotPath {
   @internal
   List<String?> get ids => [startId, for (final leg in legs) leg.id];
 
+  /// Whether it goes along the same shots as [other], by their ids, so that it
+  /// is the same path at another moment.
+  @internal
+  bool hasShotsOf(ShotPath other) => listEquals(ids, other.ids);
+
   /// Throws an [ArgumentError] when a leg has no [ShotLeg.id], which a path
   /// that Studio can change needs.
   @internal
