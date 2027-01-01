@@ -208,8 +208,7 @@ jobs:
         include:
           - platform: macos
             os: macos-latest
-            # The scripts of CI, which their test runs, need a newer bash than macOS has.
-            tools: brew install ffmpeg bash
+            tools: brew install ffmpeg
           - platform: windows
             os: windows-latest
             tools: choco install ffmpeg --no-progress -y
