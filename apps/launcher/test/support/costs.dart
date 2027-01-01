@@ -212,7 +212,11 @@ void testCosts(Map<String, Deck> talks) {
       last,
       reason: "Starting late in a deck should not build the slides before",
     );
-    expect(aroundAfterResuming, aroundLastResumed);
+    expect(
+      aroundAfterResuming,
+      aroundLastResumed,
+      reason: "Starting late should leave nothing of earlier slides on stage",
+    );
   });
 
   testWidgets("a long presentation asks for no frames while it waits", (

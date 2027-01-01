@@ -185,7 +185,11 @@ void main() {
       theirs: [RowEdit.cell(_size, null)],
       mine: [RowEdit.cell(_size, 3)],
     );
-    expect(applied.rows.conflicts.single.versions.last, isNull);
+    expect(
+      applied.rows.conflicts.single.versions.last,
+      isNull,
+      reason: "Going back to the default is what someone else chose",
+    );
   });
 
   test("a third value stays beside the two there were to choose from", () {

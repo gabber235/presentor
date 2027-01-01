@@ -88,10 +88,7 @@ class _Naming {
       staged.deleteSync(recursive: true);
     }
     Directory("third_party/scene3d").deleteSync(recursive: true);
-    // The folders of the platforms link to the pub cache, which others share.
-    for (final entry in Directory(
-      "packages/presentor_3d",
-    ).listSync(recursive: true, followLinks: false)) {
+    for (final entry in _ownFiles("packages/presentor_3d")) {
       if (entry is File && _isSource(entry.path)) {
         entry.writeAsStringSync(_renamed(entry.readAsStringSync()));
       }
@@ -107,6 +104,11 @@ class _Naming {
       ),
     );
   }
+
+  /// Everything in [folder], without what it links to, such as the pub cache
+  /// that other projects share.
+  List<FileSystemEntity> _ownFiles(String folder) =>
+      Directory(folder).listSync(recursive: true, followLinks: false);
 
   void _checkNames() {
     for (final MapEntry(key: old, value: name) in names.entries) {

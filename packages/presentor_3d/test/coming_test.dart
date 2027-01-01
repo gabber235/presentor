@@ -88,8 +88,12 @@ void main() {
         await tester.runAsync(() => Future<void>.delayed(60.ms));
         await tester.pump(100.ms);
       }
-      tester.takeException();
     }
+
+    final wrong = <String>[];
+    final report = FlutterError.onError;
+    FlutterError.onError = (details) => wrong.add("${details.exception}");
+    addTearDown(() => FlutterError.onError = report);
 
     await rest();
     expect(space().isWarm, isTrue, reason: "The box should be there");
@@ -116,5 +120,14 @@ void main() {
     presentor.jumpTo(const PresentationPosition(2));
     await rest();
     expect(space().error, isNotNull, reason: "Now the model is needed");
+    FlutterError.onError = report;
+    expect(
+      wrong,
+      unorderedEquals([
+        for (final model in ["one", "two", "three"])
+          contains("models/no_$model.glb"),
+      ]),
+      reason: "Each model that is not there is told of once, and nothing else",
+    );
   });
 }
