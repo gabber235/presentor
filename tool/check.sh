@@ -12,8 +12,7 @@
 #            counts
 #   --list   only tell what would run
 #
-# The parts run side by side, as many as the cores carry; CHECK_JOBS sets another
-# number.
+# The parts run side by side, the longest first; CHECK_JOBS sets how many at once.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -29,7 +28,7 @@ done
 
 logs=build/check
 mkdir -p "$logs"
-find "$logs" -type f -delete
+find "$logs" -mindepth 1 -delete
 all_tests=$logs/all_tests
 tests=$logs/tests
 git ls-files --cached --others --exclude-standard -- '*_test.dart' ':!third_party' |
@@ -48,25 +47,29 @@ fi
 
 space_flags=(--enable-impeller --enable-flutter-gpu)
 
-# The command of a part, which starts with the folder it runs in.
-parts=() commands=()
+# A part, by about how long it takes, its name, the folder it runs in and its
+# command.
+parts=() commands=() lengths=()
 part() {
-  parts+=("$1")
-  shift
+  lengths+=("$1")
+  parts+=("$2")
+  shift 2
   commands+=("$(printf '%q ' "$@")")
 }
 
 # The tests of one package, by name when only some of them are affected.
 package_part() {
-  local dir=$1 name=$2 tool=flutter flags=(--no-pub)
+  local dir=$1 name=$2 tool=flutter flags=(--no-pub) length
   shift 2
   local wanted=() count
   while read -r file; do wanted+=("${file#"$dir"/}"); done < <(tests_of "$dir" "$tests")
   ((${#wanted[@]})) || return 0
   count=$(tests_of "$dir" "$all_tests" | wc -l)
   grep -q "sdk: flutter" "$dir/pubspec.yaml" || { tool=dart flags=(); }
+  length=${#wanted[@]}
+  if [[ "$*" == *--enable-flutter-gpu* ]]; then length=$((length * 20)); fi
   if ((${#wanted[@]} == count)); then wanted=(); fi
-  part "$name" "$dir" "$tool" test "${flags[@]}" --reporter failures-only "$@" "${wanted[@]}"
+  part "$length" "$name" "$dir" "$tool" test "${flags[@]}" --reporter failures-only "$@" "${wanted[@]}"
 }
 
 packages=$(echo .; sed -n '/^workspace:/,/^[^ ]/p' pubspec.yaml | sed -nE 's/^  - ([^ ]+)$/\1/p')
@@ -81,9 +84,9 @@ mapfile -t dart_files < <(while read -r file; do
   if [[ $file == *.dart && -f $file ]]; then echo "$file"; fi
 done <"$logs/changed")
 if ((${#dart_files[@]})); then
-  part format . dart format --output=none --set-exit-if-changed "${dart_files[@]}"
+  part 20 format . dart format --output=none --set-exit-if-changed "${dart_files[@]}"
 fi
-if [[ -s $logs/changed ]]; then part analyze . flutter analyze --no-pub; fi
+if [[ -s $logs/changed ]]; then part 30 analyze . flutter analyze --no-pub; fi
 for dir in $packages; do
   name=${dir//\//_}
   [[ $dir == . ]] && name=presentor
@@ -97,9 +100,13 @@ for dir in $packages; do
   fi
 done
 
+mapfile -t order < <(
+  for at in "${!parts[@]}"; do echo "${lengths[at]} $at"; done | sort -rn | cut -d' ' -f2
+)
+
 echo "$(wc -l <"$tests" | tr -d ' ') of $(wc -l <"$all_tests" | tr -d ' ') test files, ${#parts[@]} parts"
 if $list; then
-  for at in "${!parts[@]}"; do echo "  ${parts[at]}: ${commands[at]}"; done
+  for at in "${order[@]}"; do echo "  ${parts[at]}: ${commands[at]}"; done
   exit
 fi
 
@@ -110,23 +117,35 @@ flutter pub get --enforce-lockfile >"$logs/packages.log" 2>&1 || {
 }
 
 run_part() {
-  local name=$1 began=$SECONDS folder
+  local name=$1 folder busy=''
   eval "set -- $2"
   folder=$1
   shift
+  # Two test runs of one package write the same build folder.
+  if [[ $2 == test ]]; then
+    busy=$logs/busy-${folder//\//_}
+    until mkdir "$busy" 2>/dev/null; do sleep 0.5; done
+  fi
+  run_command "$name" "$folder" "$@"
+  if [[ -n $busy ]]; then rmdir "$busy"; fi
+}
+
+run_command() {
+  local name=$1 folder=$2 began=$SECONDS
+  shift 2
   if (cd "$folder" && "$@") >"$logs/$name.log" 2>&1; then
     printf 'ok      %-28s %4ds\n' "$name" $((SECONDS - began))
     return
   fi
-  printf 'FAILED  %-28s %4ds  %s\n' "$name" $((SECONDS - began)) "$logs/$name.log"
   touch "$logs/$name.failed"
-  tail -n "${CHECK_LINES:-15}" "$logs/$name.log" | sed 's/^/        /'
+  printf 'FAILED  %-28s %4ds  %s\n%s\n' "$name" $((SECONDS - began)) "$logs/$name.log" \
+    "$(tail -n 15 "$logs/$name.log" | sed 's/^/        /')"
 }
 
 cores=$(getconf _NPROCESSORS_ONLN)
 jobs=${CHECK_JOBS:-$((cores / 4 > 1 ? cores / 4 : 1))}
 running=0
-for at in "${!parts[@]}"; do
+for at in "${order[@]}"; do
   if ((running >= jobs)); then
     wait -n || true
     running=$((running - 1))

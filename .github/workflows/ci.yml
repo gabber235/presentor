@@ -99,7 +99,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - uses: ./.github/actions/build-hooks
         with:
-          of: launcher
+          keep: true
       - name: Tests
         run: flutter test --enable-impeller --enable-flutter-gpu --tags '${{ matrix.tag }} && space' --total-shards ${{ matrix.shards }} --shard-index ${{ matrix.shard }}
         working-directory: apps/launcher
@@ -128,8 +128,6 @@ jobs:
       - uses: ./.github/actions/flutter-pinned
       - run: flutter pub get --enforce-lockfile
       - uses: ./.github/actions/build-hooks
-        with:
-          of: presentor_3d
       - name: ffmpeg, which the film test makes a film with
         if: matrix.part == 'film'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -153,8 +151,6 @@ jobs:
       - uses: ./.github/actions/flutter-pinned
       - run: flutter pub get --enforce-lockfile
       - uses: ./.github/actions/build-hooks
-        with:
-          of: presentor_3d_example
       - run: flutter test --enable-impeller --enable-flutter-gpu
         working-directory: packages/presentor_3d/example
 
@@ -175,7 +171,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - uses: ./.github/actions/build-hooks
         with:
-          of: launcher
+          keep: true
           target: app
       - name: Build the video launcher and check startup before installing media support
         timeout-minutes: 12
@@ -212,10 +208,11 @@ jobs:
         include:
           - platform: macos
             os: macos-latest
-            ffmpeg: brew install ffmpeg
+            # The scripts of CI, which their test runs, need a newer bash than macOS has.
+            tools: brew install ffmpeg bash
           - platform: windows
             os: windows-latest
-            ffmpeg: choco install ffmpeg --no-progress -y
+            tools: choco install ffmpeg --no-progress -y
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -224,7 +221,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/flutter-pinned
-      - run: ${{ matrix.ffmpeg }}
+      - run: ${{ matrix.tools }}
       - run: flutter pub get --enforce-lockfile
       - name: Command line tests
         run: dart test
@@ -273,6 +270,7 @@ jobs:
         with:
           of: presentor_tour
           target: app
+          keep: true
       - name: Build the tour with presentor build
         run: dart run packages/presentor_cli/bin/presentor.dart build presentor_tour
       - name: Start it and wait for a slide
@@ -323,7 +321,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - uses: ./.github/actions/build-hooks
         with:
-          of: launcher
+          keep: true
           target: web
       - run: flutter build web
         working-directory: apps/launcher
@@ -359,8 +357,6 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - if: matrix.packages == 'launcher'
         uses: ./.github/actions/build-hooks
-        with:
-          of: presentor_launcher
       - name: ffmpeg, which the studio clip and film audio tests make and measure audio with
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Tests of every package
@@ -391,7 +387,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - uses: ./.github/actions/build-hooks
         with:
-          of: launcher
+          keep: true
       - name: Tests
         run: flutter test --exclude-tags 'guard || space'
         working-directory: apps/launcher
@@ -418,7 +414,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - uses: ./.github/actions/build-hooks
         with:
-          of: launcher
+          keep: true
       - run: flutter test --tags guard --exclude-tags space --total-shards 2 --shard-index ${{ matrix.shard }}
         working-directory: apps/launcher
 
@@ -467,8 +463,6 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - if: matrix.talk.flags != ''
         uses: ./.github/actions/build-hooks
-        with:
-          of: ${{ matrix.talk.name }}
       - name: Tests
         env:
           DIRS: ${{ matrix.talk.dirs }}

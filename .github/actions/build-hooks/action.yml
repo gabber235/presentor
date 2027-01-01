@@ -2,24 +2,45 @@ name: Build hooks
 description: What the build hooks of the packages made in an earlier job, such as the shaders of the 3D engine and the sound library, which take minutes to compile. Comes after pub get, in every job that builds or tests the launcher or what draws 3D.
 inputs:
   of:
-    description: The package the job builds or tests, since each runs the hooks of its own dependencies
-    required: true
+    description: The app whose hooks they are. The launcher has those of every package
+    default: launcher
   target:
-    description: What it is built for, when that is no test
+    description: What the hooks build for, test, app or web
     default: test
+  keep:
+    description: Whether this job keeps what it made, true for a job of the app itself
+    default: "false"
 runs:
   using: composite
   steps:
+    - id: entry
+      shell: bash
+      env:
+        PARTS: ${{ inputs.of }}-${{ inputs.target }}-${{ runner.os }}-${{ hashFiles('.flutter-version') }}
+      run: |
+        echo "start=hooks-$PARTS-" >> "$GITHUB_OUTPUT"
+        {
+          echo "paths<<END"
+          echo ".dart_tool/hooks_runner"
+          echo "build/standalone/*/.dart_tool/hooks_runner"
+          echo "packages/presentor_3d/flutter_scene_generated"
+          echo "$PUB_CACHE/hosted/pub.dev/flutter_scene-*/flutter_scene_generated"
+          echo "END"
+        } >> "$GITHUB_OUTPUT"
+
     # An old file is built anew and never used: the hook runner keeps a hash of
     # the content of every source and every output, and the 3D engine stamps each
     # shader with its compiler and the content of its sources. Both stand in one
     # entry, since the runner does not know the shaders are its output.
-    - uses: actions/cache@v4
+    - if: inputs.keep == 'true'
+      uses: actions/cache@v4
       with:
-        path: |
-          .dart_tool/hooks_runner
-          build/standalone/*/.dart_tool/hooks_runner
-          packages/presentor_3d/flutter_scene_generated
-          ${{ env.PUB_CACHE }}/hosted/pub.dev/flutter_scene-*/flutter_scene_generated
-        key: hooks-${{ inputs.of }}-${{ inputs.target }}-${{ runner.os }}-${{ hashFiles('.flutter-version') }}-${{ hashFiles('pubspec.lock', 'third_party/scene3d/**', 'packages/presentor_3d/shaders/**', 'packages/presentor_3d/hook/**') }}
-        restore-keys: hooks-${{ inputs.of }}-${{ inputs.target }}-${{ runner.os }}-${{ hashFiles('.flutter-version') }}-
+        path: ${{ steps.entry.outputs.paths }}
+        key: ${{ steps.entry.outputs.start }}${{ hashFiles('pubspec.lock', 'third_party/scene3d/**', 'packages/presentor_3d/shaders/**', 'packages/presentor_3d/hook/**') }}
+        restore-keys: ${{ steps.entry.outputs.start }}
+    - if: inputs.keep != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.entry.outputs.paths }}
+        key: ${{ steps.entry.outputs.start }}${{ hashFiles('pubspec.lock', 'third_party/scene3d/**', 'packages/presentor_3d/shaders/**', 'packages/presentor_3d/hook/**') }}
+        restore-keys: ${{ steps.entry.outputs.start }}

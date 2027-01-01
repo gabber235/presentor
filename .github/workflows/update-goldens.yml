@@ -33,7 +33,7 @@ jobs:
 
       - uses: ./.github/actions/build-hooks
         with:
-          of: launcher
+          keep: true
 
       - name: Draw goldens
         run: |
