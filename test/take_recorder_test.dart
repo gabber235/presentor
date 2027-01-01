@@ -1211,6 +1211,96 @@ void main() {
     }
   });
 
+  test("a replay shows each award the face the room saw", () async {
+    const red = Player(
+      "Red",
+      id: "red",
+      color: Color(0xFFFF0000),
+      faces: [AssetImage("red one"), AssetImage("red two")],
+    );
+    const blue = Player(
+      "Blue",
+      id: "blue",
+      color: Color(0xFF0000FF),
+      faces: [
+        AssetImage("blue one"),
+        AssetImage("blue two"),
+        AssetImage("blue three"),
+      ],
+    );
+    const plain = Player("Plain", id: "plain", color: Color(0xFF00FF00));
+    final deck = Deck(
+      title: "Quiz",
+      extensions: const [
+        Quiz(players: [red, blue, plain]),
+      ],
+      slides: [
+        for (final id in ["one", "two", "three", "four"])
+          BigTextSlide(id: id, text: "Question").withQuestion(const Question()),
+      ],
+    );
+    final show = _Show(slides: deck.slides);
+    final signals = show.presentor.signals;
+    final keeper = ScoreKeeper(
+      players: Quiz.of(deck)!.players,
+      slides: deck.slides,
+    );
+    addTearDown(keeper.attach(signals));
+    final live = <(Duration, AwardId?, ImageProvider?)>[];
+    await show.run(() async {
+      for (final (slide, player, isAwarded) in [
+        ("one", red, true),
+        ("one", blue, true),
+        ("one", plain, true),
+        ("two", red, true),
+        ("two", blue, true),
+        ("one", red, false),
+        ("three", red, true),
+        ("three", blue, true),
+        ("four", red, true),
+        ("four", blue, true),
+      ]) {
+        show.presentor.scripts.play(toggleAnswer(slide, player));
+        await show.play(200.ms);
+        if (isAwarded) {
+          final shown = signals.read(quizCelebrations).last.celebration;
+          live.add((show.recorder.elapsed, shown.award, shown.face));
+        }
+        await show.play(celebrationLength);
+      }
+    }, sources: [TakeScores(keeper, presentor: show.presentor)]);
+
+    final take = ResolvedTake(show.memory.take);
+    expect(
+      [for (final (_, _, face) in live) (face as AssetImage?)?.assetName],
+      [
+        "red one",
+        "blue one",
+        null,
+        "red two",
+        "blue two",
+        "red two",
+        "blue three",
+        "red one",
+        "blue one",
+      ],
+      reason: "the room should see the next face for each award a player holds",
+    );
+    expect(
+      [
+        for (final (at, _, _) in live)
+          for (final item in TakeScores.celebrationsAt(
+            take,
+            at,
+            TakeScores.at(take, at, deck),
+          ))
+            (at, item.celebration.award, item.celebration.face),
+      ],
+      live,
+      reason: "the replay should celebrate the same award with the same face",
+    );
+  });
+
   test("decisions of scripts are recorded once and cut ones cancelled", () {
     withClock(Clock.fixed(DateTime.utc(2026)), () {
       final show = _Show();
