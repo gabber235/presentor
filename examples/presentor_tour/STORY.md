@@ -129,10 +129,10 @@ Every step names what is said (presenter notes only; the film is silent and ever
 #### 6 The agent can see (about 14 s)
 
 1. **Say:** Your agent doesn't guess how it looks. It films every slide.
-   **Show:** The heading retypes "It sees". A strip of frames from the slide fans out across the room (what `presentor deck shoot --film` makes); the agent logos pop in at its left and the sun, now a focus light, slides along the frames.
+   **Show:** The heading retypes "It sees". A strip of frames from the slide fans out across the room (what `presentor film` makes); the agent logos pop in at its left and the sun, now a focus light, slides along the frames.
    **Until the next click:** Loop: the light sweeps the strip slowly.
 2. **Say:** It finds what's wrong, and fixes it.
-   **Show:** The light stops on one frame and the strip zooms to it: a label sits half behind the planet and its outline turns tangerine (what `presentor deck lint` finds). The tile caret nudges a value; the label glides clear and the outline turns mint. The strip zooms back out.
+   **Show:** The light stops on one frame and the strip zooms to it: a label sits half behind the planet and its outline turns tangerine (what `presentor check` finds). The tile caret nudges a value; the label glides clear and the outline turns mint. The strip zooms back out.
    **Until the next click:** Hold.
 
 **Into scene 7:** The strip folds back into one frame, the window, which rises and grows into an audience screen on the right; the back card slides in from where it waited and becomes the presenter window on the left.
@@ -169,7 +169,7 @@ Every step names what is said (presenter notes only; the film is silent and ever
 | 3 Code that moves | Code defined slides, live slide in a card, edits that land without a restart, `Deck(colors: ...)` presets |
 | 4 Actors between slides | Actors across page turns, slots and `Room`, behaviours that run on, staged focus, `TilePlanet` |
 | 5 Every look | The style picker: `SlideColors` presets, light and dark, sky and paper |
-| 6 The agent can see | `presentor deck shoot` and `lint`, headless rendering for agents |
+| 6 The agent can see | `presentor shoot` and `check`, headless rendering for agents |
 | 7 On stage and on paper | Presenter window with notes and clock, web and desktop builds, handouts, `PresentorCredit` |
 | 8 One line | `presentor create` through `SETUP.md`, `ClosingSlide` |
 
@@ -205,4 +205,4 @@ A fresh reviewer read the brief and Spine A only. What changed and what stays:
 
 - A camera flight around the planet between scenes (the best part of Spine B).
 - A golden test frame flipping against its stored image in scene 6.
-- Rehearsal timings from `presentor rehearsals` shown in the presenter window.
+- Rehearsal timings from `presentor list` shown in the presenter window.

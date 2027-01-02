@@ -10,8 +10,8 @@ extension DeckLint on Deck {
   /// Adds a test for every slide of this deck in each theme, which fails on
   /// any lint problem while a stage rests ([TakeLint.lint]): text covered,
   /// cut off or too faint, a box its content overflows. Warnings do not
-  /// fail it; look at them with `deck lint`. A box that overflows only
-  /// while a stage animates is not judged here either, `deck lint --during`
+  /// fail it; look at them with `presentor check`. A box that overflows only
+  /// while a stage animates is not judged here either, `presentor check`
   /// is the tool for it.
   void testLintAtRest() {
     for (final brightness in Brightness.values) {

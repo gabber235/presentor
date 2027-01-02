@@ -17,7 +17,7 @@ With the optional devenv shell (`devenv shell`), the pinned Flutter and these co
 
 - **After a change**, run `check changed`: formatting, analysis and the tests the change can affect, found through the imports, in one short result. `check changed --list` only tells what would run. Run `check` before the change goes to review.
 - **Golden images** are redrawn on CI for the pushed branch (the `goldens` devenv script or the `update goldens` label on a pull request), never by hand: they only match on Linux.
-- **Before saying a slide looks right**, render it with `presentor deck shoot` and look at the picture.
+- **Before saying a slide looks right**, render it with `presentor shoot` and look at the picture.
 
 ## Code rules
 

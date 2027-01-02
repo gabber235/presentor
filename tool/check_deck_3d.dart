@@ -1,6 +1,6 @@
-/// Makes a talks folder and draws a small slide with 3D there with `presentor
-/// deck`, as an agent does on this computer. It says what is wrong: a picture that is empty or differs the
-/// second time, a film without sound, an app that shows a window or comes to
+/// Makes a talks folder, checks its talk and draws a small slide with 3D there
+/// with `presentor`, as an agent does on this computer. It says what is wrong: a
+/// new talk with a problem, a picture that is empty or differs the second time, a film without sound, an app that shows a window or comes to
 /// the front, or one that stays when it has to end.
 ///
 ///     dart run tool/check_deck_3d.dart <folder for the pictures> [card]
@@ -72,21 +72,21 @@ Future<void> main(List<String> arguments) async {
   final watch = _Watch()..start();
   final problems = <String>[];
 
-  Future<String> deck(List<String> asked) async {
-    final result = await _presentor(root, ["deck", ...asked], talks);
+  Future<String> run(List<String> asked) async {
+    final result = await _presentor(root, asked, talks);
     final said = "${result.stdout}${result.stderr}";
-    stdout.writeln("deck ${asked.join(" ")}\n$said");
-    if (result.exitCode != 0) problems.add("deck ${asked.first} failed");
+    stdout.writeln("presentor ${asked.join(" ")}\n$said");
+    if (result.exitCode != 0) problems.add("presentor ${asked.first} failed");
     final isSlow = said.contains("without the graphics");
     if (isSlow && arguments.contains("card")) {
-      problems.add("deck ${asked.first} did not use the graphics card");
+      problems.add("presentor ${asked.first} did not use the graphics card");
     }
     return said;
   }
 
   Future<List<int>> picture(String name) async {
-    await deck(["shoot", "--sketch", sketch.path, "--at", "0.5"]);
-    final made = Directory("${talks.path}/build/deck/sketch/shoot");
+    await run(["shoot", sketch.path, "--at", "0.5s"]);
+    final made = Directory("${talks.path}/build/shoot/sketch");
     if (!made.existsSync()) return const [];
     final file = made
         .listSync()
@@ -97,6 +97,12 @@ Future<void> main(List<String> arguments) async {
     return (await file.copy("${out.path}/$name.png")).readAsBytes();
   }
 
+  await run(["check", "relay"]);
+  final again = await run(["check", "relay"]);
+  if (!again.contains("Nothing changed")) {
+    problems.add("The second check did not see that nothing changed.");
+  }
+
   final first = await picture("first");
   final second = await picture("second");
   if (first.length < 20000) problems.add("The picture is empty.");
@@ -105,7 +111,7 @@ Future<void> main(List<String> arguments) async {
   }
 
   final film = "${out.path}/film.mp4";
-  await deck(["film", "--sketch", sketch.path, "--output", film]);
+  await run(["film", sketch.path, "--output", film]);
   final probe = await Process.run("ffprobe", [
     ...["-v", "error", "-show_entries", "stream=codec_type,nb_frames"],
     ...["-of", "compact", film],
@@ -116,7 +122,7 @@ Future<void> main(List<String> arguments) async {
     problems.add("No $part in the film.");
   }
 
-  await deck(["close"]);
+  await run(["app", "close"]);
   final left = await _apps();
   if (left.isNotEmpty) problems.add("The app is still there: $left");
 

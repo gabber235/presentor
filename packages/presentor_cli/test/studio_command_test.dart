@@ -356,6 +356,13 @@ void main() {
       },
     )).coded();
 
+    /// What `presentor check` says of the settings and sounds of the talk when
+    /// a play of it gives [timeline].
+    String checked({Map<String, Object?> timeline = _timeline}) => [
+      for (final finding in folder.studioFindings(talk, timeline))
+        finding.textWith(),
+    ].join("\n");
+
     /// A sine tone that lasts [length] after [silence], made by ffmpeg
     /// outside the talk.
     String tone(String name, Duration length, {Duration? silence}) {
@@ -592,12 +599,10 @@ void main() {
       final [introVoice, tickSound] = [for (final clip in clips()) clip.played];
       await studio(["clip", "rm", "intro", "Launch/intro"]);
 
-      final checked = await outputOf(["check", "intro"]);
-
-      expect(failedWith, 0, reason: "an unplayed sound is a note, no failure");
       expect(
-        checked,
+        checked(),
         allOf(
+          isNot(contains("problem")),
           contains("intro: ${introVoice.file}"),
           contains("presentor studio sound prune intro"),
         ),
@@ -636,7 +641,7 @@ void main() {
         tickSound.hash,
       ], reason: "only the played sound should be left");
       expect(
-        await outputOf(["check", "intro"]),
+        checked(),
         isNot(contains("sound prune")),
         reason: "check should name no prune once nothing is unplayed",
       );
@@ -1146,25 +1151,21 @@ void main() {
         raw.close();
       }
 
-      final errors = await errorsOf(["check", "intro"]);
-
       expect(
-        failedWith,
-        1,
-        reason: "a clip whose sound is gone should fail check",
-      );
-      expect(
-        errors,
+        checked(),
         allOf(
+          startsWith("problem"),
           contains("clips lost"),
-          contains("remove it: presentor studio clip rm intro lost"),
+          contains("fix: presentor studio clip rm intro lost"),
         ),
         reason: "check should name the row and the command that removes it",
       );
-      failedWith = 0;
       await studio(["clip", "rm", "intro", "lost"]);
-      await studio(["check", "intro"]);
-      expect(failedWith, 0, reason: "the printed command should fix the file");
+      expect(
+        checked(),
+        isNot(contains("problem")),
+        reason: "the printed command should fix the file",
+      );
     });
 
     test("out past the file end and non finite gain refused", () async {
@@ -1204,30 +1205,24 @@ void main() {
     });
 
     test("check reports clips on keys no play reaches", () async {
-      final errors = <String>[];
-
-      await IOOverrides.runZoned(
-        () => studio(
-          ["check", "intro"],
-          timeline: {
-            ..._timeline,
-            "unreachedClips": [
-              {"id": "lost", "key": "Launch/outro", "track": "sound"},
-              {
-                "id": "Launch/intro/rise",
-                "key": "Launch/intro/rise",
-                "track": "voice",
-              },
-            ],
-          },
-        ),
-        stderr: () => CapturedStdout(errors),
+      final said = checked(
+        timeline: {
+          ..._timeline,
+          "unreachedClips": [
+            {"id": "lost", "key": "Launch/outro", "track": "sound"},
+            {
+              "id": "Launch/intro/rise",
+              "key": "Launch/intro/rise",
+              "track": "voice",
+            },
+          ],
+        },
       );
 
-      expect(failedWith, 1, reason: "clips no play reaches should fail check");
       expect(
-        errors.join(),
+        said,
         allOf(
+          startsWith("problem"),
           contains("lost (sound) on Launch/outro"),
           contains("Launch/intro/rise (voice)"),
           contains("presentor studio clip rm intro lost Launch/intro/rise"),
@@ -1243,8 +1238,6 @@ void main() {
         ..userVersion = StudioStore.schemaVersion - 1
         ..close();
       for (final command in [
-        ["show", "intro"],
-        ["check", "intro"],
         ["set", "intro", "Launch/intro", "hold=6s"],
         ["unset", "intro", "Launch/fall:hold"],
       ]) {
@@ -1274,8 +1267,6 @@ void main() {
       final fix = "git checkout -- ${talk.studioFile}";
 
       for (final command in [
-        ["show", "intro"],
-        ["check", "intro"],
         ["set", "intro", "Launch/intro", "hold=6s"],
         ["unset", "intro", "Launch/intro"],
       ]) {
@@ -1316,7 +1307,7 @@ void main() {
         "run",
         cli,
         "studio",
-        "show",
+        "notes",
         "intro",
       ], workingDirectory: root.path);
 

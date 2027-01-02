@@ -1,38 +1,32 @@
 import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_parser.dart";
 
-/// One run of the `deck` command: what the command line asked for, and
-/// where the run writes.
+/// One run of a command that looks at slides: what the command line asked for,
+/// and where the run writes.
 ///
-/// The command line counts slides and stages from 1; a request counts them
-/// from 0, like the code. The command line front parses it with [parse],
-/// sends it to the Flutter side as JSON with [toJson], and the Flutter side
-/// reads it back with [DeckRequest.fromJson].
+/// The command line parses it with [parse] and sends it to the Flutter side as
+/// JSON with [toJson], which reads it back with [DeckRequest.fromJson].
 class DeckRequest {
   /// Creates a request; most callers use [parse] or [DeckRequest.fromJson] instead.
   const DeckRequest({
     required this.command,
     this.deck,
     this.sketch,
-    this.slides,
-    this.stages,
+    this.places = const [],
     this.at = const [],
     this.every,
-    this.hold = const Duration(seconds: 1),
+    this.after,
     this.themes = const ["light"],
-    this.knobs = const {},
-    this.vary,
-    this.film = false,
-    this.fps = 30,
+    this.tries = const [],
+    this.all = false,
+    this.fps = 60,
     this.audio = allAudio,
     this.captions = false,
     this.range,
     this.take,
     this.takeRevision,
     this.frames,
-    this.resume = false,
-    this.scale = 0.5,
-    this.during = false,
+    this.width,
     this.reveal = false,
     this.json = false,
     this.jobs,
@@ -44,9 +38,10 @@ class DeckRequest {
     this.libraryFile,
     this.today,
     this.hasDepth = false,
+    this.before,
   });
 
-  /// Parses the arguments after `deck`, such as `shoot intro --slide 3`.
+  /// Parses a command and what follows it, such as `shoot intro 3`.
   ///
   /// Throws a [FormatException] for anything it does not know, and for an
   /// option the command does not take, since an ignored option would give a
@@ -59,24 +54,13 @@ class DeckRequest {
     command: DeckCommand.values.byName(json["command"]! as String),
     deck: json["deck"] as String?,
     sketch: json["sketch"] as String?,
-    slides: (json["slides"] as List?)?.cast<Object>(),
-    stages: (json["stages"] as List?)?.cast<int>(),
+    places: [...?(json["places"] as List?)?.cast<String>()],
     at: [for (final ms in json["at"]! as List) _duration(ms)],
-    every: switch (json["every"]) {
-      final Object ms => _duration(ms),
-      null => null,
-    },
-    hold: _duration(json["hold"]),
+    every: _optional(json["every"]),
+    after: _optional(json["after"]),
     themes: (json["themes"]! as List).cast<String>(),
-    knobs: (json["knobs"]! as Map).cast<String, Object?>(),
-    vary: switch (json["vary"]) {
-      {"knob": final String knob, "values": final List<Object?> values} => (
-        knob: knob,
-        values: values,
-      ),
-      _ => null,
-    },
-    film: json["film"]! as bool,
+    tries: [...?(json["tries"] as List?)?.cast<String>()],
+    all: json["all"] as bool? ?? false,
     fps: json["fps"]! as int,
     audio: (json["audio"] as List?)?.cast<String>().toSet() ?? allAudio,
     captions: json["captions"] as bool? ?? false,
@@ -89,9 +73,7 @@ class DeckRequest {
       ),
       _ => null,
     },
-    resume: json["resume"]! as bool,
-    scale: (json["scale"]! as num).toDouble(),
-    during: json["during"]! as bool,
+    width: json["width"] as int?,
     reveal: json["reveal"] as bool? ?? false,
     json: json["json"]! as bool,
     jobs: json["jobs"] as int?,
@@ -106,49 +88,44 @@ class DeckRequest {
       _ => null,
     },
     hasDepth: json["hasDepth"] as bool? ?? false,
+    before: json["before"] as String?,
   );
 
   /// What the run does.
   final DeckCommand command;
 
-  /// The talk, or `null` with a [sketch] or to list the talks.
+  /// The talk, or `null` with a [sketch] or for every talk.
   final String? deck;
 
-  /// The path of a sketch file to show in place of a talk.
+  /// The path of a file with slides to show in place of a talk.
   final String? sketch;
 
-  /// The slides to look at, by index from 0 or by part of their title or
-  /// type, or `null` for all of them.
-  final List<Object>? slides;
-
-  /// The stages to look at, from 0, or `null` for all of them.
-  final List<int>? stages;
+  /// The places to look at, as written ([DeckPlace]); none for all of it.
+  final List<String> places;
 
   /// Moments within each stage to show; without them, each stage is shown
   /// once it has animated.
   final List<Duration> at;
 
-  /// Shows each stage every this long, from its start to [hold] after its
-  /// animation ends.
+  /// Shows each stage every this long, from its start to [after] past its
+  /// motion.
   final Duration? every;
 
-  /// How long past a stage's animation to look.
-  final Duration hold;
+  /// How long past a stage's motion to go on, or null for what the command
+  /// does by itself.
+  final Duration? after;
 
   /// `light`, `dark` or both.
   final List<String> themes;
 
-  /// The value of each knob that is set.
-  final Map<String, Object?> knobs;
+  /// The settings to play with in place of those of the talk, as written
+  /// ([TriedSetting]).
+  final List<String> tries;
 
-  /// For [DeckCommand.shoot]: the values of one knob to show side by side.
-  final ({String knob, List<Object?> values})? vary;
+  /// For [DeckCommand.check]: also looks at what did not change.
+  final bool all;
 
-  /// For [DeckCommand.shoot]: also render every frame of each stage into a
-  /// film.
-  final bool film;
-
-  /// Frames per second of a [film].
+  /// Frames per second of a film.
   final int fps;
 
   /// Audio choices match the three visible Studio lanes.
@@ -160,7 +137,7 @@ class DeckRequest {
   /// Whether what the film says is written beside it as captions.
   final bool captions;
 
-  /// The interval to render, or null for a full loop.
+  /// The interval to film, or null for a full loop or the [places].
   final ({Duration start, Duration end})? range;
 
   /// The local recording folder to film in place of autoplay.
@@ -174,14 +151,9 @@ class DeckRequest {
   /// recording, does not know it.
   final String? frames;
 
-  /// Keep the frames an interrupted film with the same request rendered.
-  final bool resume;
-
-  /// The size of pictures relative to the canvas.
-  final double scale;
-
-  /// For [DeckCommand.lint]: also look for overflow while stages animate.
-  final bool during;
+  /// How many dots wide a picture is, or null for what the command does by
+  /// itself.
+  final int? width;
 
   /// Draw the secrets of a deck with `Deck.secrets` as they are, in place
   /// of their stand-ins.
@@ -201,19 +173,16 @@ class DeckRequest {
   /// it absolute, or puts it in [out] when the command line gave none.
   final String? output;
 
-  /// The talk's rehearsal file, for [DeckCommand.script]; set by the
-  /// command line front.
+  /// The talk's rehearsal file; set by the command line front.
   final String? rehearsals;
 
   /// The path of the talk's studio file, whose settings the deck plays
   /// with over its own overrides, read by the Flutter side itself. Set by
-  /// the command line front. Like the talk's code, what the file holds is
-  /// not part of the [question] a resumed run is checked against.
+  /// the command line front.
   final String? studioFile;
 
-  /// The path of each talk's studio file, by talk id, for a run of every
-  /// talk ([DeckCommand.playsEveryTalk]), which has no one [studioFile].
-  /// Set by the command line front.
+  /// The path of each talk's studio file, by talk id, for a timeline of every
+  /// talk, which has no one [studioFile]. Set by the command line front.
   final Map<String, String>? studioFiles;
 
   /// The path of the talks folder's sound library, whose groups the sound
@@ -230,6 +199,14 @@ class DeckRequest {
   /// so workers that share a film all have to play every frame of it.
   final bool hasDepth;
 
+  /// For [DeckCommand.check]: the folder with what the last check saw and what
+  /// the talk is made of now. Set by the command line front.
+  final String? before;
+
+  /// This request for the talk [deck].
+  DeckRequest about(String deck) =>
+      DeckRequest.fromJson({...toJson(), "deck": deck});
+
   /// This request as the run that shows [deck] with the settings of the
   /// [studioFile] and the sounds of [libraryFile] on the day [today], and
   /// writes into [out].
@@ -245,6 +222,7 @@ class DeckRequest {
     String? libraryFile,
     DateTime? today,
     bool hasDepth = false,
+    String? before,
   }) => DeckRequest.fromJson({
     ...toJson(),
     "deck": deck,
@@ -258,30 +236,34 @@ class DeckRequest {
     "libraryFile": libraryFile,
     "today": today?.toIso8601String(),
     "hasDepth": hasDepth,
+    "before": before,
   });
 
-  /// Everything that decides what a run renders, as JSON: not [resume],
-  /// [json] or [jobs], which only decide how it runs and reports, so two runs of the
-  /// same question compare equal.
+  /// What a recording of an earlier Presentor reads besides: it films with the
+  /// code it was made with, which asks for these and has no other names for
+  /// them. None of them means anything to a film.
+  static const _forOldRecordings = <String, Object?>{
+    "hold": 1000,
+    "knobs": <String, Object?>{},
+    "film": false,
+    "resume": false,
+    "scale": 0.5,
+    "during": false,
+  };
+
+  /// Everything that decides what a film shows, as JSON: not [json] or [jobs],
+  /// which only decide how it runs and reports, so two runs of the same
+  /// question compare equal.
   Map<String, Object?> get question => {
     "command": command.name,
     "deck": deck,
     "sketch": sketch,
-    "slides": slides,
-    "stages": stages,
-    "at": [for (final time in at) time.inMicroseconds / 1000],
-    "every": switch (every) {
-      final every? => every.inMicroseconds / 1000,
-      null => null,
-    },
-    "hold": hold.inMicroseconds / 1000,
+    "places": places,
+    "at": [for (final time in at) _milliseconds(time)],
+    "every": _milliseconds(every),
+    "after": _milliseconds(after),
     "themes": themes,
-    "knobs": knobs,
-    "vary": switch (vary) {
-      (:final knob, :final values) => {"knob": knob, "values": values},
-      null => null,
-    },
-    "film": film,
+    "tries": tries,
     "fps": fps,
     if (audio.length != allAudio.length) "audio": audio.toList(),
     if (captions) "captions": true,
@@ -289,16 +271,23 @@ class DeckRequest {
       "range": [r.start.inMicroseconds, r.end.inMicroseconds],
     "take": ?take,
     "takeRevision": ?takeRevision,
-    "scale": scale,
-    "during": during,
+    "width": width,
     "reveal": reveal,
     "output": output,
   };
 
+  /// The [question] of a run that works in [folder], without where that is, so
+  /// it equals that of a run with the same question somewhere else.
+  Map<String, Object?> questionIn(String folder) => {
+    ...question,
+    "output": output?.replaceFirst(folder, ""),
+  };
+
   /// The request as JSON, for [DeckRequest.fromJson] on the Flutter side.
   Map<String, Object?> toJson() => {
+    ..._forOldRecordings,
     ...question,
-    "resume": resume,
+    "all": all,
     "json": json,
     "jobs": jobs,
     "out": out,
@@ -308,7 +297,13 @@ class DeckRequest {
     "libraryFile": libraryFile,
     "today": today?.toIso8601String(),
     if (hasDepth) "hasDepth": true,
+    "before": before,
   };
+
+  static num? _milliseconds(Duration? time) =>
+      time == null ? null : time.inMicroseconds / 1000;
+
+  static Duration? _optional(Object? ms) => ms == null ? null : _duration(ms);
 
   static Duration _duration(Object? ms) =>
       Duration(microseconds: ((ms! as num) * 1000).round());

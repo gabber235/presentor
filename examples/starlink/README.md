@@ -13,8 +13,8 @@ From the root of this repository:
 ```sh
 presentor run starlink           # the talk, in the launcher app
 presentor run                    # the launcher's list of talks
-presentor deck list starlink     # its slides and their stages
-presentor deck handout starlink  # the PDF handout
+presentor list starlink      # its slides and their stages
+presentor build starlink pdf # the PDF handout
 ```
 
 The package exports its deck, `starlinkDeck`, from `lib/starlink.dart`, and
@@ -43,7 +43,7 @@ finds it.
 - **Clocks and loops**: `ClockSignal`s drive the satellites, the plane and
   the packet streams, slowing and fading when a new part takes focus.
 - **Charts drawn on a canvas**: rate, delay, loss and queue charts with
-  `drawSeries`, named with `inspectAs` so `presentor deck` can find them.
+  `drawSeries`, named with `inspectAs` so `presentor list` and `check` can find them.
 - **The house look in light and dark**: colours and tile shapes come from the
   slide look; the launcher app keeps golden images of every stage
   (`apps/launcher/test/goldens/starlink`).

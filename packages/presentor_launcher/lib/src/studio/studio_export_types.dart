@@ -16,7 +16,7 @@ enum StudioExportTheme {
 
   const StudioExportTheme(this.cliValue, this.label);
 
-  /// The value passed to `presentor deck film --theme`.
+  /// The value passed to `presentor film --theme`.
   final String cliValue;
 
   /// The label shown in the export dialog.
@@ -52,13 +52,13 @@ enum StudioExportFormat {
   }
 }
 
-/// Valid frame rates for `presentor deck film`: divisors of 60 fps.
+/// Valid frame rates for `presentor film`: divisors of 60 fps.
 const studioExportFrameRates = <int>[60, 30, 20, 15, 12, 10];
 
 /// Primary frame rate choices shown before opening advanced options.
 const studioExportPrimaryFrameRates = <int>[60, 30];
 
-/// Everything `presentor deck film` needs to export one talk from the Studio.
+/// Everything `presentor film` needs to export one talk from the Studio.
 @immutable
 class StudioExportRequest {
   /// Creates an export request for [talkId] in [workspacePath] writing to
@@ -77,7 +77,7 @@ class StudioExportRequest {
     this.overwriteConfirmed = false,
   });
 
-  /// The talk package id passed to `presentor deck film`.
+  /// The talk package id passed to `presentor film`.
   final String talkId;
 
   /// The talks folder root used as the CLI working directory.
@@ -112,9 +112,10 @@ class StudioExportRequest {
 
   /// The arguments passed to `presentor` for this request.
   List<String> get cliArguments => [
-    "deck",
     "film",
     talkId,
+    if (range case final r?)
+      "${r.start.inMicroseconds / 1000}ms..${r.end.inMicroseconds / 1000}ms",
     if (take case final recording?) ...[
       if (privateFilm) "--reveal",
       "--take",
@@ -135,10 +136,6 @@ class StudioExportRequest {
           for (final lane in StudioAudioLane.values)
             if (audioLanes.contains(lane)) lane.cliValue,
         ].join(","),
-    ],
-    if (range case final r?) ...[
-      "--range",
-      "${r.start.inMicroseconds / 1000}ms..${r.end.inMicroseconds / 1000}ms",
     ],
     if (frames case final folder?) ...["--frames", folder],
     "--output",
@@ -497,7 +494,7 @@ abstract interface class StudioExportJob {
   Future<void> cancel();
 }
 
-/// Platform boundary that runs `presentor deck film` and performs local file
+/// Platform boundary that runs `presentor film` and performs local file
 /// checks for the Studio export dialog.
 abstract interface class StudioExportRunner {
   /// Whether this platform can run local video exports.

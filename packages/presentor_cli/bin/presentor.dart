@@ -5,13 +5,13 @@
 import "dart:io";
 
 import "package:presentor_cli/src/add_command.dart";
+import "package:presentor_cli/src/check/check_command.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create_command.dart";
+import "package:presentor_cli/src/deck/kept_app.dart";
 import "package:presentor_cli/src/deck_command.dart";
 import "package:presentor_cli/src/deck_options.dart";
-import "package:presentor_cli/src/doctor_command.dart";
 import "package:presentor_cli/src/native_install.dart";
-import "package:presentor_cli/src/rehearsals_command.dart";
 import "package:presentor_cli/src/run_command.dart";
 import "package:presentor_cli/src/setup_command.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
@@ -30,17 +30,21 @@ final _commands = <String, (String, Future<void> Function(List<String>))>{
     runCreate,
   ),
   "add": ("<name>: another talk in this folder; presentor add help", runAdd),
-  "talks": ("every talk of this folder", runTalks),
   "run": ("[talk] [flutter run flags]: open the launcher, or one talk", runRun),
-  "deck": (
-    "<command> <talk> [options]: "
-        "${DeckCommand.values.map((command) => command.name).join(", ")} of a "
-        "talk without a window; presentor deck help",
-    runDeck,
-  ),
+  for (final (command, run) in [
+    (DeckCommand.list, runList),
+    (DeckCommand.check, runCheck),
+    (DeckCommand.shoot, runShoot),
+    (DeckCommand.film, runFilm),
+  ])
+    command.name: (
+      "${command.arguments} [options]: ${command.summary}; "
+          "${command.typedName} help",
+      run,
+    ),
   "studio": (
-    "<command> <talk> ...: show and set a talk's studio timings (holds, "
-        "beats, marks), and git's merge driver; presentor studio help",
+    "<command> <talk> ...: set a talk's timings (holds, beats, marks) and its "
+        "sounds, and git's merge driver; presentor studio help",
     runStudio,
   ),
   "sounds": (
@@ -48,13 +52,9 @@ final _commands = <String, (String, Future<void> Function(List<String>))>{
         "presentor sounds help",
     runSounds,
   ),
-  "rehearsals": (
-    "[talk]: time per step from recorded rehearsals",
-    runRehearsals,
-  ),
   "build": (
-    "[talk] [platform] [flutter build flags]: an app for one talk with its "
-        "studio sound, or the launcher",
+    "[talk] [platform|pdf] [flutter build flags]: an app for one talk with its "
+        "studio sound, its handout as a PDF, or the launcher",
     runBuild,
   ),
   "generate": (
@@ -71,12 +71,22 @@ final _commands = <String, (String, Future<void> Function(List<String>))>{
         "for your agent; presentor upgrade help",
     runUpgrade,
   ),
-  "doctor": ("check the folder and say how to fix what is wrong", runDoctor),
 };
+
+/// Commands Presentor starts itself, which the help leaves out.
+const _inner = {"app": runApp};
 
 /// Commands that skip the daily update check: they ask pub.dev themselves,
 /// run before a folder exists, or run for git many times over.
 const _noUpdateCheck = {"create", "upgrade", "studio"};
+
+String get _help => [
+  "presentor <command> [arguments]",
+  "",
+  "Commands",
+  for (final MapEntry(key: name, value: (summary, _)) in _commands.entries)
+    "  ${name.padRight(11)} $summary",
+].join("\n");
 
 Future<void> main(List<String> arguments) async {
   if (isPubGlobalProgram) {
@@ -94,19 +104,17 @@ Future<void> main(List<String> arguments) async {
   }
   if (arguments.isEmpty ||
       const {"help", "-h", "--help"}.contains(arguments.first)) {
-    print(
-      "Presentor $cliVersion\n\npresentor <command> [arguments]\n\nCommands",
-    );
-    for (final MapEntry(key: name, value: (summary, _)) in _commands.entries) {
-      print("  ${name.padRight(11)} $summary");
-    }
+    print("Presentor $cliVersion\n\n$_help");
     return;
   }
-  final command = _commands[arguments.first];
-  if (command == null) {
-    stderr.writeln(
-      'Unknown command "${arguments.first}"; run presentor help for the list.',
-    );
+  final run = switch (arguments) {
+    // TODO: remove once KeptApp starts the keeper with the word app.
+    ["deck", KeptApp.command, ...] => runApp,
+    [final name, ...] => _commands[name]?.$2 ?? _inner[name],
+    _ => null,
+  };
+  if (run == null) {
+    stderr.writeln('Unknown command "${arguments.first}".\n\n$_help');
     exitCode = 64;
     return;
   }
@@ -114,7 +122,7 @@ Future<void> main(List<String> arguments) async {
       ? Future<String?>.value()
       : startUpdateCheck();
   try {
-    await command.$2(arguments.sublist(1));
+    await run(arguments.sublist(1));
   } on CommandException catch (error) {
     if (error.message.isNotEmpty) stderr.writeln(error.message);
     exitCode = error.code;

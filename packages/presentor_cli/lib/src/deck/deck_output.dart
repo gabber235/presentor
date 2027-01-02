@@ -3,62 +3,60 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/deck/deck_report.dart";
+import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// Where the runs of one `presentor deck` command on one talk put what they
-/// make.
+/// Where the runs of one command on one talk put what they make.
 ///
 /// Every run works in a folder of its own and moves what it made to
 /// [results] once it is done, so runs side by side do not break each other
 /// and a run that fails leaves the pictures of the last good one.
 class DeckOutput {
-  /// The output of [command] below [talk], the folder of a talk's runs.
-  DeckOutput(this.talk, this.command);
+  /// The output for [talk] in [folder], that of a command.
+  DeckOutput(this.folder, this.talk);
 
-  /// The folder of every command's output for the talk.
-  final Directory talk;
+  /// The folder of the command's output for every talk, such as `build/shoot`.
+  final Directory folder;
 
-  /// The name of the command, such as `shoot`.
-  final String command;
+  /// The name of the talk.
+  final String talk;
 
   /// Where a person finds what the last run made.
-  Directory get results => Directory(p.join(talk.path, command));
+  Directory get results => Directory(p.join(folder.path, talk));
 
   /// The whole log of the last run that failed.
-  File get log => File(p.join(talk.path, "$command.log"));
+  File get log => File(p.join(folder.path, "$talk.log"));
 
   File get _index => File(p.join(results.path, ".placed.json"));
 
-  /// A new run, after removing what stopped runs left.
-  DeckWork start() => _exclusive(() {
-    for (final left in _left()) {
-      left.remove();
+  /// A new run, after removing what stopped runs left, or the latest stopped
+  /// film that is [madeOf] the same and answered the same [question], with the
+  /// stretches that were done.
+  DeckWork start({String? question, String? madeOf}) => _exclusive(() {
+    final left = _left();
+    final same = question == null || madeOf == null
+        ? null
+        : left
+              .where((work) => work._answers(question, madeOf: madeOf))
+              .lastOrNull;
+    for (final work in left) {
+      if (work != same) work.remove();
     }
+    if (same != null) return same.._keepStretches();
     final stamp = DateTime.now().microsecondsSinceEpoch;
     return DeckWork._(
-      Directory(p.join(talk.path, ".$command-$pid-$stamp"))..createSync(),
+      Directory(p.join(folder.path, ".$talk-$pid-$stamp"))..createSync(),
       this,
     );
-  });
-
-  /// The latest stopped run whose folder [matches], with only the frames it
-  /// drew, or `null` when there is none.
-  DeckWork? resume(bool Function(Directory folder) matches) => _exclusive(() {
-    final left = _left();
-    final found = left.where((work) => matches(work.folder)).lastOrNull;
-    for (final work in left) {
-      if (work != found) work._release();
-    }
-    return found?.._keepFrames();
   });
 
   /// The runs that no process works on any more, oldest first.
   List<DeckWork> _left() {
     final folders = <int, Directory>{};
-    for (final entity in talk.listSync().whereType<Directory>()) {
+    for (final entity in folder.listSync().whereType<Directory>()) {
       final name = RegExp(
-        "^\\.$command-([0-9]+)-([0-9]+)\$",
+        "^\\.$talk-([0-9]+)-([0-9]+)\$",
       ).firstMatch(p.basename(entity.path));
       if (name == null || name[1] == "$pid") continue;
       folders[int.parse(name[2]!)] = entity;
@@ -76,8 +74,8 @@ class DeckOutput {
   }
 
   T _exclusive<T>(T Function() body) {
-    talk.createSync(recursive: true);
-    return File(p.join(talk.path, ".$command.lock")).alone(body);
+    folder.createSync(recursive: true);
+    return File(p.join(folder.path, ".$talk.lock")).alone(body);
   }
 
   /// Moves the files [work] made to [results]. What a run before it made goes;
@@ -86,7 +84,6 @@ class DeckOutput {
   DeckReport _place(DeckWork work) => _exclusive(() {
     final report = DeckReport.read(work.folder, placed: results)
       ..write(work.folder);
-    _emptyOldLayout();
     results.createSync(recursive: true);
     final placed = <String, int>{
       if (_index.existsSync())
@@ -111,14 +108,6 @@ class DeckOutput {
     if (log.existsSync()) log.deleteSync();
     return report;
   });
-
-  /// Presentor 0.1 kept no index and emptied the folder on every run, which
-  /// its request file tells.
-  void _emptyOldLayout() {
-    if (_index.existsSync()) return;
-    if (!File(p.join(results.path, DeckWork._requestFile)).existsSync()) return;
-    results.deleteSync(recursive: true);
-  }
 
   /// Removes the result [name] and the folders below [results] it leaves
   /// empty.
@@ -171,17 +160,66 @@ class DeckWork {
   static const _aliveFile = "alive.lock";
 
   /// What is not a result.
-  static const _own = {_aliveFile, _requestFile, FilmProgress.file};
+  static const _own = {
+    ...{_aliveFile, _requestFile, _madeOfFile, FilmProgress.file},
+    FilmProgress.shared,
+  };
   static const _requestFile = "request.json";
+  static const _madeOfFile = "made_of.txt";
 
   /// The file the run's request is in.
   File get request => File(p.join(folder.path, _requestFile));
 
-  /// The folders with the frames of films, which take long to draw.
-  List<Directory> get frames => [
-    for (final entity in folder.listSync().whereType<Directory>())
-      if (entity.path.endsWith(".frames")) entity,
-  ];
+  File get _madeOf => File(p.join(folder.path, _madeOfFile));
+
+  Directory get _shared => Directory(p.join(folder.path, FilmProgress.shared));
+
+  /// How many stretches of a film are done.
+  int get stretches => _stretches.length;
+
+  List<String> get _stretches => !_shared.existsSync()
+      ? const []
+      : [
+          for (final file in _shared.listSync().whereType<File>())
+            if (_stretch.firstMatch(p.basename(file.path)) case final match?)
+              match[1]!,
+        ];
+
+  static final _stretch = RegExp(r"^(stretch_\d+)\.done$");
+
+  /// Writes down that this run is [madeOf] this, so a film that is stopped can
+  /// go on.
+  void note({required String madeOf}) => _madeOf.writeAsStringSync(madeOf);
+
+  bool _answers(String question, {required String madeOf}) {
+    if (stretches == 0 || !request.existsSync() || !_madeOf.existsSync()) {
+      return false;
+    }
+    if (_madeOf.readAsStringSync() != madeOf) return false;
+    try {
+      final asked = DeckRequest.fromJson(
+        jsonDecode(request.readAsStringSync()) as Map<String, Object?>,
+      );
+      return jsonEncode(asked.questionIn(folder.path)) == question;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  void _keepStretches() {
+    final done = _stretches.toSet();
+    for (final file in _shared.listSync().whereType<File>()) {
+      final name = p.basename(file.path);
+      if (done.contains(name.split(".").first) && !name.endsWith(".list")) {
+        continue;
+      }
+      file.deleteSync();
+    }
+  }
+
+  /// Whether a person waits for the run, and not the studio, which shows how far
+  /// it is itself.
+  bool get isSeen => _output != null;
 
   /// Where the run makes a file that is asked for at [path]: in [folder] when
   /// that is among the results, so it is placed there with the others.
@@ -200,11 +238,11 @@ class DeckWork {
     return report;
   }
 
-  /// Ends a run that failed: keeps its [frames] to resume from and removes
-  /// everything else.
+  /// Ends a run that failed: keeps the stretches of a film that are done to go
+  /// on from, and removes everything else.
   void abandon() {
     if (_output == null) return;
-    if (frames.isEmpty) return remove();
+    if (stretches == 0 || !_madeOf.existsSync()) return remove();
     _release();
   }
 
@@ -212,14 +250,6 @@ class DeckWork {
   void remove() {
     _release();
     if (folder.existsSync()) folder.deleteSync(recursive: true);
-  }
-
-  void _keepFrames() {
-    for (final entity in folder.listSync()) {
-      if (p.basename(entity.path) == _aliveFile) continue;
-      if (entity.path.endsWith(".frames")) continue;
-      entity.deleteSync(recursive: true);
-    }
   }
 
   void _release() {

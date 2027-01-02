@@ -13,7 +13,7 @@ enum StudioAudioLane {
 
   const StudioAudioLane(this.cliValue, this.label, this.part);
 
-  /// The lane name passed to `presentor deck film --audio`.
+  /// The lane name passed to `presentor film --audio`.
   final String cliValue;
 
   /// The label shown in the Studio export dialog.

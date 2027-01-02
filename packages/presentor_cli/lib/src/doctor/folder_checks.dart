@@ -39,7 +39,7 @@ List<DoctorFinding> doctorFolder(
         "Folder",
         DoctorLevel.problem,
         "The folder cannot be read: $error",
-        "Fix the pubspec.yaml files it names, then run presentor doctor again.",
+        "Fix the pubspec.yaml files it names, then run presentor check again.",
       ),
     ];
   }
@@ -62,8 +62,6 @@ List<DoctorFinding> doctorFolder(
       ..._generated(folder),
     ..._managed(folder),
     ...gitFindings(root),
-    studioConflictsFinding(folder),
-    studioSoundsFinding(folder),
   ];
 }
 
@@ -343,7 +341,7 @@ List<DoctorFinding> _managed(TalksFolder folder) {
         "Upgrade notes",
         DoctorLevel.problem,
         waiting,
-        "Run presentor upgrade, follow its notes, then run presentor doctor "
+        "Run presentor upgrade, follow its notes, then run presentor check "
             "again.",
       ),
   ];

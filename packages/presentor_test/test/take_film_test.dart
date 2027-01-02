@@ -625,7 +625,6 @@ void main() {
       folder.path,
       "--fps",
       "10",
-      "--range",
       "400ms..700ms",
       "--audio",
       "none",

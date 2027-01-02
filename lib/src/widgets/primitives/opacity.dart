@@ -8,7 +8,7 @@ double defaultOpacity() => 1.0;
 /// How visible a part stays while it steps back so another stands out: a
 /// line of code out of focus, a card out of the spotlight.
 ///
-/// Below a third, so layout checks such as `deck lint` count what is
+/// Below a third, so layout checks such as `presentor check` count what is
 /// dimmed as background, as the audience does.
 const dimmedOpacity = 0.3;
 

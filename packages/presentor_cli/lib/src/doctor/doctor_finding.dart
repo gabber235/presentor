@@ -1,21 +1,19 @@
-/// How serious a finding of `presentor doctor` is.
+/// How serious a finding on a talks folder is.
 enum DoctorLevel {
   /// All is well.
-  ok("ok     "),
+  ok,
+
+  /// It could not be looked at.
+  unchecked,
 
   /// Works, but should be looked at.
-  warning("warning"),
+  warning,
 
-  /// Something is broken; `presentor doctor` exits non zero.
-  problem("problem");
-
-  const DoctorLevel(this.label);
-
-  /// How it reads in a report, all as wide.
-  final String label;
+  /// Something is broken, so `presentor check` fails.
+  problem,
 }
 
-/// One result of `presentor doctor`.
+/// One result of a look at a talks folder.
 class DoctorFinding {
   /// A finding of [check] at [level] saying [message], with [fix] telling
   /// what to do about it.
@@ -32,13 +30,6 @@ class DoctorFinding {
 
   /// What to do about it, or `null` when nothing is needed.
   final String? fix;
-
-  /// The lines a person reads, with the [fix] unless all is well.
-  String get report => [
-    "${level.label} $check: $message",
-    if (fix case final fix? when level != DoctorLevel.ok)
-      "        Fix: ${fix.replaceAll("\n", "\n        ")}",
-  ].join("\n");
 
   @override
   String toString() => "$check: ${level.name}: $message";

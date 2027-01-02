@@ -2,7 +2,7 @@
 # Usage: tool/check.sh [all | changed [base]] [--list]
 #
 # Checks this repository and prints one line for each part and one for the
-# result. What a part printed is in build/check/<part>.log, and a part that fails
+# result. What a part printed is in build/parts/<part>.log, and a part that fails
 # shows what failed.
 #
 #   all      locked dependencies, formatting, analysis and every test. The default
@@ -28,7 +28,7 @@ for argument in "$@"; do
   esac
 done
 
-logs=build/check
+logs=build/parts
 mkdir -p "$logs"
 find "$logs" -mindepth 1 -delete
 all_tests=$logs/all_tests

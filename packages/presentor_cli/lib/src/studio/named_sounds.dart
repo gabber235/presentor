@@ -8,7 +8,7 @@ class NamedSounds {
   const NamedSounds._(this._names);
 
   /// Those of [talks], whose code plays what [report] says, the report of
-  /// `presentor deck timeline`: of one talk, or of every talk when it ran
+  /// [DeckCommand.timeline]: of one talk, or of every talk when it ran
   /// without one.
   ///
   /// Throws a [TalksFolderException] when a talk of it does not say, such as one

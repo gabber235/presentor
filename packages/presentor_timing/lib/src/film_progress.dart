@@ -17,7 +17,7 @@ enum FilmStep {
 }
 
 /// How far a film being made is: its [step], with the [frame] of [total] it
-/// is at where that step counts frames. `presentor deck film` writes it to
+/// is at where that step counts frames. `presentor film` writes it to
 /// [file] in its output folder as it goes, which the launcher's studio
 /// shows while it exports.
 @immutable
@@ -92,7 +92,34 @@ class FilmProgress {
   String toString() => "FilmProgress(${step.name}, $frame of $total)";
 }
 
-/// A film that the launcher's studio asks `presentor deck film` for: the [name]
+/// How far a run that looks at the stages of a talk is, as its workers write it
+/// down for the command line.
+class CheckProgress {
+  /// A run that is [doing] something now and has [total] to do.
+  const CheckProgress(this.doing, {required this.total});
+
+  /// Reads what [toJson] wrote.
+  factory CheckProgress.fromJson(Map<String, Object?> json) =>
+      CheckProgress(json["doing"]! as String, total: json["total"]! as int);
+
+  /// The file it is in, in the folder the workers share
+  /// ([FilmProgress.shared]).
+  static const file = "doing.json";
+
+  /// How the file of a worker with how much it did ends.
+  static const done = ".progress";
+
+  /// What the last worker began, such as `drawing 7/3`.
+  final String doing;
+
+  /// How much there is to do, in what the workers count.
+  final int total;
+
+  /// The progress as JSON.
+  Map<String, Object?> toJson() => {"doing": doing, "total": total};
+}
+
+/// A film that the launcher's studio asks `presentor film` for: the [name]
 /// and the folder ([folderIn]) by which both find it, where the command writes
 /// its [FilmProgress].
 @immutable

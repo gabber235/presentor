@@ -24,7 +24,7 @@ recording and pitch in order. With these settings the five pitches are
 Use either option alone when that is enough. A tuned sequence may need
 its exact notes. Keep the default pitch in that case.
 
-`presentor doctor` flags frequent identical effects in the timeline and
+`presentor check` flags frequent identical effects in the timeline and
 direct landing cues that can repeat during scoring. Rehearse live input
 too, especially scripts whose choices depend on a presenter action.
 
@@ -156,7 +156,7 @@ The stems of one bed start on the same sample and stay there; only how loud each
 
 ## In the studio and in a film
 
-Playing the timeline in the studio, scrubbing it and trying a sound with the slide all play the beds, and `presentor deck film` mixes them. Both take what the lanes hold from the play of the talk that the timeline is made of, so they hear the same:
+Playing the timeline in the studio, scrubbing it and trying a sound with the slide all play the beds, and `presentor film` mixes them. Both take what the lanes hold from the play of the talk that the timeline is made of, so they hear the same:
 
 - **Seeking** gives every bed the place and the level it has there, also inside a fade, a shuffle or a voice.
 - **Studio music** fades out as a bed comes and starts over after it, as it does live.

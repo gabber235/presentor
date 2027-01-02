@@ -62,7 +62,7 @@ final class VideoAsset extends VideoSource {
 /// wait.
 ///
 /// Only the live presentation plays it. A still of the slide, such as a
-/// thumbnail, the presenter view, a golden test or `presentor deck shoot`,
+/// thumbnail, the presenter view, a golden test or `presentor shoot`,
 /// shows [poster], or a plain stand-in without one. There, and in the play
 /// through of the deck that jumps land on, the clip never ends by itself,
 /// so a wait for its end lasts as long as it may.

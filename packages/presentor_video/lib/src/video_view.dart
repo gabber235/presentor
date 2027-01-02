@@ -22,7 +22,7 @@ import "package:video_player/video_player.dart";
 /// needs a [Presentation] around it. The clip's poster stays under the video,
 /// so nothing blank shows until its first frame is there. Wherever live content
 /// is off ([LiveMode]), such as in a thumbnail, the presenter view, a golden
-/// test or `presentor deck shoot`, it shows the clip's poster or a plain
+/// test or `presentor shoot`, it shows the clip's poster or a plain
 /// stand-in. A film can supply synchronized asset frames through
 /// [TakeVideoFrames] without opening a player.
 ///

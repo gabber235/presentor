@@ -178,7 +178,23 @@ case "$1" in
       echo words > "${film%.*}.srt"
       echo "Film $film" >> "$out/report.txt"
     fi
-    echo "{\"picture\": \"$out/$PICTURE.png\"}" > "$out/report.json"
+    cat > "$out/report.json" <<END
+{
+  "picture": "$out/$PICTURE.png",
+  "names": ["MySlide/title"],
+  "places": {"MySlide/title": "1/1 MySlide/title"},
+  "stages": [{
+    "name": "MySlide/title", "place": "1/1 MySlide/title", "slide": 1,
+    "why": "never looked at before", "isDifferent": true,
+    "seen": {
+      "stamp": {}, "at": "2026-01-02T03:04:05", "looks": {}, "pictures": {},
+      "findings": []
+    }
+  }],
+  "words": [], "sheets": [], "motion": {"findings": []},
+  "timeline": {"unreached": {}, "namedSounds": []}
+}
+END
     if [ -n "$REPORT" ]; then printf '%s' "$REPORT" > "$out/report.json"; fi
     ;;
 esac

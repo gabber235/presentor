@@ -111,7 +111,7 @@ extension StudioClipCommands on StudioFolder {
     final kind = _kindOf(out.json, key);
     if (kind == null) {
       throw FormatException(
-        "No sound of a beat plays at $key; presentor studio show $id "
+        "No sound of a beat plays at $key; presentor list $id "
         "lists the beats with the sounds they hit",
       );
     }

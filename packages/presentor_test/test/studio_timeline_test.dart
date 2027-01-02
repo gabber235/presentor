@@ -173,7 +173,7 @@ void main() {
     );
   });
 
-  test("deck timeline shows clips", () {
+  test("the timeline shows clips", () {
     final voice = StudioClip(
       track: ClipTrack.voice,
       key: "Launch/intro",

@@ -33,7 +33,7 @@ and replaced on every upgrade; put your own notes outside it.
   newer version, tell the presenter and upgrade with the `upgrade` skill
   once they agree.
 - **Something is off** (a build fails, a talk is missing, files look
-  stale): run `presentor doctor` and apply the fixes it prints.
+  stale): run `presentor check` and apply the fixes it prints.
 - **Talks** live in `talks/<name>/`, one package each, whose pubspec names
   its deck under `presentor: deck:`. The app in `launcher/` runs them all.
   The folder's look is `presentor: style:` in the root `pubspec.yaml`.
@@ -51,13 +51,13 @@ and replaced on every upgrade; put your own notes outside it.
 
 | To | Run |
 | --- | --- |
-| List the talks | `presentor talks` |
+| List the talks, or the slides of one | `presentor list [talk] [where]` |
 | Present a talk | `presentor run <talk>` |
-| Render or check slides headless | `presentor deck help` |
+| Check the folder and its talks after a change | `presentor check [talk] [where]` |
+| Look at slides as pictures or a film | `presentor shoot <talk> [where]`, `presentor film <talk> [where]` |
 | Show or set a talk's studio timings and its voice and sound clips | `presentor studio help` |
 | Rewrite the launcher's talk list and each talk's style | `presentor generate` |
 | Build an app for one talk | `presentor build <talk> [platform]` |
-| Check the folder | `presentor doctor` |
 | Update Presentor | `presentor upgrade` (`--check` only looks) |
 | Write the skills for another agent | `presentor setup sync --agent <name>` |
 """;

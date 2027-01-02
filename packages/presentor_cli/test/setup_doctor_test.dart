@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/check/check_finding.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create/space_runner_files.dart";
@@ -172,7 +173,7 @@ void main() {
           doctorFolder(root.path, flutterVersion: "3.50.3"),
         ).map((finding) => finding.message),
         contains(contains("launcher/../../launcher/")),
-        reason: "doctor should name it and not crash",
+        reason: "it should be named and not crash",
       );
     });
 
@@ -228,7 +229,7 @@ void main() {
           doctorFolder(root.path, flutterVersion: "3.50.3"),
         ).map((finding) => finding.check),
         contains("Generated files"),
-        reason: "doctor should look at every file that generate writes",
+        reason: "the check should look at every file that generate writes",
       );
     });
 
@@ -304,7 +305,7 @@ void main() {
             );
             expect(
               finding.fix,
-              allOf(contains("amd_lost_depth.h"), endsWith("doctor` again.")),
+              allOf(contains("amd_lost_depth.h"), endsWith("check` again.")),
               reason: "the Linux runner needs a second thing by hand",
             );
           },
@@ -327,7 +328,7 @@ void main() {
           finding.fix,
           "Run `presentor upgrade`. For each affected file, copy the Flutter "
           "GPU settings from its `.presentor-new` file if one was created. "
-          "Then run `presentor doctor` again.",
+          "Then run `presentor check` again.",
           reason: "nothing has to be done for Linux",
         );
       });
@@ -409,7 +410,7 @@ void main() {
           expect(
             waiting.level,
             DoctorLevel.problem,
-            reason: "doctor says that a merge waits, without any 3D",
+            reason: "the check says that a merge waits, without any 3D",
           );
           expect(
             waiting.message,
@@ -430,7 +431,7 @@ void main() {
           expect(
             runnerFinding().message,
             contains(header),
-            reason: "doctor says that the header can go now",
+            reason: "the check says that the header can go now",
           );
           syncRunnerFiles(TalksFolder.read(root.path));
           expect(
@@ -441,7 +442,7 @@ void main() {
           expect(
             runnerFinding().level,
             DoctorLevel.ok,
-            reason: "then doctor is content",
+            reason: "then the check is content",
           );
         });
 
@@ -547,24 +548,24 @@ void main() {
         expect(
           stale(),
           containsAll(["3D", "Runner files"]),
-          reason: "doctor says that the launcher cannot draw the talk yet",
+          reason: "the check says that the launcher cannot draw the talk yet",
         );
         syncRunnerFiles(TalksFolder.read(root.path));
         expect(runners(), {
           for (final path in files)
             path: spaceRunnerFiles[path.substring("launcher/".length)],
         }, reason: "an upgrade switches 3D on in every runner");
-        expect(stale(), before, reason: "then doctor is content");
+        expect(stale(), before, reason: "then the check is content");
 
         write("talks/intro/pubspec.yaml", plainPubspec);
         expect(
           stale(),
           contains("Runner files"),
-          reason: "doctor says that the launcher still has what 3D needed",
+          reason: "the check says that the launcher still has what 3D needed",
         );
         syncRunnerFiles(TalksFolder.read(root.path));
         expect(runners(), plain, reason: "the launcher is plain again");
-        expect(stale(), before, reason: "then doctor is content");
+        expect(stale(), before, reason: "then the check is content");
       });
     });
 
@@ -629,13 +630,16 @@ void main() {
           ]),
         );
       addTearDown(store.close);
-      DoctorFinding conflicts() => doctorFolder(
-        root.path,
-        flutterVersion: "3.50.3",
-      ).where((finding) => finding.check == "Studio choices").single;
+      List<CheckFinding> choices() => [
+        for (final finding in TalksFolder.read(root.path).studioFindings(talk, {
+          "unreached": <String, Object?>{},
+          "namedSounds": <String>[],
+        }))
+          if (finding.level == CheckLevel.problem) finding,
+      ];
       expect(
-        conflicts().level,
-        DoctorLevel.ok,
+        choices(),
+        isEmpty,
         reason: "a studio file without conflicts is fine",
       );
       final db = sqlite3.open(talk.studioFile);
@@ -652,21 +656,14 @@ void main() {
       );
       db.close();
 
-      final found = conflicts();
       expect(
-        found.level,
-        DoctorLevel.problem,
-        reason: "a merge left a conflict in the studio file",
-      );
-      expect(
-        found.message,
-        contains(talk.id),
-        reason: "the talk with conflicts should be named",
-      );
-      expect(
-        found.fix,
-        contains("presentor studio show ${talk.id}"),
-        reason: "the fix should point at the command that lists them",
+        choices().single.textWith(),
+        allOf(
+          contains(talk.id),
+          contains("Intro/title"),
+          contains("presentor studio"),
+        ),
+        reason: "a merge left a choice, with the commands that make it",
       );
 
       store.update(
@@ -674,90 +671,7 @@ void main() {
           RowEdit.cell(StudioSetting.hold.on("Intro/title"), 3.ms),
         ]).settlingIn(held.rows),
       );
-      expect(
-        conflicts().level,
-        DoctorLevel.ok,
-        reason: "a settled conflict should be gone",
-      );
-    });
-
-    test("names unplayed sounds and how to prune them, as a note", () {
-      makeFolder();
-      final talk = TalksFolder.read(root.path).talks.single;
-      final sound = StudioSound(
-        hash: "a" * 64,
-        name: "take",
-        format: "wav",
-        length: 1.seconds,
-      );
-      final store = StudioStore.create(talk.studioFile)
-        ..apply(
-          StudioChange([
-            for (final clip in [
-              StudioClip(
-                track: ClipTrack.voice,
-                key: "Intro/title",
-                sound: TalkSound(sound),
-              ),
-            ])
-              RowEdit.clip(clip.id, clip),
-          ]),
-        );
-      addTearDown(store.close);
-      DoctorFinding sounds() => doctorFolder(
-        root.path,
-        flutterVersion: "3.50.3",
-      ).where((finding) => finding.check == "Studio sounds").single;
-      expect(
-        sounds().message,
-        isNot(contains("sound prune")),
-        reason: "a played sound needs no prune",
-      );
-
-      store.apply(StudioChange([RowEdit.clip("Intro/title", null)]));
-
-      final found = sounds();
-      expect(
-        found.level,
-        DoctorLevel.ok,
-        reason: "an unplayed sound is a note, no failure",
-      );
-      expect(
-        found.message,
-        allOf(
-          contains("${talk.id} (1)"),
-          contains("presentor studio sound prune ${talk.id}"),
-        ),
-        reason: "the note should name the talk and the command that lists them",
-      );
-    });
-
-    test("reports a damaged studio file with how to restore it", () {
-      makeFolder();
-      final talk = TalksFolder.read(root.path).talks.single;
-      StudioStore.create(talk.studioFile)
-        ..apply(
-          StudioChange([
-            RowEdit.cell(StudioSetting.hold.on("Intro/title"), 6.seconds),
-          ]),
-        )
-        ..close();
-      damageStudioFile(talk.studioFile);
-
-      final found = doctorFolder(
-        root.path,
-        flutterVersion: "3.50.3",
-      ).where((finding) => finding.check == "Studio choices").single;
-      expect(
-        found.level,
-        DoctorLevel.problem,
-        reason: "a damaged studio file is a problem",
-      );
-      expect(
-        found.fix,
-        allOf(contains(talk.id), contains("git checkout -- ")),
-        reason: "the fix should name the talk and how to restore the file",
-      );
+      expect(problems(), isEmpty, reason: "a settled conflict should be gone");
     });
 
     test("warns about hard to read custom colours", () {

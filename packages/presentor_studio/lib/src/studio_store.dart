@@ -103,7 +103,7 @@ class StudioStore {
   }
 
   /// What [read] gives of the studio file at [path], read once without
-  /// writing it: what `presentor studio show`, a build and the deck tool
+  /// writing it: what `presentor list`, a build and the deck tool
   /// read. [read] sees no settings and no conflicts when no file is there.
   ///
   /// Throws a [StudioFileException] when the file cannot be read: of

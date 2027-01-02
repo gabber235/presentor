@@ -3,7 +3,7 @@ import "dart:io";
 
 import "package:path/path.dart" as p;
 
-/// What a run of `presentor deck` found, as it wrote it.
+/// What a run of a command that looks at slides found, as it wrote it.
 class DeckReport {
   /// A report that reads as [text] and holds [json].
   const DeckReport({this.text = "", this.json = const {}});

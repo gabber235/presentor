@@ -4,7 +4,7 @@ import "package:presentor/presentor.dart";
 import "package:presentor_test/src/deck/deck_session.dart";
 import "package:presentor_test/src/view_size.dart";
 
-/// `presentor deck handout`.
+/// `presentor build <talk> pdf`.
 extension DeckHandout on DeckSession {
   /// The handout the launcher's Export handout saves, made by the same
   /// [HandoutRenderer]: one page per break point, written into the output
@@ -20,7 +20,7 @@ extension DeckHandout on DeckSession {
           deck: deck,
           folder: out,
           brightness: themes.single,
-          pixelRatio: request.scale,
+          pixelRatio: scaleOf(request.width) ?? 1,
           onSaved: (handout) => saved = handout,
           onFailed: (error, stack) => failed = (error, stack),
         ),

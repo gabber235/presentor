@@ -103,9 +103,8 @@ Future<List<Uint8List>> _film(
   addTearDown(() => folder.deleteSync(recursive: true));
   final shared = Directory("${folder.path}/shared")..createSync();
   final request = DeckRequest.parse([
-    ...["film", "talk", "--fps", "$_fps"],
+    ...["film", "talk", ?range, "--fps", "$_fps"],
     ...["--output", "${folder.path}/film.mkv"],
-    if (range != null) ...["--range", range],
   ]).forRun(deck: "talk", out: "${folder.path}/out", hasDepth: true);
   Directory(request.out!).createSync();
   for (var worker = shares.length - 1; worker >= 0; worker--) {

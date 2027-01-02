@@ -519,7 +519,7 @@ void main() {
     },
   );
 
-  testWidgets("deck film collects sound events with key time and loop round", (
+  testWidgets("film collects sound events with key time and loop round", (
     tester,
   ) async {
     voiceAndTicks();
@@ -1045,7 +1045,7 @@ void main() {
     );
   });
 
-  testWidgets("deck timeline paces stages as the film does", (tester) async {
+  testWidgets("the timeline paces stages as the film does", (tester) async {
     final filmed = await film(tester, "paced.mp4", withStudio: false);
     final out = "${talk.path}/out_paced";
     final request = DeckRequest.parse([

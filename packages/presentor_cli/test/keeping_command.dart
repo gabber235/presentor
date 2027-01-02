@@ -6,7 +6,7 @@ import "package:presentor_cli/src/deck/hidden_app.dart";
 import "package:presentor_cli/src/deck/kept_app.dart";
 
 /// A command of its own that uses a [KeptApp], for `kept_app_test.dart`, as
-/// `presentor deck` does:
+/// `presentor shoot` does:
 ///
 ///     run <app as JSON> <code> <until>    prints what came of it
 ///     close <place>                       prints how many are still drawing

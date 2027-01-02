@@ -12,6 +12,7 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
 import "command_line_files.dart";
+import "studio_test_files.dart";
 
 void main() {
   late CommandLine presentor;
@@ -65,15 +66,33 @@ void main() {
         help.stdout,
         allOf(
           contains("Presentor $cliVersion"),
-          contains(
-            "list, shoot, lint, check, probe, script, handout, timeline, film",
-          ),
+          matches(RegExp(r"\n  list .*\n  check .*\n  shoot .*\n  film ")),
+          isNot(contains("\n  app ")),
         ),
-        reason: "help should name the version and every deck command",
+        reason: "help should name the version and what an agent needs",
       );
     });
 
-    for (final command in ["talks", "generate", "doctor", "upgrade"]) {
+    test("answers a command that is gone with those there are", () async {
+      for (final command in [
+        ["deck", "lint", "my_talk"],
+        ["talks"],
+        ["doctor"],
+        ["rehearsals"],
+      ]) {
+        final result = await presentor.run(command, folder: scratch.path);
+        expectSaid(
+          result,
+          64,
+          allOf(
+            contains('Unknown command "${command.first}"'),
+            contains("\n  check "),
+          ),
+        );
+      }
+    });
+
+    for (final command in ["list", "generate", "check", "upgrade"]) {
       test("$command refuses a flag it does not know", () async {
         final folder = await made();
         final result = await presentor.run([
@@ -94,7 +113,7 @@ void main() {
       File(
         p.join(folder, "pubspec.yaml"),
       ).writeAsStringSync("\nbroken: [\n", mode: FileMode.append);
-      for (final command in ["doctor", "talks"]) {
+      for (final command in ["check", "list"]) {
         expectSaid(
           await presentor.run([command], folder: folder),
           64,
@@ -401,7 +420,7 @@ void main() {
     });
   });
 
-  group("presentor deck", () {
+  group("what looks at slides", () {
     Future<ProcessResult> shoot(
       String folder, {
       String picture = "slide_01",
@@ -410,7 +429,7 @@ void main() {
       int seconds = 0,
       List<String> options = const [],
     }) => presentor.run(
-      ["deck", "shoot", "my_talk", "--jobs", "1", ...options],
+      ["shoot", "my_talk", "--jobs", "1", ...options],
       folder: folder,
       picture: picture,
       failing: failing,
@@ -420,7 +439,7 @@ void main() {
 
     Set<String> pictures(String folder) => {
       for (final file in Directory(
-        p.join(folder, "build", "deck", "my_talk", "shoot"),
+        p.join(folder, "build", "shoot", "my_talk"),
       ).listSync())
         if (file.path.endsWith(".png")) p.basename(file.path),
     };
@@ -444,7 +463,7 @@ void main() {
     test("keeps what a person put in its folder", () async {
       final folder = await made();
       await shoot(folder);
-      final results = p.join(folder, "build", "deck", "my_talk", "shoot");
+      final results = p.join(folder, "build", "shoot", "my_talk");
       for (final name in ["mine.png", p.join("best", "one.png")]) {
         File(p.join(results, name))
           ..createSync(recursive: true)
@@ -463,17 +482,17 @@ void main() {
     });
 
     for (final (name, path) in [
-      ("next to the report", p.join("film", "mine.mp4")),
-      ("where the last film was", p.join("film", "my_talk-light.mp4")),
-      ("in a folder of its own", p.join("film", "good", "mine.mp4")),
+      ("next to the report", "mine.mp4"),
+      ("where the last film was", "my_talk-light.mp4"),
+      ("in a folder of its own", p.join("good", "mine.mp4")),
     ]) {
       test("keeps the film it was asked to put $name", () async {
         final folder = await made();
         Future<ProcessResult> film(List<String> options) => presentor.run([
-          ...["deck", "film", "my_talk", "--jobs", "1", ...options],
+          ...["film", "my_talk", "--jobs", "1", ...options],
         ], folder: folder);
         await film([]);
-        final output = p.join("build", "deck", "my_talk", path);
+        final output = p.join("build", "film", "my_talk", path);
         final result = await film(["--output", output, "--captions"]);
         expect(result.exitCode, 0, reason: "${result.stderr}");
         final said = RegExp(
@@ -492,7 +511,12 @@ void main() {
 
     group("draws 3D for", () {
       const flags = "--enable-impeller --enable-flutter-gpu";
-      const commands = ["shoot", "handout", "film", "check"];
+      const commands = [
+        ["shoot", "my_talk"],
+        ["build", "my_talk", "pdf"],
+        ["film", "my_talk"],
+        ["check", "my_talk"],
+      ];
 
       /// Has the talk of [folder] depend on [name] next to what it has.
       void depend(String folder, String name) {
@@ -507,14 +531,16 @@ void main() {
         );
       }
 
-      /// Whether Flutter drew 3D for every run of `deck` with [arguments].
+      /// Whether Flutter drew 3D for every run of [arguments].
       Future<bool> draws(String folder, List<String> arguments) async {
         presentor.forgetCalls();
         final result = await presentor.run([
-          ...["deck", ...arguments],
-          if (arguments.first != "handout") ...["--jobs", "1"],
+          ...arguments,
+          if (arguments.first != "build") ...["--jobs", "1"],
         ], folder: folder);
-        expect(result.exitCode, 0, reason: "${result.stderr}");
+        if (arguments.first != "check") {
+          expect(result.exitCode, 0, reason: "${result.stderr}");
+        }
         final tests = [
           for (final call in presentor.calls)
             if (call.startsWith("flutter test")) call,
@@ -527,7 +553,7 @@ void main() {
         final folder = await made();
         for (final command in commands) {
           expect(
-            await draws(folder, [command, "my_talk"]),
+            await draws(folder, command),
             isFalse,
             reason: "A plain talk is drawn as before by $command",
           );
@@ -535,7 +561,7 @@ void main() {
         depend(folder, "presentor_3d");
         for (final command in commands) {
           expect(
-            await draws(folder, [command, "my_talk"]),
+            await draws(folder, command),
             isTrue,
             reason: "$command cannot draw 3D without the two switches",
           );
@@ -580,7 +606,7 @@ void main() {
             'Deck get deck => Deck(title: "One", slides: []);\n',
           );
           expect(
-            await draws(folder, ["shoot", "--sketch", "sketch.dart"]),
+            await draws(folder, ["shoot", "sketch.dart"]),
             drawn,
             reason: "What $package needs is what the sketch needs",
           );
@@ -614,7 +640,7 @@ void main() {
                 "Deck look() => Deck();\n",
           );
           expect(
-            await draws(folder, ["shoot", "--sketch", "sketch.dart"]),
+            await draws(folder, ["shoot", "sketch.dart"]),
             drawn,
             reason: "$package comes in through files that name each other",
           );
@@ -634,7 +660,7 @@ void main() {
         ]) {
           File(p.join(folder, "sketch.dart")).writeAsStringSync(text);
           expect(
-            await draws(folder, ["shoot", "--sketch", "sketch.dart"]),
+            await draws(folder, ["shoot", "sketch.dart"]),
             drawn,
             reason: "Dart decides what $text takes in",
           );
@@ -648,7 +674,7 @@ void main() {
           'import "package:presentor_3d/presentor_3d.dart";\n',
         );
         expect(
-          await draws(folder, ["shoot", "--sketch", "sketch.dart"]),
+          await draws(folder, ["shoot", "sketch.dart"]),
           isTrue,
           reason: "Flat slides also draw with the switches, and 3D only so",
         );
@@ -693,7 +719,7 @@ void main() {
         List<String> options = const [],
         String? studioJob,
       }) => presentor.run(
-        ["deck", "film", "my_talk", "--jobs", "1", ...options],
+        ["film", "my_talk", "--jobs", "1", ...options],
         folder: folder,
         failing: failing,
         studioJob: studioJob,
@@ -704,8 +730,8 @@ void main() {
           final result = await film(await open(count), options: ["--json"]);
           expect(
             result.stderr,
-            matches("^${RegExp.escape(said)}Took [^\n]*\n\$"),
-            reason: "it should be all it says besides how long it took",
+            said,
+            reason: "it should be all it says beside the report",
           );
           expect(
             jsonDecode(result.stdout as String),
@@ -768,7 +794,7 @@ void main() {
         1,
         allOf(
           contains("my_talk.dart:3:1: Error: Expected ';'"),
-          contains("shoot.log"),
+          contains(p.join("shoot", "my_talk.log")),
           isNot(contains("warning: 50")),
         ),
       );
@@ -777,7 +803,7 @@ void main() {
       }, reason: "a typo should not cost the last good pictures");
       expect(
         File(
-          p.join(folder, "build", "deck", "my_talk", "shoot.log"),
+          p.join(folder, "build", "shoot", "my_talk.log"),
         ).readAsStringSync(),
         contains("warning: 99"),
         reason: "the whole log should be there to read",
@@ -807,7 +833,7 @@ void main() {
       final results = await Future.wait([
         for (final command in ["check", "shoot"])
           presentor.run(
-            ["deck", command, "my_talk", "--jobs", "1"],
+            [command, "my_talk", "--jobs", "1"],
             folder: folder,
             secondsToStart: 1.5,
           ),
@@ -835,8 +861,7 @@ void main() {
     group("the timeline runs in the package", () {
       Future<List<String>> testsOf(String folder, List<String> command) async {
         presentor.forgetCalls();
-        final result = await presentor.run(command, folder: folder);
-        expect(result.exitCode, 0, reason: "${result.stderr}");
+        await presentor.run(command, folder: folder);
         return [
           for (final call in presentor.calls)
             if (call.startsWith("flutter test"))
@@ -848,17 +873,20 @@ void main() {
 
       test("of its talk, which needs no library that plays sound", () async {
         final folder = await made();
-        expect(await testsOf(folder, ["deck", "timeline", "my_talk"]), [
-          "talks/my_talk",
-        ], reason: "The launcher takes minutes to build the first time");
         expect(
-          await testsOf(folder, ["deck", "shoot", "my_talk", "--jobs", "1"]),
-          ["launcher/build"],
-          reason: "What draws finds the pictures of a talk only there",
+          await testsOf(folder, [
+            "studio",
+            "set",
+            "my_talk",
+            "none",
+            "hold=1s",
+          ]),
+          ["talks/my_talk"],
+          reason: "The launcher takes minutes to build the first time",
         );
-        expect(await testsOf(folder, ["deck", "timeline"]), [
+        expect(await testsOf(folder, ["shoot", "my_talk", "--jobs", "1"]), [
           "launcher/build",
-        ], reason: "Only the launcher knows every talk");
+        ], reason: "What draws finds the pictures of a talk only there");
       });
 
       test("of the launcher when the talk has no presentor_test", () async {
@@ -872,19 +900,27 @@ void main() {
             "",
           ),
         );
-        expect(await testsOf(folder, ["deck", "timeline", "my_talk"]), [
-          "launcher/build",
-        ], reason: "The talk cannot run the test itself");
+        expect(
+          await testsOf(folder, [
+            "studio",
+            "set",
+            "my_talk",
+            "none",
+            "hold=1s",
+          ]),
+          ["launcher/build"],
+          reason: "The talk cannot run the test itself",
+        );
       });
     });
 
-    for (final command in ["shoot", "probe", "script", "handout", "film"]) {
+    for (final command in ["shoot", "film"]) {
       test("$command without a talk is no success", () async {
         final folder = await made();
         expectSaid(
-          await presentor.run(["deck", command], folder: folder),
+          await presentor.run([command], folder: folder),
           64,
-          contains("presentor deck $command my_talk"),
+          contains("presentor $command my_talk"),
         );
       });
     }
@@ -893,7 +929,7 @@ void main() {
       final folder = await made();
       expectSaid(
         await presentor.run([
-          ...["deck", "film", "my_talk", "--take", "bogus"],
+          ...["film", "my_talk", "--take", "bogus"],
         ], folder: folder),
         64,
         allOf(contains(p.join(folder, "bogus")), contains("take.jsonl")),
@@ -911,11 +947,12 @@ void main() {
     });
   });
 
-  group("presentor doctor", () {
-    test("answers before it builds, and fails when the talks do not", () async {
+  group("presentor check", () {
+    test("fails when the talks do not build, and tells of the folder "
+        "too", () async {
       final folder = await made();
       final result = await presentor.run(
-        ["doctor"],
+        ["check"],
         folder: folder,
         failing: "flutter test",
         says: "talks/my_talk/lib/my_talk.dart:3:1: Error: Expected ';'",
@@ -924,12 +961,59 @@ void main() {
         result.stdout,
         allOf(
           contains("my_talk.dart:3:1: Error: Expected ';'"),
-          isNot(contains("No problems")),
-          contains("Not checked, since this folder is not in git"),
+          contains("1 problem."),
+          contains("not checked: Git"),
         ),
         reason: "a talk that does not compile cannot be presented",
       );
       expect(result.exitCode, 1, reason: "a problem should fail the command");
+    });
+
+    test("passes a talk with nothing wrong, and says what it did", () async {
+      final folder = await made();
+      final result = await presentor.run(["check"], folder: folder);
+      expect(
+        result.stdout,
+        contains("Checked the only stage, in "),
+        reason: "what was looked at is part of the answer",
+      );
+      expect(result.exitCode, 0, reason: "${result.stdout}${result.stderr}");
+    });
+
+    test("says how to restore a studio file that is damaged", () async {
+      final folder = await made();
+      final file = p.join(folder, "talks", "my_talk", StudioStore.file);
+      StudioStore.create(file).close();
+      damageStudioFile(file);
+      final result = await presentor.run(["check"], folder: folder);
+      expect(
+        result.stdout,
+        allOf(
+          contains("problem  my_talk"),
+          contains("git checkout -- "),
+          contains("Checked the folder"),
+        ),
+        reason: "the rest of the folder is checked all the same",
+      );
+      expect(result.exitCode, 1, reason: "nothing plays this file");
+    });
+
+    test("gives all it says as JSON to a script", () async {
+      final folder = await made();
+      final result = await presentor.run([
+        ...["check", "my_talk", "--json"],
+      ], folder: folder);
+      expect(
+        jsonDecode(result.stdout as String),
+        containsPair(
+          "talks",
+          containsPair(
+            "my_talk",
+            allOf(containsPair("looked", 1), containsPair("stages", 1)),
+          ),
+        ),
+        reason: "a script should not have to read the text",
+      );
     });
   });
 

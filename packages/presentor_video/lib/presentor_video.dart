@@ -4,7 +4,7 @@
 /// slide's script plays it with; a [VideoView] shows it on the slide. The
 /// clip waits on its first frame until the script plays it, plays with
 /// sound, can loop, and tells the script when it ended. Stills of a slide,
-/// such as thumbnails and `presentor deck shoot`, show its poster instead,
+/// such as thumbnails and `presentor shoot`, show its poster instead,
 /// so nothing headless needs the video plugin.
 library;
 

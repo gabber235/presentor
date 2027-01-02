@@ -41,9 +41,9 @@ You don't place boxes by hand. The agent writes each slide, and the motion carri
 
 You get a finished look without manual layout. During setup you pick one in the style picker: four colour themes (sky, ocean, ember and graphite), each in light and dark, on a sky or paper background. If none of them fits, ask your agent for your own colours and background, for example your brand colours. The themes have checked text contrast.
 
-The agent checks its own work. It takes screenshots and short films of the slides (`presentor deck shoot`) and runs a layout check (`presentor deck lint`) that finds text that is cut off, covered or too small, before you see it.
+The agent checks its own work. After every change it runs one check (`presentor check`) that finds text that is cut off, covered or too small and motion that flickers or jumps, and it looks at pictures and short films of the slides (`presentor shoot`, `presentor film`), before you see it.
 
-When you present, the presenter view shows your notes for the current step, the next step and a clock, and it has a laser pointer and a pen. Rehearse with it and `presentor rehearsals <talk>` tells you which steps took longest.
+When you present, the presenter view shows your notes for the current step, the next step and a clock, and it has a laser pointer and a pen. Rehearse with it and `presentor list <talk>` shows how long each step usually takes, next to your plan.
 
 There is no account or subscription. Your presentations are plain files on your computer that you can keep in git.
 
@@ -78,7 +78,7 @@ Presentor is a Flutter framework. Each slide is a widget with a script of animat
 | [`presentor_cli`](packages/presentor_cli) | The `presentor` command: create, run, check, build and upgrade a talks folder |
 | [`presentor_launcher`](packages/presentor_launcher) | The launcher app: presentation picker, presenter view, style picker and handouts |
 | [`presentor_studio`](packages/presentor_studio) | A talk's studio file: the SQLite store of the holds, lengths and times it plays with over its code |
-| [`presentor_test`](packages/presentor_test) | Golden tests, layout lint, probes and the Flutter side of `presentor deck` |
+| [`presentor_test`](packages/presentor_test) | Golden tests, layout lint and the Flutter side of `presentor list`, `check`, `shoot` and `film` |
 | [`presentor_timing`](packages/presentor_timing) | Pure Dart: script keys, settings and `Overrides`, the one map of cells a deck plays with in place of its code |
 | [`presentor_video`](packages/presentor_video) | Video on slides: a clip frozen on its first frame until the script plays it, with sound, looping and an end to wait for |
 

@@ -222,7 +222,7 @@ void _printLeft({
 }) {
   stdout.writeln("\nThis folder is on Presentor $cliVersion.");
   if (merges.isEmpty && notes.isEmpty) {
-    stdout.writeln("Nothing left to do; run presentor doctor to check.");
+    stdout.writeln("Nothing left to do; run presentor check to be sure.");
     return;
   }
   stdout.writeln("\nNotes for your agent");
@@ -237,7 +237,7 @@ void _printLeft({
     }
   }
   notes.forEach(_printNote);
-  stdout.writeln("\nThen run presentor doctor.");
+  stdout.writeln("\nThen run presentor check.");
 }
 
 void _printNote((String, String) note) {

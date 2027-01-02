@@ -1,18 +1,21 @@
-// `presentor deck`: renders and inspects the slides of a talk headless, for
-// agents and people working on a deck. See `presentor deck help`.
+// The commands that look at slides: `presentor list`, `shoot` and `film`, and
+// the handout of `presentor build`. `presentor check` is in
+// check/check_command.dart.
 //
 // Plain Dart without Flutter. It parses the command line into a DeckRequest
 // (deck_request.dart, shared with the Flutter side), writes it as JSON,
 // generates a test file in the launcher per process that shares the run, each
-// of which knows every talk (and a sketch file, when given), and runs them
+// of which knows every talk (and a draft, when given), and runs them
 // with `flutter test` (deck/deck_run.dart); the Flutter side is
 // runDeckTool in package:presentor_test. Results land in
-// build/deck/<talk>/<command> at the root of the talks folder: report.txt,
+// build/<command>/<talk> at the root of the talks folder: report.txt,
 // report.json and pictures.
 
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/check/check_finding.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/deck/deck_run.dart";
 import "package:presentor_cli/src/deck/hidden_app.dart";
@@ -21,59 +24,134 @@ import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 
-/// Runs `presentor deck` with the command line [arguments]: renders or
-/// inspects a talk headless and writes the results under `build/deck`.
-Future<void> runDeck(List<String> arguments) async {
-  if (arguments.isEmpty || arguments.askForHelp) {
-    stdout.write(deckUsage());
+/// Reads the command line of a command that looks at slides.
+extension ReadDeckCommand on DeckCommand {
+  /// What [arguments] ask for, or null after printing the usage when they ask
+  /// for that.
+  ///
+  /// Throws a [CommandException] with the way to call the command for anything
+  /// it does not know.
+  DeckRequest? read(List<String> arguments) {
+    if (arguments.askForHelp) {
+      stdout.write(usage);
+      return null;
+    }
+    try {
+      return DeckRequest.parse([name, ...arguments]);
+    } on FormatException catch (error) {
+      throw CommandException.usage(
+        "${error.message}\n\n$typedName help lists the ways to call it.",
+      );
+    }
+  }
+}
+
+/// `presentor list [talk] [where]`: what there is, in words.
+Future<void> runList(List<String> arguments) async {
+  final asked = DeckCommand.list.read(arguments);
+  if (asked == null) return;
+  if (asked.deck == null && asked.sketch == null) return _listTalks(asked);
+  final report = await deckRun(asked);
+  stdout.writeln(asked.json ? report.jsonText : report.text.trimRight());
+}
+
+void _listTalks(DeckRequest asked) {
+  final folder = TalksFolder.find();
+  if (asked.json) {
+    stdout.writeln(
+      const JsonEncoder.withIndent("  ").convert({
+        "root": folder.root,
+        "launcher": ?folder.launcher?.path,
+        "talks": {for (final talk in folder.talks) talk.id: talk.package.path},
+      }),
+    );
     return;
   }
+  stdout.writeln("Talks in ${folder.root}:");
+  for (final talk in folder.talks) {
+    stdout.writeln("  ${talk.id.padRight(24)} ${talk.package.path}");
+  }
+  if (folder.launcher case final launcher?) {
+    stdout.writeln("Launcher: ${launcher.name} (${launcher.path})");
+  }
+  if (folder.talks.firstOrNull case final talk?) {
+    stdout.writeln("The stages of one: presentor list ${talk.id}");
+  }
+}
+
+/// `presentor shoot <talk> [where]`: pictures of a talk.
+Future<void> runShoot(List<String> arguments) async {
+  final asked = DeckCommand.shoot.read(arguments);
+  if (asked == null) return;
+  final report = await deckRun(asked);
+  stdout.writeln(asked.json ? report.jsonText : report.text.trimRight());
+}
+
+/// `presentor film <talk> [where]`: a film of a talk, and what is wrong with its
+/// motion.
+Future<void> runFilm(List<String> arguments) async {
+  final asked = DeckCommand.film.read(arguments);
+  if (asked == null) return;
+  final report = await deckRun(asked);
+  if (asked.frames case final frames?) {
+    await writeFilmPictures(report.json["film"]! as String, Directory(frames));
+  }
+  if (asked.json) {
+    stdout.writeln(report.jsonText);
+    return;
+  }
+  stdout.writeln(
+    [..._motionIn(report.json["motion"]), report.text.trimRight()].join("\n"),
+  );
+}
+
+/// What a film says of its motion: what is off, or why nothing looked at it.
+List<String> _motionIn(Object? motion) => switch (motion) {
+  {"findings": final List<Object?> findings} => [
+    for (final finding in findings)
+      CheckFinding.fromJson(
+        (finding! as Map).cast<String, Object?>(),
+      ).textWith(),
+    if (findings.isEmpty) "Motion: nothing to look at." else "",
+  ],
+  {"unchecked": final String why} => ["not checked: motion, $why"],
+  _ => ["not checked: motion, this recording has the code of before it could"],
+};
+
+/// `presentor build <talk> pdf`: the handout of [talk], with [options] after it.
+Future<void> buildHandout(String talk, List<String> options) async {
+  final asked = DeckCommand.handout.read([talk, ...options]);
+  if (asked == null) return;
+  final report = await deckRun(asked);
+  stdout.writeln(asked.json ? report.jsonText : report.text.trimRight());
+}
+
+/// `presentor app`: the apps that draw 3D on the graphics card and wait for a
+/// next run. Presentor starts them itself; a person only closes them early.
+Future<void> runApp(List<String> arguments) async {
   switch (arguments) {
     case [KeptApp.command, final folder]:
       return KeptApp.keep(Directory(folder));
     case ["close"]:
-      return _closeApps();
+      final launcher = TalksFolder.find().launcher;
+      final busy = launcher == null ? 0 : await HiddenApp(launcher).close();
+      return stdout.writeln(
+        busy == 0
+            ? "No app is open any more."
+            : "Left $busy open that ${busy == 1 ? "is" : "are"} still drawing.",
+      );
   }
-  final DeckRequest asked;
-  try {
-    asked = DeckRequest.parse(arguments);
-  } on FormatException catch (error) {
-    throw CommandException.usage(
-      "${error.message}\n\npresentor deck help lists every command and option.",
-    );
+  if (arguments.isNotEmpty && !arguments.askForHelp) {
+    throw CommandException.usage('Unknown argument "${arguments.first}".');
   }
-  if (asked case DeckRequest(
-    command: DeckCommand.list,
-    deck: null,
-    sketch: null,
-  )) {
-    final folder = TalksFolder.find();
-    stdout.writeln("Talks:");
-    for (final talk in folder.talks) {
-      stdout.writeln("  ${talk.id}");
-    }
-    return;
-  }
-
-  final report = await deckRun(asked);
-  stdout.writeln(asked.json ? report.jsonText : report.text.trimRight());
-  if (asked.frames case final frames?) {
-    await writeFilmPictures(report.json["film"]! as String, Directory(frames));
-  }
-}
-
-/// Ends the apps that wait for a next run with 3D.
-Future<void> _closeApps() async {
-  final launcher = TalksFolder.find().launcher;
-  final busy = launcher == null ? 0 : await HiddenApp(launcher).close();
-  stdout.writeln(
-    busy == 0
-        ? "No app is open any more."
-        : "Left $busy open that ${busy == 1 ? "is" : "are"} still drawing.",
+  stdout.write(
+    "presentor app close\n\n"
+    "Ends the app that stays open for some minutes after 3D was drawn, so a "
+    "next run starts sooner.\n",
   );
 }
 
-/// The most pixels a picture of `deck film --frames` is wide.
+/// The most pixels a picture of `presentor film --frames` is wide.
 const filmPictureWidth = 1280;
 
 /// Writes every frame of [film] into [folder] as `f00001.jpg` and on, no

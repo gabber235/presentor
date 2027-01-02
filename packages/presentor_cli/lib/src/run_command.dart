@@ -4,6 +4,7 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/built_app.dart";
 import "package:presentor_cli/src/command_exception.dart";
+import "package:presentor_cli/src/deck_command.dart";
 import "package:presentor_cli/src/generate_command.dart";
 import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/standalone/app_picture.dart";
@@ -44,7 +45,8 @@ Future<void> runRun(List<String> arguments) async {
 /// `presentor build <talk> [platform] [flutter build flags]`: builds an app
 /// that opens straight into one talk, to hand to someone or keep as a backup,
 /// and copies it to `build/apps/<talk>/<platform>` named after the talk.
-/// Without a talk it builds the launcher with every talk.
+/// Without a talk it builds the launcher with every talk. With `pdf` for the
+/// platform it makes the handout of the talk ([buildHandout]).
 ///
 /// The app holds only the talks it opens, the studio sound they play live
 /// ([StandaloneApp]) and the picture each opens its 3D with ([TalkPictures]),
@@ -60,6 +62,13 @@ Future<void> runRun(List<String> arguments) async {
 Future<void> runBuild(List<String> arguments) async {
   final folder = TalksFolder.find();
   final (talk, rest) = folder._talkAndRest(arguments);
+  if (rest.firstOrNull == "pdf") {
+    if (talk != null) return buildHandout(talk.id, rest.sublist(1));
+    throw CommandException.usage(
+      "A handout is of one talk, such as presentor build "
+      "${folder.talks.firstOrNull?.id ?? "<talk>"} pdf",
+    );
+  }
   final (platform, given) = _platformAndFlags(rest);
   final web = platform == BuildPlatform.web ? WebBuild.parse(given) : null;
   final launcher = await generate(folder);
@@ -124,32 +133,12 @@ Future<void> runBuild(List<String> arguments) async {
   stdout.writeln("Built $name for ${platform.name}: ${app.app}");
 }
 
-/// The usage of `presentor talks`.
-const talksUsage = """
-presentor talks
-
-Lists every talk of this folder with where it lives, and the launcher.
-""";
-
-/// `presentor talks`: every talk of the folder.
-Future<void> runTalks(List<String> arguments) async {
-  if (arguments.helpOr(talksUsage)) return;
-  final folder = TalksFolder.find();
-  stdout.writeln("Talks in ${folder.root}:");
-  for (final talk in folder.talks) {
-    stdout.writeln("  ${talk.id.padRight(24)} ${talk.package.path}");
-  }
-  if (folder.launcher case final launcher?) {
-    stdout.writeln("Launcher: ${launcher.name} (${launcher.path})");
-  }
-}
-
 /// The usage of `presentor generate`.
 const generateUsage = """
 presentor generate
 
-Writes the launcher's list of talks and each talk's style, as run, build and
-deck do before they start.
+Writes the launcher's list of talks and each talk's style, as run, build, check
+and the others do before they start.
 """;
 
 /// `presentor generate`: writes the launcher's list of talks.
@@ -169,7 +158,9 @@ extension on TalksFolder {
     if (first == null || first.startsWith("-")) return (null, arguments);
     if (talk(first) case final talk?) return (talk, arguments.sublist(1));
     // A platform may stand where a talk can: presentor build macos.
-    if (BuildPlatform.named(first) != null) return (null, arguments);
+    if (first == "pdf" || BuildPlatform.named(first) != null) {
+      return (null, arguments);
+    }
     return (known(first), const []);
   }
 }
@@ -183,7 +174,8 @@ extension on TalksFolder {
   if (platform != null) return (platform, rest.sublist(1));
   throw CommandException.usage(
     "presentor build makes no app for $first; it makes one for "
-    "${BuildPlatform.values.map((platform) => platform.name).join(", ")}",
+    "${BuildPlatform.values.map((platform) => platform.name).join(", ")}, "
+    "and a handout for pdf",
   );
 }
 

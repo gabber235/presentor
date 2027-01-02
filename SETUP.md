@@ -67,10 +67,10 @@ When it ends, go into the folder and check it:
 
 ```sh
 cd ~/Talks
-presentor doctor
+presentor check
 ```
 
-Every line should be ok. For a problem, apply the fix it prints and run it again.
+It looks at the folder and its talks, and takes a few minutes the first time. For a problem, apply the fix it prints and run it again.
 
 ## 5. Let the person choose a look
 
@@ -115,7 +115,7 @@ presentor:
     background: sky
 ```
 
-Run `presentor generate`. When it warns about contrast, a colour makes text hard to read: choose a deeper or lighter shade and run it again. Then show the result: open the launcher as above, or shoot slides with `presentor deck shoot <talk> --slide 1 --theme both` and show the pictures. Ask what they would change and repeat until they like it. The `style` skill explains every key.
+Run `presentor generate`. When it warns about contrast, a colour makes text hard to read: choose a deeper or lighter shade and run it again. Then show the result: open the launcher as above, or shoot slides with `presentor shoot <talk> 1 --theme both` and show the pictures. Ask what they would change and repeat until they like it. The `style` skill explains every key.
 
 ## 6. Plan the first talk
 
@@ -125,7 +125,7 @@ With a topic in mind, start its first phase, the brief. Without one, ask what th
 
 ## When something fails
 
-- **Inside the talks folder**: run `presentor doctor` and apply the fixes it prints.
+- **Inside the talks folder**: run `presentor check` and apply the fixes it prints.
 - **`presentor create` stops halfway**: read its error, fix the cause, delete the half made folder and run it again (it only makes an empty or new folder).
 - **Packages fail to resolve**: check `flutter --version` is 3.50.0 or newer, then run `flutter pub get` in the talks folder.
 - **`presentor run` asks which device**: pass the desktop with `-d macos`, `-d windows` or `-d linux`.

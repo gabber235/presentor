@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
@@ -11,7 +12,6 @@ import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_conflicts.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_git_setup.dart";
-import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
@@ -218,6 +218,15 @@ void main() {
     ];
   }
 
+  /// The problems `presentor check` finds in the settings and sounds of the
+  /// talk.
+  List<CheckFinding> problems() => [
+    for (final finding in TalksFolder.read(
+      root.path,
+    ).studioFindings(talk, _timeline))
+      if (finding.level == CheckLevel.problem) finding,
+  ];
+
   /// Runs `presentor studio` with [words] in this process, with a timeline
   /// of [_timeline], in the repository, and returns its exit code.
   Future<int> studio(List<String> words) async {
@@ -311,8 +320,8 @@ void main() {
       reason: "the printed commands should write what Studio writes for $side",
     );
     expect(
-      await studio(["check", "intro"]),
-      0,
+      problems(),
+      isEmpty,
       reason: "check should pass once every conflict is resolved",
     );
     final closing = [
@@ -432,17 +441,6 @@ void main() {
       ]),
     ),
   );
-
-  /// What `presentor studio` with [words] prints to stderr, and its exit
-  /// code.
-  Future<(int, String)> errorsOf(List<String> words) async {
-    final errors = <String>[];
-    final code = await IOOverrides.runZoned(
-      () => studio(words),
-      stderr: () => CapturedStdout(errors),
-    );
-    return (code, errors.join());
-  }
 
   for (final how in _Meet.values) {
     test("a ${how.name} of two sound libraries leaves nothing to choose", () {
@@ -590,11 +588,7 @@ void main() {
           isTrue,
           reason: "the audio should stay, since sounds only grow on a branch",
         );
-        expect(
-          await studio(["check", "intro"]),
-          0,
-          reason: "the met file should check clean",
-        );
+        expect(problems(), isEmpty, reason: "the met file should check clean");
       }, timeout: Timeout(3.minutes));
     }
 
@@ -637,16 +631,10 @@ void main() {
         ["tock", sound.hash],
         reason: "a sound a clip plays should stay through the prune",
       );
-      final (code, errors) = await errorsOf(["check", "intro"]);
-      expect(
-        code,
-        1,
-        reason: "check should fail while the pruned audio is gone: $errors",
-      );
       final restore = [
-        for (final line in LineSplitter.split(errors))
-          if (line.trim().startsWith("bring it back:"))
-            line.trim().substring("bring it back:".length).trim(),
+        for (final finding in problems())
+          for (final line in LineSplitter.split(finding.fix ?? ""))
+            if (line.startsWith("git checkout ")) line,
       ];
       expect(
         restore,
@@ -660,8 +648,8 @@ void main() {
         reason: "the printed command should bring back the audio itself",
       );
       expect(
-        await studio(["check", "intro"]),
-        0,
+        problems(),
+        isEmpty,
         reason: "check should pass once the audio is back",
       );
     }, timeout: Timeout(3.minutes));

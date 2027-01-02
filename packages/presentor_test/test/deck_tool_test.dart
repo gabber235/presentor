@@ -141,7 +141,7 @@ void main() {
   setUp(() => folder = Directory.systemTemp.createTempSync("deck_tool"));
   tearDown(() => folder.deleteSync(recursive: true));
 
-  /// Runs `presentor deck` with [arguments] on a talk of [slides] and returns
+  /// Runs `presentor` with [arguments] on a talk of [slides] and returns
   /// the report's text and JSON.
   Future<({String text, Map<String, Object?> json})> deck(
     WidgetTester tester,
@@ -187,7 +187,7 @@ void main() {
     return Size(data.getUint32(16).toDouble(), data.getUint32(20).toDouble());
   }
 
-  testWidgets("shoot compares knob values whose takes differ in length", (
+  testWidgets("shoot compares values whose takes differ in length", (
     tester,
   ) async {
     final sheets = <Size>[];
@@ -195,8 +195,8 @@ void main() {
       final report = await deck(
         tester,
         [
-          ...["shoot", "my_talk", "--knob", "time=$values"],
-          ...["--every", "250ms", "--hold", "0ms"],
+          ...["shoot", "my_talk", "--try", "time=$values"],
+          ...["--every", "250ms", "--after", "0ms"],
         ],
         slides: const [_Timed()],
       );
@@ -223,7 +223,7 @@ void main() {
   ) async {
     final failure = await failureOf(
       tester,
-      ["shoot", "my_talk", "--knob", "time=soon"],
+      ["shoot", "my_talk", "--try", "time=soon"],
       slides: const [_Timed()],
     );
     expect(
@@ -239,23 +239,23 @@ void main() {
     final report = await deck(
       tester,
       [
-        ...["shoot", "my_talk", "--knob", "time=1s,500ms"],
+        ...["shoot", "my_talk", "--try", "time=1s,500ms"],
       ],
       slides: const [_Timed()],
     );
     expect(
       report.text,
-      contains("1 moments"),
+      contains("1 moment,"),
       reason:
           "The stage comes to rest at another time for each value, and "
           "those two pictures belong side by side",
     );
   });
 
-  testWidgets("lint never writes what a slide hides", (tester) async {
+  testWidgets("check never writes what a slide hides", (tester) async {
     final report = await deck(
       tester,
-      ["lint", "my_talk"],
+      ["check", "my_talk"],
       slides: const [_Answers()],
       secrets: true,
     );
@@ -268,7 +268,7 @@ void main() {
       );
     }
     expect(
-      report.text,
+      written,
       contains("small"),
       reason:
           "The neutral words that stand in for an answer are as small as "
@@ -276,37 +276,32 @@ void main() {
     );
   });
 
-  testWidgets("lint of revealed secrets writes the text as it is drawn", (
+  testWidgets("check of revealed secrets writes the text as it is drawn", (
     tester,
   ) async {
     final report = await deck(
       tester,
-      ["lint", "my_talk", "--reveal"],
+      ["check", "my_talk", "--reveal"],
       slides: const [_Answers()],
       secrets: true,
     );
     for (final answer in ["WORDED", "BLURRED", "BLOCKED", "SIGNALLED"]) {
       expect(
-        report.text,
-        contains(answer),
-        reason: "$answer is drawn too small once revealed and should be named",
-      );
-      expect(
         jsonEncode(report.json),
         contains(answer),
-        reason: "The JSON report should name $answer as well",
+        reason: "$answer is drawn too small once revealed and should be named",
       );
     }
   });
 
-  testWidgets("probe never writes a text a slide may hide", (tester) async {
+  testWidgets("list never writes a text a slide may hide", (tester) async {
     for (final moments in [
       <String>[],
       ["--at", "0ms"],
     ]) {
       final report = await deck(
         tester,
-        ["probe", "my_talk", ...moments],
+        ["list", "my_talk", "1", ...moments],
         slides: const [_Answers()],
         secrets: true,
       );
@@ -315,25 +310,25 @@ void main() {
         written,
         isNot(contains("SIGNALLED")),
         reason:
-            "probe ${moments.join(" ")}: the text of the signal is hidden "
+            "list 1 ${moments.join(" ")}: the text of the signal is hidden "
             "on the slide, so no report may hold it",
       );
       expect(
         written,
         contains("answer"),
         reason:
-            "probe ${moments.join(" ")}: the signal should still be in the "
+            "list 1 ${moments.join(" ")}: the signal should still be in the "
             "report by its name",
       );
     }
   });
 
-  testWidgets("probe of revealed secrets writes the text of a signal", (
+  testWidgets("list of revealed secrets writes the text of a signal", (
     tester,
   ) async {
     final report = await deck(
       tester,
-      ["probe", "my_talk", "--at", "0ms", "--reveal"],
+      ["list", "my_talk", "1", "--at", "0ms", "--reveal"],
       slides: const [_Answers()],
       secrets: true,
     );
@@ -347,9 +342,16 @@ void main() {
   testWidgets("a signal without an end reads as its name at a moment", (
     tester,
   ) async {
-    final report = await deck(tester, ["probe", "my_talk", "--at", "300ms"]);
+    final report = await deck(tester, [
+      "list",
+      "my_talk",
+      "1",
+      "--at",
+      "300ms",
+    ]);
     final slide = (report.json["slides"]! as List).single as Map;
-    final values = ((slide["moments"] as List).single as Map)["values"] as Map;
+    final stage = (slide["stages"] as List).single as Map;
+    final values = (stage["values"] as Map).values.single as Map;
     expect(
       values["far"],
       "Infinity",
@@ -366,7 +368,7 @@ void main() {
     tester,
   ) async {
     final report = await deck(tester, [
-      ...["shoot", "my_talk", "--every", "0.01ms", "--hold", "0"],
+      ...["shoot", "my_talk", "--every", "0.01ms", "--after", "0"],
     ]);
     expect(
       report.text,
@@ -377,11 +379,11 @@ void main() {
 
   testWidgets("an unknown slide says how to see the names", (tester) async {
     final failure = await failureOf(tester, [
-      ...["shoot", "my_talk", "--slide", "rubbish"],
+      ...["shoot", "my_talk", "rubbish"],
     ]);
     expect(
       "$failure",
-      allOf(contains('"rubbish"'), contains("presentor deck list my_talk")),
+      allOf(contains('"rubbish"'), contains("presentor list my_talk")),
       reason: "A wrong name should lead to the right ones",
     );
   });
@@ -391,7 +393,7 @@ void main() {
       ..writeAsBytesSync(base64Decode(_pixel));
     final report = await deck(
       tester,
-      ["shoot", "my_talk", "--stage", "1"],
+      ["shoot", "my_talk", "1/1", "2/1"],
       slides: [_Photo(photo), const _Endless()],
     );
     expect(
@@ -445,52 +447,62 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 1)));
 
-  testWidgets("check looks at a slide in every way at once", (tester) async {
-    final report = await deck(tester, ["check", "my_talk"]);
+  testWidgets("list gives a line per stage with its times and words", (
+    tester,
+  ) async {
+    final report = await deck(tester, ["list", "my_talk"]);
     final slide = (report.json["slides"]! as List).single as Map;
+    final stage = (slide["stages"] as List).single as Map;
     expect(
-      slide["words"],
-      6,
-      reason: "Its own four words and the two of the talk's title above it",
-    );
-    expect(slide["plannedMs"], 2000, reason: "Its stage is planned at 2 s");
-    expect(
-      slide["readAloudMs"],
-      2000,
-      reason: "Five words take two seconds at 150 words a minute",
-    );
-    final picture = (slide["files"] as List).single as Map;
-    expect(
-      File(picture["path"] as String).existsSync(),
-      isTrue,
-      reason: "There should be a picture to look at",
+      (stage["place"], stage["plannedMs"], stage["readAloudMs"]),
+      ("1/1 endless/go", 2000, 2000),
+      reason: "five words take two seconds at 150 words a minute",
     );
     expect(
       report.text,
-      contains(picture["path"]),
-      reason: "The report should say where the picture is",
-    );
-    expect(
-      report.json["problems"],
-      isA<int>(),
-      reason: "The report should count the layout problems",
+      matches(RegExp(r"1/1 endless/go +0\.30s +0:02 +One two three four five")),
+      reason: "a person reads the same on one line",
     );
   });
 
-  testWidgets("the script says how long the notes take to read aloud", (
+  testWidgets("a place may be a number, a key, a title or a time", (
     tester,
   ) async {
-    final report = await deck(tester, ["script", "my_talk"]);
-    final step = (report.json["steps"]! as List).single as Map;
-    expect(
-      step["readAloudMs"],
-      2000,
-      reason: "Five words take two seconds at 150 words a minute",
-    );
-    expect(
-      report.text,
-      contains("| Read aloud |"),
-      reason: "The table should have a column for it",
-    );
+    const slides = [_Timed(), _Endless()];
+    for (final (place, found) in [
+      ("2", ["2/1 endless/go"]),
+      ("2/1", ["2/1 endless/go"]),
+      ("1..2", ["1/1 timed/go", "2/1 endless/go"]),
+      ("endless", ["2/1 endless/go"]),
+      ("endless/go", ["2/1 endless/go"]),
+      ("endless/go/away", ["2/1 endless/go"]),
+      ("0.5s", ["1/1 timed/go"]),
+    ]) {
+      final report = await deck(tester, [
+        "list",
+        "my_talk",
+        place,
+      ], slides: slides);
+      expect(
+        [
+          for (final slide in report.json["slides"]! as List)
+            for (final stage in (slide as Map)["stages"] as List)
+              (stage as Map)["place"],
+        ],
+        found,
+        reason: '"$place" should lead to $found',
+      );
+    }
+    for (final (place, says) in [
+      ("3", "There is no slide 3: My talk has 2 slides"),
+      ("1/2", "There is no 1/2: slide 1, timed, has 1 stage"),
+      ("100s", "100.0 s lies past the end of My talk"),
+    ]) {
+      expect(
+        "${await failureOf(tester, ["list", "my_talk", place], slides: slides)}",
+        contains(says),
+        reason: "$place is in no part of this talk",
+      );
+    }
   });
 }

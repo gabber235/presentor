@@ -27,7 +27,7 @@ part "studio_export_progress.dart";
 /// Opens the Studio video export dialog for [studio].
 ///
 /// With [take], pauses the open recording and requires its saved revision.
-/// Otherwise flushes Studio edits before running `presentor deck film`.
+/// Otherwise flushes Studio edits before running `presentor film`.
 /// Asks before replacing a file and reports progress and the result.
 ///
 /// Says how many choices are left to make, except for a recording, which
@@ -73,7 +73,7 @@ class StudioExportDialog extends StatefulWidget {
   /// The active Studio controller for the talk being exported.
   final StudioController studio;
 
-  /// Platform runner executing `presentor deck film` and local file checks.
+  /// Platform runner executing `presentor film` and local file checks.
   final StudioExportRunner runner;
 
   /// Whether to film the open recording with its saved edits.

@@ -4,7 +4,7 @@
 
 ## How it was checked
 
-<!-- Tests added or run; for a visual change, a picture from `presentor deck shoot`. -->
+<!-- Tests added or run; for a visual change, a picture from `presentor shoot`. -->
 
 ## Checklist
 

@@ -2,14 +2,14 @@ import "dart:io";
 
 import "package:presentor_cli/src/command_exception.dart";
 
-/// Why a run of `presentor deck` failed: [reason], in the words of what went
+/// Why a run of a command that looks at slides failed: [reason], in the words of what went
 /// wrong, before the name of the file with the whole log.
 class DeckFailure extends CommandException {
   /// The run of [command] that failed for [reason], with its [log].
   DeckFailure(String command, this.reason, {required File log, String? hint})
     : super(
         [
-          "deck $command failed:",
+          "$command failed:",
           reason,
           ?hint,
           "The whole log is in ${log.path}",

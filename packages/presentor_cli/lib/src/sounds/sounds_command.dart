@@ -61,7 +61,7 @@ Examples
 const noKind = "-";
 
 /// `presentor sounds`; see [soundsUsage]. [folder] stands in for the talks
-/// folder found from the working folder and [timeline] for `presentor deck
+/// folder found from the working folder and [timeline] for the play of `presentor
 /// timeline` of every talk, such as in a test.
 Future<void> runSounds(
   List<String> arguments, {
@@ -312,7 +312,7 @@ class _SoundsCommand {
         )
         ..writeln(unsure.map((line) => "  $line").join("\n"))
         ..writeln(
-          "Resolve each conflict (presentor studio check <talk> names how) "
+          "Resolve each conflict (presentor check <talk> names how) "
           "or remove the rows that do not read, then prune again.",
         );
       throw const CommandException.reported(64);

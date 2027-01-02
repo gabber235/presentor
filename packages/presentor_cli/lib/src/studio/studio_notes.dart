@@ -264,8 +264,8 @@ class PlacedNote {
   /// The command that draws what is on screen there.
   String? get look => switch ((slide, stage)) {
     (final slide?, final stage?) => shellCommand([
-      ...["presentor", "deck", "shoot", talk, "--slide", "$slide"],
-      ...["--stage", "$stage", "--at", _seconds(into)],
+      ...["presentor", "shoot", talk, "$slide/$stage"],
+      ...["--at", _seconds(into)],
     ]),
     _ => null,
   };

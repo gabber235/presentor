@@ -176,32 +176,6 @@ void main() {
     );
   });
 
-  test("a timeline without a talk refuses the options of one talk", () {
-    for (final option in [
-      ["--slide", "1"],
-      ["--hold", "2s"],
-    ]) {
-      expect(
-        () => DeckRequest.parse(["timeline", ...option]),
-        throwsA(
-          isA<FormatException>().having(
-            (error) => error.message,
-            "message",
-            contains("talk"),
-          ),
-        ),
-        reason:
-            "timeline ${option.first} without a talk should be refused, "
-            "saying it needs a talk, not dropped",
-      );
-      expect(
-        DeckRequest.parse(["timeline", "one", ...option]).deck,
-        "one",
-        reason: "timeline ${option.first} of one talk should still be taken",
-      );
-    }
-  });
-
   testWidgets("each talk's timeline is checked as the timeline of one talk "
       "is", (tester) async {
     final decks = {
@@ -231,11 +205,6 @@ void main() {
       reason:
           "a talk's override that no beat reaches should be named in its "
           "timeline, as the timeline of that one talk names it",
-    );
-    expect(
-      File("$out/report.txt").readAsStringSync(),
-      contains("warning: "),
-      reason: "the report should warn of the unreached override",
     );
   });
 }

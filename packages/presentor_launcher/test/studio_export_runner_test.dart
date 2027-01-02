@@ -70,7 +70,6 @@ void main() {
         "run",
         "--packages=${temp.path}/.dart_tool/package_config.json",
         localCli.path,
-        "deck",
         "film",
         "intro",
         "--theme",
@@ -80,7 +79,7 @@ void main() {
         "--output",
         "${temp.path}/intro.mp4",
         "--json",
-      ], reason: "should run the workspace CLI with exact deck film arguments");
+      ], reason: "should run the workspace CLI with exact film arguments");
       expect(
         command.workingDirectory,
         temp.absolute.path,
@@ -275,11 +274,10 @@ void main() {
         presentorExe.path,
         reason: "should locate presentor on PATH for standard talks folders",
       );
-      expect(command.arguments.take(3).toList(), [
-        "deck",
+      expect(command.arguments.take(2).toList(), [
         "film",
         "intro",
-      ], reason: "should pass deck film <talkId> directly to presentor");
+      ], reason: "should pass film <talkId> directly to presentor");
     });
 
     test("refuses to overwrite existing file without consent", () async {
@@ -517,7 +515,7 @@ import "dart:io";
 
 void main() {
   stderr.writeln(
-    "deck film pipes its frames to ffmpeg, which is not on PATH.",
+    "film pipes its frames to ffmpeg, which is not on PATH.",
   );
   exit(69);
 }

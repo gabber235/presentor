@@ -373,7 +373,7 @@ void main() {
         final request = runner.started.single.copyWith(
           outputPath: "temporary.mp4",
         );
-        final parsed = DeckRequest.parse(request.cliArguments.skip(1).toList());
+        final parsed = DeckRequest.parse(request.cliArguments);
         expect(
           parsed.reveal,
           isTrue,
@@ -883,7 +883,7 @@ void main() {
             message: "ffmpeg is not on PATH.",
             details: "stderr: command not found",
             exitCode: 69,
-            commandLine: "presentor deck film sample_talk",
+            commandLine: "presentor film sample_talk",
             workingDirectory: "/tmp/talks",
           ),
         );

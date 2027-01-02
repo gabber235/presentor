@@ -1,304 +1,221 @@
-// Plain Dart without Flutter: the command line front, `presentor deck`, runs
-// on the Dart VM and imports this file too.
+// Plain Dart without Flutter: the command line runs on the Dart VM and imports
+// this file too.
 
-/// What the `deck` command can do, and which options each command takes.
+/// What a run can do with the slides of a talk, and which options each takes.
 enum DeckCommand {
-  /// Lists every slide of a talk with its stage count.
-  list("the slides of a talk and how many stages each has", {DeckOption.knob}),
-
-  /// Renders contact sheets of chosen moments, and optionally a film.
-  shoot(
-    "a contact sheet of moments per slide; with --film also an mp4; with "
-    "--knob name=a,b,c one column per value",
-    {
-      DeckOption.slide,
-      DeckOption.stage,
-      DeckOption.at,
-      DeckOption.every,
-      DeckOption.hold,
-      DeckOption.theme,
-      DeckOption.knob,
-      DeckOption.film,
-      DeckOption.fps,
-      DeckOption.resume,
-      DeckOption.scale,
-      DeckOption.jobs,
-    },
+  /// What there is, in words.
+  list(
+    "[talk] [where]",
+    "what there is, in words: the talks, the stages of one, or everything "
+        "about one slide",
+    {DeckOption.at, DeckOption.after, DeckOption.tried, DeckOption.jobs},
   ),
 
-  /// Looks for layout problems such as covered, cut off or unreadable text.
-  lint("layout problems at rest, such as covered, cut off or unreadable text", {
-    DeckOption.slide,
-    DeckOption.stage,
-    DeckOption.theme,
-    DeckOption.knob,
-    DeckOption.during,
-    DeckOption.jobs,
-  }),
-
-  /// Looks at everything an agent checks after a change, in one run.
+  /// Everything that can be wrong.
   check(
-    "all of it after a change: lint, words on the slide, notes against their "
-    "plan, and a picture of every stage",
-    {
-      DeckOption.slide,
-      DeckOption.theme,
-      DeckOption.knob,
-      DeckOption.scale,
-      DeckOption.jobs,
-    },
+    "[talk] [where]",
+    "everything that can be wrong, in one run, looking only at what changed",
+    {DeckOption.theme, DeckOption.tried, DeckOption.all, DeckOption.jobs},
   ),
 
-  /// Records how every named signal changes over each stage.
-  probe("a timeline of every named signal per stage, and the knobs", {
-    DeckOption.slide,
-    DeckOption.stage,
+  /// Pictures of chosen moments.
+  shoot("<talk> [where]", "pictures of a talk, one sheet per slide", {
     DeckOption.at,
-    DeckOption.hold,
-    DeckOption.knob,
+    DeckOption.every,
+    DeckOption.after,
+    DeckOption.theme,
+    DeckOption.tried,
+    DeckOption.width,
     DeckOption.jobs,
   }),
 
-  /// Prints the talk as a table of what each slide says and does.
-  script(
-    "the talk as a table: says, read aloud, moves, animates, plan, "
-    "rehearsed",
-    {DeckOption.slide, DeckOption.knob},
-  ),
+  /// A film of the talk as it plays by itself, or of an edited recording.
+  film("<talk> [where]", "a film of it, and what is wrong with its motion", {
+    DeckOption.after,
+    DeckOption.theme,
+    DeckOption.tried,
+    DeckOption.width,
+    DeckOption.fps,
+    DeckOption.output,
+    DeckOption.audio,
+    DeckOption.captions,
+    DeckOption.frames,
+    DeckOption.take,
+    DeckOption.takeRevision,
+    DeckOption.jobs,
+  }),
 
-  /// Exports a handout PDF and one PNG per page.
-  handout(
-    "a PDF with one page per break point, and a PNG per page, as the "
-    "launcher's Export handout saves it",
-    {DeckOption.theme, DeckOption.scale},
-  ),
+  /// The handout, which `presentor build <talk> pdf` makes.
+  handout("<talk> pdf", "a PDF with a page per break point", {
+    DeckOption.theme,
+    DeckOption.width,
+  }),
 
-  /// Lists every stage, beat and mark with its times and where each value
-  /// comes from, as `presentor studio show` prints it.
-  timeline(
-    "every stage, beat and mark with its start, length and hold, and "
-    "whether each comes from the code or the studio; without a talk, the "
-    "timeline of every talk in one run",
-    {DeckOption.slide, DeckOption.hold},
-  ),
+  /// Every stage, beat and mark with its times, for the commands that change
+  /// them.
+  timeline("<talk>", "the keys and times of a talk", {});
 
-  /// Films an autoplay loop or an edited recording as an MP4 or MKV.
-  film(
-    "one autoplay loop or an edited recording, every frame piped to "
-    "ffmpeg into an mp4 (default 60 fps)",
-    {
-      DeckOption.theme,
-      DeckOption.fps,
-      DeckOption.output,
-      DeckOption.audio,
-      DeckOption.captions,
-      DeckOption.range,
-      DeckOption.take,
-      DeckOption.takeRevision,
-      DeckOption.frames,
-      DeckOption.jobs,
-    },
-  );
+  const DeckCommand(this.arguments, this.summary, this.options);
 
-  const DeckCommand(this.summary, this.options);
+  /// What follows the name of the command.
+  final String arguments;
 
-  /// Whether the command, given no talk, plays every talk of the folder
-  /// in one run: the timeline, from which `presentor doctor` reads the
-  /// sound kinds of every talk.
-  bool get playsEveryTalk => this == timeline;
-
-  /// Whether the command shows the slides, where the others only play them.
-  bool get draws => switch (this) {
-    shoot || lint || check || probe || handout || film => true,
-    list || script || timeline => false,
-  };
-
-  /// Whether several processes can share a run of the command.
-  bool get shares => options.contains(DeckOption.jobs);
-
-  /// One line on what the command does, for `deck help`.
+  /// One line on what the command does.
   final String summary;
 
   /// The options this command takes besides [DeckOption.everywhere].
   final Set<DeckOption> options;
 
+  /// The commands a person types by this name.
+  static const typed = [list, check, shoot, film];
+
+  /// Whether the command shows the slides, where the others only play them.
+  bool get draws => this != timeline;
+
+  /// Whether several processes can share a run of the command.
+  bool get shares => options.contains(DeckOption.jobs);
+
   /// Whether this command takes [option].
   bool takes(DeckOption option) =>
       DeckOption.everywhere.contains(option) || options.contains(option);
+
+  /// How a person calls it.
+  String get typedName =>
+      this == handout ? "presentor build <talk> pdf" : "presentor $name";
+
+  /// The usage of the command, which always lists what the parser takes.
+  String get usage {
+    final buffer = StringBuffer()
+      ..writeln("presentor $name $arguments [options]")
+      ..writeln()
+      ..writeln("${summary[0].toUpperCase()}${summary.substring(1)}.")
+      ..write(_more[this] ?? "")
+      ..writeln()
+      ..writeln("Where")
+      ..write(_where)
+      ..writeln()
+      ..writeln("Options");
+    for (final option in DeckOption.values) {
+      if (!takes(option) || option == DeckOption.takeRevision) continue;
+      final usage = "${option.flag} ${option.value ?? ""}".trimRight();
+      buffer.writeln("  ${usage.padRight(28)} ${option.help}");
+    }
+    return buffer.toString();
+  }
+
+  static const _more = {
+    list: """
+Without a talk it lists the talks. With a talk it gives a line per stage: its
+place, the first words, how long it moves, its plan and the time it usually
+takes in rehearsals. With a place it gives all of it: the notes, the beats, the
+settings and which values move.
+""",
+    check: """
+It looks at the folder, whether the talk builds, its settings and sounds, the
+layout at rest and in motion in both themes, the words and their time, and the
+motion: light that flickers, jumps, pictures that stand still and uneven motion.
+It draws only the stages that changed since the last time, and says what it
+skipped and why. Without a talk it checks the folder and every talk in it.
+It ends with exit code 1 when it finds a problem. What is only worth a look does
+not count as one.
+""",
+    film: """
+It plays as the talk plays by itself, with its sound. A film that was stopped
+goes on where it was when neither the talk nor the question changed.
+""",
+  };
+
+  static const _where = """
+  7   7,9   7..9               slides, by number
+  7/2   7/2..4                 stages of a slide
+  TcpSlide/drops               a stage or beat, by key
+  "head drop"                  the slide with that in its title
+  122.8s   96s..128s           a moment or a stretch of the whole talk
+  burst.dart                   in place of the talk: a file that declares
+                               `sketch` as a Slide, a List<Slide> or a Deck
+""";
 }
 
-/// An option of the `deck` command line.
+/// An option of the commands that look at slides.
 enum DeckOption {
-  /// Picks which slides to look at.
-  slide(
-    '3 | 3,5 | 3..5 | "head drop"',
-    "slides, from 1, or by label or id (default: all)",
-  ),
-
-  /// Picks which stages to look at.
-  stage("2 | 1..3", "stages, from 1 (default: every stage)"),
-
   /// Picks moments within each stage.
-  at("0.5s,1200ms", "moments within each stage (default: once it animated)"),
+  at("0.5s,1.2s", "moments within a stage, from when next is pressed"),
 
   /// Takes a moment at a fixed step through each stage.
-  every("250ms", "a moment every step, from the start to --hold after"),
+  every("250ms", "a moment every step, from the start of the stage"),
 
-  /// Sets how long past each stage's animation to keep looking.
-  hold(
-    "1s",
-    "how long past a stage's animation to look before next (default 1s)",
+  /// Sets how long past each stage's motion to go on.
+  after("2s", "how long to go on after the motion"),
+
+  /// Plays with other settings.
+  tried(
+    "gap=4",
+    "play with another setting without writing it; a key has its settings "
+        "after a colon, as in TcpSlide/drops:hold=6s. Shoot takes several "
+        "values, as in gap=4,8,12, and gives each a column",
   ),
 
   /// Picks the light theme, the dark theme or both.
-  theme(
-    "light|dark|both",
-    "the theme to draw in (default light); a handout takes one",
-  ),
+  theme("light|dark|both", "check starts with both, the others with light"),
 
-  /// Sets a knob to a value, or to several values side by side.
-  knob(
-    "name=value",
-    "try a value (repeatable). Use name=a,b,c with shoot to compare values",
-  ),
+  /// Sets how wide the pictures are.
+  width("1280", "how wide a picture is, in dots"),
 
-  /// Also renders a film of every frame.
-  film(null, "also render every frame into an mp4"),
+  /// Also checks what did not change.
+  all(null, "also what did not change, and 3D without a graphics card"),
 
   /// Sets the frame rate of a film.
-  fps(
-    "30",
-    "frames per second of a film, a divisor of 60 (default 30; deck film 60)",
-  ),
+  fps("60", "frames per second: 60, 30, 20, 15, 12 or 10"),
 
-  /// Also writes what the film says as captions.
-  captions(
-    null,
-    "also write what the talk says, timed to the film, beside it as .srt "
-    "and .vtt",
+  /// Sets where the film goes.
+  output(
+    "talk.mp4",
+    "where the film goes (default build/film/<talk>); a .mkv keeps every "
+        "frame lossless, to encode again",
   ),
 
   /// Which audio lanes to mix.
-  audio("voice,sounds,music", "mix selected lanes, all (default) or none"),
+  audio("voice,sounds,music", "what to hear: some of these, all or none"),
 
-  /// The part of the presentation to encode.
-  range("2s..12s", "encode the frames within a time range, end excluded"),
-
-  /// Renders a saved recording with its edits.
-  take(
-    "folder",
-    "film a local folder containing take.jsonl and optional edits.json",
-  ),
-
-  /// Requires the edits seen by the presenter.
-  takeRevision("3", "fail if the saved revision of --take differs"),
+  /// Also writes what the film says as captions.
+  captions(null, "also write what is said beside the film, as .srt and .vtt"),
 
   /// Also saves the frames of a film as pictures to look through.
   frames(
     "folder",
-    "also write each frame of deck film as a numbered JPEG in this folder, at "
-        "most 1280 pixels wide",
+    "also write each frame as a numbered JPEG, at most 1280 dots wide",
   ),
 
-  /// Sets where `deck film` writes its mp4, or a lossless mkv.
-  output(
-    "path.mp4",
-    "where deck film writes the mp4 (default "
-        "build/deck/<talk>/film/<talk>-<theme>.mp4); a .mkv keeps every "
-        "frame lossless, to encode again",
-  ),
+  /// Renders a saved recording with its edits.
+  take("folder", "film the recording in this folder, with its edits"),
 
-  /// Reuses the frames of an interrupted film.
-  resume(
-    null,
-    "keep the frames of an interrupted film with the same request; only "
-    "when the slide's code did not change since",
-  ),
-
-  /// Sets how large the pictures are relative to the canvas.
-  scale(
-    "0.5",
-    "size of pictures relative to the canvas (default 0.5; handout 1)",
-  ),
-
-  /// Also checks for overflow while stages animate.
-  during(null, "also look for overflow while stages animate"),
+  /// Requires the edits seen by the presenter.
+  takeRevision("3", "fail if the saved revision of --take differs"),
 
   /// Sets how many processes share the run.
-  jobs(
-    "4",
-    "how many processes share the work (default: by the cores of this "
-        "computer, and 1 for a film with 3D, where each process has to draw "
-        "every frame for the light to go on, so more take longer); fewer take "
-        "less memory",
-  ),
-
-  /// Shows a sketch file in place of a talk.
-  sketch("file.dart", "a sketch file in place of a talk"),
+  jobs("4", "how many processes share the work; fewer take less memory"),
 
   /// Draws the secrets of a deck with secrets as they are.
-  reveal(
-    null,
-    "draw the secrets (Secret) of a deck with secrets; hidden by default",
-  ),
+  reveal(null, "show the secrets of a talk that hides them"),
 
   /// Prints the report as JSON instead of text.
-  json(null, "print report.json instead of report.txt");
+  json(null, "print the report as JSON");
 
   const DeckOption(this.value, this.help);
 
   /// An example of the value it takes, or `null` for a switch.
   final String? value;
 
-  /// What it does, for `deck help`.
+  /// What it does, for the help of a command.
   final String help;
 
   /// The options every command takes.
-  static const everywhere = {sketch, reveal, json};
+  static const everywhere = {reveal, json};
 
-  /// The option as typed on the command line, such as `--slide`.
-  String get flag => this == takeRevision ? "--take-revision" : "--$name";
-}
-
-/// The usage text of the `deck` command, built from [DeckCommand] and
-/// [DeckOption], so it always lists what the parser takes.
-String deckUsage() {
-  final buffer = StringBuffer()
-    ..writeln("presentor deck <command> <talk> [options]")
-    ..writeln("presentor deck timeline [options]   (every talk)")
-    ..writeln("presentor deck <command> --sketch <file.dart> [options]")
-    ..writeln(
-      "presentor deck close   (the app that stays open for 3D; it also ends "
-      "by itself)",
-    )
-    ..writeln()
-    ..writeln("Commands");
-  for (final command in DeckCommand.values) {
-    buffer
-      ..writeln("  ${command.name.padRight(7)} ${command.summary}")
-      ..writeln(
-        "  ${"".padRight(7)} takes ${[for (final option in DeckOption.values)
-          if (command.options.contains(option)) option.flag].join(" ")}",
-      );
-  }
-  buffer
-    ..writeln()
-    ..writeln("Options");
-  for (final option in DeckOption.values) {
-    final usage = "${option.flag} ${option.value ?? ""}".trimRight();
-    buffer.writeln("  ${usage.padRight(36)} ${option.help}");
-  }
-  buffer
-    ..writeln()
-    ..writeln(
-      "Slides and stages count from 1, as in the slide footer. A sketch file",
-    )
-    ..writeln(
-      "declares `sketch` as a Slide, a List<Slide> or a Deck, and may import",
-    )
-    ..writeln(
-      "presentor and any talk package. Draft a scene there before it moves",
-    )
-    ..writeln("into a deck.");
-  return buffer.toString();
+  /// The option as typed on the command line, such as `--theme`.
+  String get flag => switch (this) {
+    takeRevision => "--take-revision",
+    tried => "--try",
+    _ => "--$name",
+  };
 }

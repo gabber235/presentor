@@ -73,7 +73,7 @@ extension StudioUpkeepCommands on StudioFolder {
       )
       ..writeln([for (final line in unsettled) "  $line"].join("\n"))
       ..writeln(
-        "Resolve each conflict (presentor studio check $id names how) or "
+        "Resolve each conflict (presentor check $id names how) or "
         "remove the rows that do not read, then prune again.",
       );
     throw const CommandException.reported(64);

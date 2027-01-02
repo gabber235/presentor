@@ -17,7 +17,7 @@ mkdir -p "$out"
 cd "$root"
 
 for theme in light dark; do
-  presentor deck film presentor_banner --theme "$theme" --fps 30 \
+  presentor film presentor_banner --theme "$theme" --fps 30 \
     --output "$out/banner-$theme.mkv"
   # Lossless from the middle of the deal, where the dealer and every
   # letter move and hide the one frame that settles the lossy error, and

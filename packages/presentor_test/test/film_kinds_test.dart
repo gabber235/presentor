@@ -218,7 +218,7 @@ void main() {
           "10",
           "--output",
           film.path,
-          if (selection) ...["--range", "1016.667ms..1033.333ms"],
+          if (selection) ...["1016.667ms..1033.333ms"],
         ]).forRun(deck: "one", out: out);
         final one = Deck(
           title: "One",
@@ -288,7 +288,6 @@ void main() {
         film.path,
         "--audio",
         lane,
-        "--range",
         "100ms..600ms",
       ]).forRun(deck: "hits", out: out, studioFile: db, libraryFile: library());
       await runDeckRequest(tester, {"hits": deck}, request);
@@ -411,7 +410,7 @@ void main() {
       final request =
           DeckRequest.parse([
             ...["film", "hits", "--fps", "30", "--output", film.path],
-            ...["--audio", "sounds", "--range", "${from}ms..${to}ms"],
+            ...["--audio", "sounds", "${from}ms..${to}ms"],
           ]).forRun(
             deck: "hits",
             out: out,

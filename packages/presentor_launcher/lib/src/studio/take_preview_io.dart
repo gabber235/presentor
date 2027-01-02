@@ -35,7 +35,7 @@ TakePreviewRenderer? takePreviewRendererOf(
 
 var _sessions = 0;
 
-/// Draws a take by filming it with `presentor deck film --take`, which runs
+/// Draws a take by filming it with `presentor film --take`, which runs
 /// the archived code, and keeps the frames as pictures beside the take: in
 /// `preview/`, private like the take, and gone once it closes.
 class ArchivedTakeRenderer implements TakePreviewRenderer {

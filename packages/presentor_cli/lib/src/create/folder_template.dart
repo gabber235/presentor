@@ -198,14 +198,14 @@ in `$launcherFolder/` runs them all.
 
 | To | Run |
 | --- | --- |
-| List the talks | `presentor talks` |
+| List the talks, or the slides of one | `presentor list [talk] [where]` |
 | Present a talk | `presentor run $talk` |
 | Pick a talk from a list | `presentor run` |
 | Start another talk | `presentor add <name>` |
-| Render or check slides headless | `presentor deck help` |
+| Check the folder and its talks after a change | `presentor check [talk] [where]` |
+| Look at slides as pictures or a film | `presentor shoot <talk> [where]`, `presentor film <talk> [where]` |
 | Build an app for one talk | `presentor build $talk [platform]` |
 | Check the code | `flutter analyze` and `flutter test` in a talk |
-| Check the folder | `presentor doctor` |
 | Update Presentor | `presentor upgrade` (`--check` only looks) |
 
 Coding agents find how to work here in `AGENTS.md`, and the Presentor

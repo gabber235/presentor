@@ -55,7 +55,7 @@ void main() {
   testWidgets("a film with captions says what the talk says on its clock", (
     tester,
   ) async {
-    await film(tester, ["--captions", "--range", "500ms..3000ms"]);
+    await film(tester, ["--captions", "500ms..3000ms"]);
     expect(File("${folder.path}/talk.srt").readAsStringSync(), """
 1
 00:00:00,000 --> 00:00:00,500

@@ -135,7 +135,7 @@ FormatException _unknownKey(StudioKeys keys, String key) {
   final near = keys.nearest(key);
   return FormatException(
     'No stage or beat of the talk has the key "$key". '
-    "${near.isEmpty ? "presentor studio show lists every key." : "Nearest: ${near.join(", ")}"}",
+    "${near.isEmpty ? "presentor list <talk> shows every key." : "Nearest: ${near.join(", ")}"}",
   );
 }
 

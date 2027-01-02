@@ -137,7 +137,7 @@ void main() {
         "1  open  00:04.300  slide 1 stage 2",
         "says: too sharp",
         "about: swish, a whoosh of 0.6s",
-        "look: presentor deck shoot intro --slide 1 --stage 2 --at 0.3s",
+        "look: presentor shoot intro 1/2 --at 0.3s",
       ]),
       reason: "the notes should read in the order the talk plays them",
     );

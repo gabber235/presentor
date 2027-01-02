@@ -27,7 +27,7 @@ bool get canExportStudioVideo =>
 StudioExportRunner createStudioExportRunner() => DesktopStudioExportRunner();
 
 /// The resolved executable, arguments, working directory, and environment used
-/// to launch `presentor deck film`.
+/// to launch `presentor film`.
 class ResolvedExportCommand {
   /// Creates a resolved CLI command specification.
   const ResolvedExportCommand({
@@ -64,7 +64,7 @@ class ResolvedExportCommand {
 typedef ExportProcessStarter =
     Future<Process> Function(ResolvedExportCommand command);
 
-/// Desktop [StudioExportRunner] that invokes `presentor deck film` from the
+/// Desktop [StudioExportRunner] that invokes `presentor film` from the
 /// talks folder root, writes into a sibling temporary file, and atomically
 /// replaces the destination only on success.
 class DesktopStudioExportRunner implements StudioExportRunner {
@@ -155,7 +155,7 @@ class DesktopStudioExportRunner implements StudioExportRunner {
   bool isDirectory(String path) =>
       path.trim().isNotEmpty && Directory(path).existsSync();
 
-  /// Resolves how to invoke `presentor deck film` in [request.workspacePath].
+  /// Resolves how to invoke `presentor film` in [request.workspacePath].
   ///
   /// Uses a local `presentor_cli` checkout alongside a `package_config.json`
   /// that resolves `presentor_cli` when present so the CLI matches the
@@ -450,7 +450,7 @@ class _ImmediateJob implements StudioExportJob {
   Future<void> cancel() async {}
 }
 
-/// Parses the `report.json` that `presentor deck film` writes, falling back to
+/// Parses the `report.json` that `presentor film` writes, falling back to
 /// the requested values for one that is missing or does not read.
 StudioExportSucceeded parseStudioExportReport(
   String report, {
@@ -546,7 +546,7 @@ String _summarizeFailure(
     for (final line in meaningful) {
       if (line.contains("ffmpeg") && line.contains("PATH")) return line;
     }
-    if (meaningful.first == "deck film failed:" && meaningful.length > 1) {
+    if (meaningful.first == "presentor film failed:" && meaningful.length > 1) {
       for (final line in meaningful.skip(1)) {
         if (line.contains("StateError:") ||
             line.contains("FormatException:") ||

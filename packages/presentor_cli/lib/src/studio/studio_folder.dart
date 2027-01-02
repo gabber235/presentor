@@ -11,11 +11,11 @@ import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
-/// Runs `deck timeline` with the arguments after its name for a talk, with
+/// Plays a talk without drawing it, with the arguments that name it, with
 /// its studio settings, and returns its report.
 typedef StudioTimelineRun = Future<DeckReport> Function(List<String> arguments);
 
-/// Runs `presentor deck timeline` with [arguments], headless.
+/// Plays the talk that [arguments] name headless, or every talk without one.
 Future<DeckReport> deckTimeline(List<String> arguments) {
   final DeckRequest request;
   try {

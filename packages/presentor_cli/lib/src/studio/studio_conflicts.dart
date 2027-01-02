@@ -216,7 +216,7 @@ extension StudioConflictCommands on StudioConflict {
   }
 
   /// This conflict, its [commands] and what the file with [rows] holds there
-  /// now as JSON, for `presentor studio show --json`.
+  /// now as JSON.
   Map<String, Object?> toJsonWith(ConflictCommands commands, StudioRows rows) =>
       {
         ...toJson(),

@@ -141,7 +141,7 @@ class Deck {
   /// With secrets, every [Secret] shows a stand-in each time the app
   /// starts, so the presenter can run the deck to feel its flow; Shift + H,
   /// pressed twice, reveals them, and once more hides them again. Stills,
-  /// thumbnails and golden tests draw them hidden; `presentor deck --reveal`
+  /// thumbnails and golden tests draw them hidden; `presentor shoot --reveal`
   /// draws them as they are ([copyWith] with `secrets: false`). Without
   /// secrets, the default, every [Secret] shows its content.
   final bool secrets;
@@ -191,7 +191,7 @@ class Deck {
 
   /// This deck with [rehearsals], [autoplay], [overrides] or [secrets] in
   /// place of its own, such as the [RehearsalFile] a host app records it
-  /// in, the autoplay `presentor deck film` films it with, knobs to try, or
+  /// in, the autoplay `presentor film` films it with, knobs to try, or
   /// its secrets shown. What it is not given stays as it is.
   Deck copyWith({
     RehearsalLog? rehearsals,

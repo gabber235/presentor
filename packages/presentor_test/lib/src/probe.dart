@@ -124,6 +124,27 @@ class StageTrace {
   int get changes =>
       traces.values.fold(0, (count, trace) => count + trace.changes.length);
 
+  /// A line for every signal or family of signals that moves in this stage, and
+  /// one that counts those that only take a value as it begins.
+  List<String> get moving {
+    final set = traces.values.where((trace) => trace.onlySetAtStart).length;
+    final others = StageTrace(
+      stage: stage,
+      duration: duration,
+      hold: hold,
+      rest: rest,
+      traces: {
+        for (final MapEntry(:key, :value) in traces.entries)
+          if (!value.onlySetAtStart) key: value,
+      },
+    );
+    return [
+      ...others._describeSignals(),
+      if (set > 0)
+        "  $set ${set == 1 ? "value is" : "values are"} only set as it begins",
+    ];
+  }
+
   /// This stage with every value as a report may show it for a deck that
   /// keeps secrets ([coveredValueOf]).
   StageTrace get covered => StageTrace(

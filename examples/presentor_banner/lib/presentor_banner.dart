@@ -4,7 +4,7 @@ import "package:presentor_banner/banner_view.dart";
 import "package:presentor_banner/timeline.dart";
 
 /// The README banner: the brand mark and the name play a loop of tricks
-/// between three themes, filmed with `presentor deck film`.
+/// between three themes, filmed with `presentor film`.
 final presentorBannerDeck = Deck(
   title: "Presentor banner",
   group: "Examples",

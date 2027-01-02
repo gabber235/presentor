@@ -1,7 +1,9 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
 import "package:presentor_timing/host.dart";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// One run of the deck tool shared by several testers, each a process of its
 /// own: they split its items, such as slides or stretches of a film, through
@@ -111,6 +113,15 @@ class SharedWork {
   /// A note in its place. One that is still being written, or that a worker
   /// left when it died, has a name of its own with the same ending.
   static final _isNote = RegExp(r"^\d+\.progress$");
+
+  /// Says what this worker does now, such as `drawing 7/3`, and how much the
+  /// whole run has to do ([note]), for whoever waits for it.
+  void tell(String doing, {required int total}) => _exclusive(
+    () => _place(
+      CheckProgress.file,
+      jsonEncode(CheckProgress(doing, total: total).toJson()),
+    ),
+  );
 
   /// Leaves the run.
   void close() => _alive.closeSync();

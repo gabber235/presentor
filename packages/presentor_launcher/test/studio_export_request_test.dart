@@ -6,7 +6,7 @@ import "package:presentor_launcher/src/studio/studio_export_io.dart";
 
 void main() {
   group("StudioExportRequest and validation", () {
-    test("cliArguments match presentor deck film parser", () {
+    test("cliArguments match presentor film parser", () {
       for (final theme in StudioExportTheme.values) {
         for (final fps in studioExportFrameRates) {
           for (final ext in [".mp4", ".mkv"]) {
@@ -19,16 +19,14 @@ void main() {
             );
             expect(
               request.cliArguments.first,
-              "deck",
-              reason: "the CLI command must start with the deck subcommand",
+              "film",
+              reason: "the studio calls one command of presentor",
             );
-            final parsed = DeckRequest.parse(
-              request.cliArguments.skip(1).toList(),
-            );
+            final parsed = DeckRequest.parse(request.cliArguments);
             expect(
               parsed.command,
               DeckCommand.film,
-              reason: "the subcommand must parse as DeckCommand.film",
+              reason: "the command must parse as DeckCommand.film",
             );
             expect(
               parsed.deck,
@@ -41,7 +39,7 @@ void main() {
             expect(
               parsed.fps,
               fps,
-              reason: "every offered frame rate must be accepted by deck film",
+              reason: "every offered frame rate must be accepted by film",
             );
             expect(
               parsed.output,
@@ -66,9 +64,7 @@ void main() {
         audioLanes: const {StudioAudioLane.voice, StudioAudioLane.music},
         range: (start: 250.ms, end: 1250.ms),
       );
-      final parsedSubset = DeckRequest.parse(
-        subset.cliArguments.skip(1).toList(),
-      );
+      final parsedSubset = DeckRequest.parse(subset.cliArguments);
       expect(parsedSubset.audio, {
         "voice",
         "music",
@@ -82,7 +78,7 @@ void main() {
         range: () => (start: Duration.zero, end: 1.frames),
       );
       expect(
-        DeckRequest.parse(frame.cliArguments.skip(1).toList()).range,
+        DeckRequest.parse(frame.cliArguments).range,
         frame.range,
         reason:
             "A frame at 60 fps must survive the round trip through CLI arguments",
@@ -92,9 +88,7 @@ void main() {
         audioLanes: const <StudioAudioLane>{},
         range: () => null,
       );
-      final parsedMuted = DeckRequest.parse(
-        muted.cliArguments.skip(1).toList(),
-      );
+      final parsedMuted = DeckRequest.parse(muted.cliArguments);
       expect(
         parsedMuted.audio,
         isEmpty,

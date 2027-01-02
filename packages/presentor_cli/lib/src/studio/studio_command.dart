@@ -3,7 +3,6 @@ import "dart:io";
 
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/studio/studio_change.dart";
-import "package:presentor_cli/src/studio/studio_check.dart";
 import "package:presentor_cli/src/studio/studio_clip_commands.dart";
 import "package:presentor_cli/src/studio/studio_folder.dart";
 import "package:presentor_cli/src/studio/studio_git.dart";
@@ -30,15 +29,13 @@ clip of its stage, keyed by it; a stage with a voice and no hold holds
 until the voice ends. Music starts once, the first time its key starts,
 and plays on across stages until it ends or the next music takes over.
 The open launcher (presentor run) reads the file and plays a change
-within a frame; presentor deck reads it too, and films the clips into the
-sound of deck film. presentor build carries the settings and the sound into
+within a frame; presentor film plays the clips into the sound of its film. presentor build carries the settings and the sound into
 every app it makes, and into a web page, which plays it from the first press.
 
+presentor list <talk> shows every key with its settings, and presentor check
+says which of them nothing plays and which choices a merge left.
+
 For people and agents
-  show <talk> [--json]          every stage, beat and mark with its start,
-                                its hold, length or at, whether each comes
-                                from the code, the studio or a voice, the
-                                clips, and any choices left
   set <talk> <key> <setting>=<value> [<setting>=<value>]... [<key> ...]
                                 sets each named setting of each key: hold
                                 of a stage, length of a beat, wait before a
@@ -50,10 +47,6 @@ For people and agents
   unset <talk> <key>[:<setting>]...
                                 restores the talk defaults: every setting of a
                                 key, or the one named
-  check <talk>                  reports unreachable settings and clips,
-                                unreadable rows, missing audio, and choices
-                                left. Exits with an error for any of these.
-                                Unused sounds alone are fine
 
 Clips and sounds
   clip add <talk> <key> <file> [track=voice|narration|sound|music] [id=..]
@@ -148,7 +141,7 @@ Choosing a version
 
 A write first brings a studio file of an older Presentor up to date.
 
-For git (presentor setup sync wires them; presentor doctor checks)
+For git (presentor setup sync wires them; presentor check looks)
   merge <base> <ours> <theirs> [<path>]   three way row merge driver; keeps
                                           conflicts in the file's conflicts
                                           table
@@ -157,7 +150,6 @@ For git (presentor setup sync wires them; presentor doctor checks)
   textconv <path>                         one line per cell, for git diff
 
 Examples (the starlink example talk)
-  presentor studio show starlink
   presentor studio set starlink TcpSlide/drops hold=6s
   presentor studio set starlink TcpSlide/drops hold=6s BackOnThePlaneSlide/thanks hold=4s
   presentor studio unset starlink TcpSlide/drops:hold
@@ -168,7 +160,7 @@ Examples (the starlink example talk)
 
 /// `presentor studio`; see [studioUsage]. [folder] and [timeline] stand
 /// in for the talks folder found from the working folder and for
-/// `presentor deck timeline`, such as in a test.
+/// the play of a talk, such as in a test.
 ///
 /// A studio file that cannot be read throws a [StudioFileException], which
 /// the command line prints as its message.
@@ -268,12 +260,6 @@ class _StudioCall {
 }
 
 final _calls = <String, _StudioCall>{
-  "show": _StudioCall(
-    ["<talk>"],
-    (open, words) async => (await open()).show(words),
-    then: "[--json]",
-    example: "starlink",
-  ),
   "set": _StudioCall(
     ["<talk>", "<key>", "<setting>=<value>"],
     (open, words) async => (await open()).set(words[0], words.sublist(1)),
@@ -285,12 +271,6 @@ final _calls = <String, _StudioCall>{
     (open, words) async => (await open()).unset(words[0], words.sublist(1)),
     then: "...",
     example: "starlink TcpSlide/drops:hold",
-  ),
-  "check": _StudioCall(
-    ["<talk>"],
-    (open, words) async => (await open()).check(words.single),
-    most: 1,
-    example: "starlink",
   ),
   "clip add": _StudioCall(
     ["<talk>", "<key>", "<file>"],

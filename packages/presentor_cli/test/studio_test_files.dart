@@ -1,8 +1,10 @@
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/presentor_cli.dart";
+import "package:presentor_cli/src/check/studio_findings.dart";
 import "package:presentor_cli/src/command_exception.dart";
-import "package:presentor_cli/src/talks_folder.dart";
+import "package:presentor_cli/src/studio/studio_folder.dart";
 
 /// Overwrites the second page of the SQLite file at [path] with noise,
 /// keeping its header and length, as a save stopped halfway can.
@@ -17,6 +19,16 @@ void damageStudioFile(String path) {
   } finally {
     file.closeSync();
   }
+}
+
+/// What `presentor check` says of the settings and sounds of a talk.
+extension StudioFindingsOf on TalksFolder {
+  /// The findings on [talk] when a play of it gives [timeline].
+  List<CheckFinding> studioFindings(Talk talk, Map<String, Object?> timeline) =>
+      StudioFolder(
+        this,
+        (_) => throw StateError("a check has its play already"),
+      ).findingsIn(talk, timeline);
 }
 
 /// The `dart` that runs `bin/presentor.dart` from a test: the running one

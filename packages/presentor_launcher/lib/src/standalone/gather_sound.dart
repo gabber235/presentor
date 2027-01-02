@@ -114,7 +114,7 @@ class _Gathering {
     if (conflicts > 0) {
       warnings.add(
         "$id: $conflicts merge conflicts in its studio file; "
-        "see presentor studio check $id",
+        "see presentor check $id",
       );
     }
     final played = deck.withStudio(layer.withLibrary(sounds));

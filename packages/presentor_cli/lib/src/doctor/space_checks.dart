@@ -138,7 +138,7 @@ DoctorFinding? spaceFinding(TalksFolder folder) {
         'On Linux, also copy `#include "amd_lost_depth.h"` with the other '
             "includes and put `KeepDepthOnAmdCards();` first inside "
             "`my_application_new`.",
-      "Then run `presentor doctor` again.",
+      "Then run `presentor check` again.",
     ].join(" "),
   );
 }

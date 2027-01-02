@@ -5,7 +5,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
-import "package:presentor_test/src/film_frames.dart";
+import "package:presentor_test/src/deck/deck_places.dart";
 import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/picture_name.dart";
 import "package:presentor_test/src/shared_work.dart";
@@ -38,36 +38,31 @@ class DeckSession {
   /// and the holds its voices give.
   StudioLayer get studio => deck.studio ?? StudioLayer.none;
 
-  /// The slides asked for, by index.
-  late final List<int> slides = switch (request.slides) {
-    null => List.generate(deck.slides.length, (index) => index),
-    final slides => [for (final slide in slides) ..._find(slide)],
-  };
+  /// How far past its motion a stage is looked at when nobody says so.
+  static const _usualAfter = Duration(seconds: 1);
 
-  Iterable<int> _find(Object slide) {
-    if (slide case final int index) {
-      if (index < 0 || index >= deck.slides.length) {
-        throw ArgumentError(
-          "Slide ${index + 1} is not in ${deck.title}, "
-          "which has ${deck.slides.length} slides",
-        );
-      }
-      return [index];
-    }
-    final wanted = "$slide".toLowerCase();
-    final found = [
-      for (var index = 0; index < deck.slides.length; index++)
-        if (slideName(index).toLowerCase().contains(wanted)) index,
-    ];
-    if (found.isEmpty) {
-      throw ArgumentError(
-        'No slide of ${deck.title} is called "$slide"; '
-        "presentor deck list ${request.deck ?? "--sketch <file.dart>"} "
-        "lists them",
-      );
-    }
-    return found;
-  }
+  /// How far past its motion to look at a stage.
+  Duration get after => request.after ?? _usualAfter;
+
+  /// Finds places in the deck and names them.
+  late final places = DeckPlaces(
+    deck,
+    talk: request.deck,
+    play: _paced(StagePacing.afterRest(after)),
+    timeline: () => filmed,
+  );
+
+  /// When everything comes as the talk plays by itself, in a film and in the
+  /// launcher's studio.
+  late final filmed = StudioTimeline.filmed(deck);
+
+  /// The stages asked for.
+  late final List<AskedStage> asked = places.find(request.places);
+
+  /// The slides asked for, by index.
+  late final List<int> slides = {
+    for (final asked in this.asked) asked.slide,
+  }.toList();
 
   /// Shares the slides asked for among the workers: does [part] for each one
   /// this worker claims, and returns what it gave for every slide, in their
@@ -86,12 +81,12 @@ class DeckSession {
     ];
     for (final (index, slide) in slides.indexed) {
       if (!work.claim(items[index])) continue;
-      _knobsRead.clear();
+      knobsRead.clear();
       await tester.pumpWidget(const SizedBox());
       final result = await part(slide);
       work.finish(
         items[index],
-        jsonEncode({...result, "knobsRead": _knobsRead.toList()}),
+        jsonEncode({...result, "knobsRead": knobsRead.toList()}),
       );
     }
     await andThen?.call();
@@ -100,7 +95,7 @@ class DeckSession {
       for (final item in items)
         jsonDecode(await resultOf(item)) as Map<String, Object?>,
     ];
-    _knobsRead.addAll([
+    knobsRead.addAll([
       for (final result in results)
         ...(result["knobsRead"]! as List).cast<String>(),
     ]);
@@ -137,64 +132,69 @@ class DeckSession {
 
   /// The names of the knobs the slides read while they were shown, to tell
   /// a knob that was set but means nothing to these slides.
-  final _knobsRead = <String>{};
+  final Set<String> knobsRead = {};
 
   /// Whether this run can tell which knobs the slides read: commands that
   /// show slides can, the ones that only play their scripts cannot.
   bool get _knowsKnobs => switch (request.command) {
-    DeckCommand.shoot ||
-    DeckCommand.lint ||
-    DeckCommand.check ||
-    DeckCommand.probe => true,
-    DeckCommand.list ||
-    DeckCommand.script ||
-    DeckCommand.handout ||
-    DeckCommand.timeline ||
-    DeckCommand.film => false,
+    DeckCommand.shoot || DeckCommand.check => true,
+    DeckCommand.list => request.places.isNotEmpty,
+    DeckCommand.handout || DeckCommand.timeline || DeckCommand.film => false,
   };
+
+  /// The settings to play with in place of the talk's.
+  late final List<TriedSetting> tries = [
+    for (final text in request.tries) TriedSetting.parse(text),
+  ];
+
+  /// The setting whose values stand side by side, if any.
+  TriedSetting? get varied => tries.where((tried) => tried.varies).firstOrNull;
 
   /// Remembers which knobs [take] read, for [withUnreached].
   ///
   /// Throws an [ArgumentError] when one of them does not take the value the
   /// request gives it, since the picture would show its fallback.
   void noteKnobs(Take take) {
-    _knobsRead.addAll(take.knobsRead);
-    final asked = {...request.knobs.keys, ?request.vary?.knob};
+    knobsRead.addAll(take.knobsRead);
+    final tried = {
+      for (final tried in tries)
+        if (tried.cell.setting == StudioSetting.knob) tried.cell.key,
+    };
     for (final setting in take.knobSettings) {
       if (setting.problem case final problem?
-          when asked.contains(setting.name)) {
+          when tried.contains(setting.name)) {
         throw ArgumentError('Invalid value for "${setting.name}". $problem');
       }
     }
   }
 
-  String get _used => _knobsRead.isEmpty
+  String get _used => knobsRead.isEmpty
       ? "These slides use no talk settings."
-      : "These slides use ${_knobsRead.join(", ")}.";
+      : "These slides use ${knobsRead.join(", ")}.";
 
   /// Adds a warning for every cell of the deck's own overrides (the
-  /// studio's are the timeline's to report, once) that nothing reaches
-  /// ([OverridesReach.unreachedIn]): a hold, beat or mark key no stage,
-  /// beat or mark of the play has, such as a misspelled one, and a knob of
-  /// the request that no slide shown read, where the
-  /// command shows slides. A knob that no slide reads does not look like a
-  /// knob that changes nothing; a shoot that compares the values of such a
-  /// knob fails, since its columns would all be the same picture.
+  /// studio's are told once, by `presentor check`) and of the settings tried
+  /// that nothing reaches ([OverridesReach.unreachedIn]): a hold, beat or mark
+  /// key no stage, beat or mark of the play has, such as a misspelled one, and a
+  /// tried knob that no slide shown read, where the command shows slides. A knob
+  /// that no slide reads does not look like a knob that changes nothing; a shoot
+  /// that compares the values of such a knob fails, since its columns would all
+  /// be the same picture.
   ToolReport withUnreached(ToolReport report) {
-    if (request.vary case (
-      :final knob,
-      values: _,
-    ) when _knowsKnobs && !_knobsRead.contains(knob)) {
+    if (varied?.cell case (
+      :final key,
+      setting: StudioSetting.knob,
+    ) when _knowsKnobs && !knobsRead.contains(key)) {
       throw ArgumentError(
-        'These slides don\'t use "$knob". Changing it would give identical '
+        'These slides don\'t use "$key". Changing it would give identical '
         "pictures. $_used",
       );
     }
     final found = Overrides({
       for (final MapEntry(key: cell, :value) in deck.overrides.cells.entries)
         if (cell.setting.kind.scripted) cell: value,
-      ...knobsOf(request.knobs).cells,
-    }).unreachedIn(play, knobsRead: _knowsKnobs ? _knobsRead : null);
+      for (final tried in tries) tried.cell: tried.values.first,
+    }).unreachedIn(play, knobsRead: _knowsKnobs ? knobsRead : null);
     if (found.isEmpty) return report;
     final warnings = [
       for (final line in found.describe())
@@ -209,71 +209,65 @@ class DeckSession {
     });
   }
 
-  /// The deck played through with the knobs of the request, for every
-  /// command and take that shows it with those knobs.
-  late final Playthrough play = playWith(request.knobs);
+  /// The deck played through with the settings tried, for every command and
+  /// take that shows it with those.
+  ///
+  /// Next is pressed [after] every stage came to rest, the time every command
+  /// looks past it, so a stage starts from the last moment of the stage before
+  /// that a sheet shows, with every clock and loop where it was. A time of the
+  /// talk shows what the film shows then, so there it is pressed when the film
+  /// does.
+  late final Playthrough play = asked.any((asked) => asked.from != null)
+      ? filmed.play
+      : places.play;
 
-  /// The deck played through with the deck's overrides and [knobs], with
-  /// next pressed [DeckRequest.hold] after every stage came to rest, the time every
-  /// command looks past it. So a stage starts from the last moment of the
-  /// stage before that a film or a sheet shows, with every clock and loop
-  /// where it was.
-  Playthrough playWith(Map<String, Object?> knobs) => Playthrough(
+  Playthrough _paced(StagePacing pacing, [Overrides? tried]) => Playthrough(
     deck.slides,
-    overrides: deck.playedOverrides.merge(knobsOf(knobs)),
-    pacing: StagePacing.afterRest(request.hold),
+    overrides: deck.playedOverrides.merge(tried ?? Overrides.none),
+    pacing: pacing,
   );
 
-  /// [knobs], by name, as overrides; a knob without a value is left out.
-  Overrides knobsOf(Map<String, Object?> knobs) => Overrides({
-    for (final MapEntry(:key, :value) in knobs.entries)
-      StudioSetting.knob.on(key): ?value,
-  });
-
-  /// How a report calls the slide at [index].
-  String slideName(int index) {
-    final slide = deck.slides[index];
-    return switch (slide.label) {
-      final label? => "$label [${slide.id}]",
-      null => slide.id,
-    };
-  }
+  /// The deck played through with the value of [varied] at [index].
+  Playthrough playWith(TriedSetting varied, int index) =>
+      _paced(play.pacing, Overrides({varied.cell: varied.values[index]}));
 
   /// The themes asked for.
   List<Brightness> get themes => [
     for (final theme in request.themes) Brightness.values.byName(theme),
   ];
 
-  /// The selected stages of [take] that it has.
-  List<int> stagesOf(Take take) =>
-      request.stages?.where((stage) => stage < take.script.length).toList() ??
-      List.generate(take.script.length, (stage) => stage);
+  /// The stages of [slide] that were asked for.
+  List<int> stagesOf(int slide) => {
+    for (final asked in this.asked)
+      if (asked.slide == slide) asked.stage,
+  }.toList();
 
-  /// The moments to show of each selected stage of [take].
-  List<Moment> moments(Take take, {bool film = false}) => [
-    for (final stage in stagesOf(take))
-      for (final time in _momentsOf(take.script[stage].duration, film: film))
-        Moment(stage, time),
+  /// The moments to show of [take].
+  List<Moment> moments(Take take) => [
+    for (final asked in this.asked)
+      if (asked.slide == take.slide)
+        for (final time in _momentsOf(asked, take.script[asked.stage].duration))
+          Moment(asked.stage, time),
   ];
 
-  List<Duration> _momentsOf(Duration end, {required bool film}) {
-    final until = end + request.hold;
-    if (film) return filmFramesUntil(until, request.fps);
+  List<Duration> _momentsOf(AskedStage asked, Duration end) {
+    final (slide: _, stage: _, :from, :until) = asked;
+    if (from != null && until == null) return [from];
+    final first = from ?? Duration.zero;
+    final last = until ?? end + after;
     if (request.every case final every?) {
       final step = every < 1.frames ? 1.frames : every;
-      return [
-        for (var count = 0; step * count <= until; count++)
-          (step * count).onFrame,
-      ];
+      return [for (var time = first; time <= last; time += step) time.onFrame];
     }
     if (request.at.isNotEmpty) return request.at;
-    return [end];
+    if (until == null) return [end];
+    return [if (end < first) first else if (end > last) last else end];
   }
 
-  /// The line a slide gets when it has none of the selected stages.
-  String noStages(int slide, Take take) =>
-      "${slideName(slide)}: none of the stages asked for; it has "
-      "${take.script.length}";
+  /// The scale that makes a picture of a slide [width] dots wide, or null
+  /// without one.
+  double? scaleOf(int? width) =>
+      width == null ? null : width / deck.canvasSize.width;
 
   /// The name of the picture of [slide] in [theme], without its extension.
   String stillName(int slide, Brightness theme) =>

@@ -4,14 +4,17 @@ import "dart:io";
 import "dart:math";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/check/talk_inputs.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/deck/deck_failure.dart";
 import "package:presentor_cli/src/deck/deck_output.dart";
+import "package:presentor_cli/src/deck/deck_place.dart";
 import "package:presentor_cli/src/deck/deck_report.dart";
 import "package:presentor_cli/src/deck/graphics_card.dart";
 import "package:presentor_cli/src/deck/hidden_app.dart";
 import "package:presentor_cli/src/deck/kept_app.dart";
 import "package:presentor_cli/src/deck/open_app.dart";
+import "package:presentor_cli/src/deck/run_progress.dart";
 import "package:presentor_cli/src/deck/run_times.dart";
 import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_request.dart";
@@ -27,14 +30,15 @@ import "package:presentor_timing/presentor_timing.dart";
 import "package:presentor_timing/takes.dart";
 
 /// Runs [asked] headless on the Flutter side, with the settings of the
-/// talk's studio file, puts what it made in `build/deck/<talk>/<command>`
-/// and returns its report.
+/// talk's studio file, puts what it made in `build/<command>/<talk>`
+/// and returns its report. A check gets the list of what the talk is made of in
+/// [inputs].
 ///
 /// Throws a [CommandException] when it cannot run, a [DeckFailure] when it
 /// ran and failed, and a [StudioFileException] before it runs anything when
 /// the talk's studio file cannot be read.
-Future<DeckReport> deckRun(DeckRequest asked) async {
-  final name = asked.command.name;
+Future<DeckReport> deckRun(DeckRequest asked, {TalkInputs? inputs}) async {
+  final name = asked.command.typedName;
   final times = RunTimes();
   var folder = TalksFolder.find();
   final root = folder.root;
@@ -42,20 +46,20 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
   if (snapshot != null) folder = TalksFolder.read(snapshot);
   final sketch = asked.sketch == null ? null : File(asked.sketch!).absolute;
   if (sketch != null && !sketch.existsSync()) {
-    throw CommandException.usage("No sketch file ${sketch.path}");
+    throw CommandException.usage("There is no file ${sketch.path}");
   }
   final deck = sketch == null ? asked.deck : "sketch";
-  if (deck == null && !asked.command.playsEveryTalk) {
+  if (deck == null && asked.command != DeckCommand.timeline) {
     throw CommandException.usage(
-      "deck $name needs a talk, such as presentor deck $name "
+      "$name needs a talk, such as $name "
       "${folder.talks.firstOrNull?.id ?? "<talk>"}\n"
       "The talks are ${folder.talkIds}",
     );
   }
   final talk = deck == null || sketch != null ? null : folder.known(deck);
-  if ((asked.command == DeckCommand.film || asked.film) && !await hasFfmpeg()) {
+  if (asked.command == DeckCommand.film && !await hasFfmpeg()) {
     throw CommandException(
-      "deck $name makes its film with ffmpeg, which is not on the path. "
+      "$name makes its film with ffmpeg, which is not on the path. "
       "Install ffmpeg (for example with your package manager) and run it "
       "again.",
     );
@@ -72,9 +76,12 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
       ? folder.hasSpace(talk)
       : sketch != null && folder.sketchHasSpace(sketch);
 
+  final place = sketch == null
+      ? deck ?? "every_talk"
+      : p.basenameWithoutExtension(sketch.path);
   final output = DeckOutput(
-    Directory(p.join(root, "build", "deck", deck ?? "every_talk")),
-    name,
+    Directory(p.join(root, "build", asked.command.name)),
+    place,
   );
   DeckRequest requestIn(Directory out, {String? film}) => asked.forRun(
     deck: deck,
@@ -93,32 +100,47 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
     today: DateTime.now(),
     output: film,
     hasDepth: hasDepth,
+    before: asked.command == DeckCommand.check && sketch == null
+        ? output.results.path
+        : null,
+  );
+  String filmIn(Directory results) => p.normalize(
+    p.absolute(
+      asked.output ?? p.join(results.path, "$place-${asked.themes.single}.mp4"),
+    ),
   );
   final studioJob = _studioJob(asked, root);
+  final isFilm = asked.command == DeckCommand.film;
+  final madeOf = isFilm && studioJob == null && talk != null && snapshot == null
+      ? TalkInputs.of(folder, talk)
+      : null;
   final work =
       studioJob ??
-      (asked.resume
-          ? _resumed(output, requestIn(output.results))
-          : output.start());
+      output.start(
+        question: isFilm
+            ? jsonEncode(
+                requestIn(
+                  output.results,
+                  film: filmIn(output.results),
+                ).questionIn(output.results.path),
+              )
+            : null,
+        madeOf: madeOf?._today,
+      );
+  if (madeOf != null) work.note(madeOf: madeOf._today);
+  if (work.stretches > 0) {
+    stderr.writeln(
+      "Going on with the film that was stopped: ${work.stretches} "
+      "${work.stretches == 1 ? "piece was" : "pieces were"} done.",
+    );
+  }
   if (asked.command == DeckCommand.film && studioJob == null) {
     if (open?.filmNote case final note?) stderr.writeln(note);
   }
   try {
     final request = requestIn(
       work.folder,
-      film: asked.command == DeckCommand.film
-          ? work.placeFor(
-              p.normalize(
-                p.absolute(
-                  asked.output ??
-                      p.join(
-                        output.results.path,
-                        "$deck-${asked.themes.single}.mp4",
-                      ),
-                ),
-              ),
-            )
-          : null,
+      film: isFilm ? work.placeFor(filmIn(output.results)) : null,
     );
     await _run(
       request,
@@ -128,25 +150,15 @@ Future<DeckReport> deckRun(DeckRequest asked) async {
       isPinned: snapshot != null,
       log: output.log,
       times: times,
+      inputs: inputs,
     );
-    for (final frames in work.frames) {
-      await frames._encoded(request.fps);
-    }
     final report = work.finish();
     times.did("to finish");
-    if (asked.command.draws && studioJob == null) stderr.writeln(times.line);
+    if (hasDepth && asked.command.draws && studioJob == null) {
+      stderr.writeln(times.line);
+    }
     return report;
   } on Object {
-    final frames = work.frames.fold(
-      0,
-      (count, folder) => count + folder.listSync().length,
-    );
-    if (frames > 0) {
-      stderr.writeln(
-        "$frames film frames are kept; if the slide's code did not change, "
-        "add --resume to go on from them.",
-      );
-    }
     work.abandon();
     rethrow;
   }
@@ -217,21 +229,10 @@ DeckWork? _studioJob(DeckRequest asked, String root) {
   return DeckWork.kept(folder);
 }
 
-DeckWork _resumed(DeckOutput output, DeckRequest request) {
-  final question = jsonEncode(request.question);
-  final work = output.resume((folder) {
-    final file = File(p.join(folder.path, "request.json"));
-    if (!file.existsSync()) return false;
-    final earlier = DeckRequest.fromJson(
-      jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
-    );
-    return jsonEncode(earlier.question) == question;
-  });
-  if (work != null) return work;
-  throw const CommandException.usage(
-    "Nothing to resume: no interrupted film asked for the same. Run it again "
-    "without --resume.",
-  );
+extension on TalkInputs {
+  /// What stands for the talk as a film of today shows it, which has the day.
+  String get _today =>
+      "$digest ${DateTime.now().toIso8601String().split("T").first}";
 }
 
 /// Runs [request], which is about [talk] if about one, in [work], or throws a
@@ -246,10 +247,19 @@ Future<void> _run(
   required bool isPinned,
   required File log,
   required RunTimes times,
+  TalkInputs? inputs,
 }) async {
   work.request.writeAsStringSync(jsonEncode(request.toJson()));
   final shared = Directory(p.join(work.folder.path, FilmProgress.shared))
     ..createSync();
+  if (inputs != null) {
+    File(
+      p.join(shared.path, TalkInputs.file),
+    ).writeAsStringSync(jsonEncode(inputs.toJson()));
+  }
+  final progress = request.command.draws && work.isSeen
+      ? RunProgress.of(work.folder)
+      : null;
   final HiddenRun result;
   final String? reported;
   try {
@@ -280,7 +290,7 @@ Future<void> _run(
     final failed = File(p.join(shared.path, "failed"));
     reported = failed.existsSync() ? failed.readAsStringSync() : null;
   } finally {
-    shared.deleteSync(recursive: true);
+    progress?.end();
     if (request.take != null) {
       work.request.writeAsStringSync(
         jsonEncode(
@@ -291,10 +301,13 @@ Future<void> _run(
       );
     }
   }
-  if (result.succeeded) return;
+  if (result.succeeded) {
+    shared.deleteSync(recursive: true);
+    return;
+  }
   log.replaceWithString(result.said);
   throw DeckFailure(
-    request.command.name,
+    request.command.typedName,
     DeckFailure.reasonIn(result.said, reported: reported),
     log: log,
   );
@@ -324,7 +337,7 @@ Future<HiddenRun> _inTest(
   for (final (worker, entry) in entries.indexed) {
     start.writeTest(
       entry,
-      command: "deck",
+      command: request.command.name,
       imports: code.imports,
       body:
           "runDeckTool(${code.decks}, "
@@ -382,7 +395,7 @@ Future<HiddenRun?> _onCard(
   );
   String codeOf(int worker) =>
       """
-// Generated by `presentor deck` for one run.
+// Generated by `presentor` for one run.
 ${parts.imports}
 
 void main() => runDeckToolOnCard(
@@ -448,27 +461,7 @@ String _talksFor(
     ? talksSource([talk])
     : 'import "package:${launcher.name}/talks.g.dart";';
 
-extension on Directory {
-  /// Turns the film frames in it into an mp4 of its name next to it and
-  /// removes them.
-  Future<void> _encoded(int fps) async {
-    final result = await Process.run("ffmpeg", [
-      ...["-y", "-loglevel", "error", "-framerate", "$fps"],
-      ...["-i", p.join(path, "f%05d.png")],
-      ...["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-pix_fmt", "yuv420p"],
-      p.setExtension(path, ".mp4"),
-    ]);
-    if (result.exitCode != 0) {
-      throw CommandException(
-        "ffmpeg could not make the film of $path: ${result.stderr}",
-      );
-    }
-    deleteSync(recursive: true);
-  }
-}
-
-/// Whether ffmpeg runs from PATH, which `deck film` and `deck shoot --film`
-/// encode with.
+/// Whether ffmpeg runs from PATH, which a film is encoded with.
 Future<bool> hasFfmpeg() async {
   try {
     final result = await Process.run("ffmpeg", ["-version"]);
@@ -483,7 +476,7 @@ Future<bool> hasFfmpeg() async {
 /// and a film's encoders need cores too. A film with 3D has one: its light goes
 /// on from frame to frame, so every process draws them all, and three took
 /// twice as long as one. Never more than the slides it names, unless it films
-/// their stages, and one for a command that cannot be shared.
+/// them, and one for a command that cannot be shared.
 int deckWorkers(DeckRequest request, {int? cores}) {
   if (!request.command.shares) return 1;
   final most =
@@ -491,10 +484,29 @@ int deckWorkers(DeckRequest request, {int? cores}) {
       (request.command == DeckCommand.film && request.hasDepth
           ? 1
           : ((cores ?? Platform.numberOfProcessors) ~/ 2).clamp(1, 6));
-  final slides = request.slides;
-  if (request.film) return most;
-  if (slides == null || slides.any((slide) => slide is! int)) return most;
-  return min(most, slides.length);
+  if (request.command == DeckCommand.film) return most;
+  final slides = _slidesIn(request.places);
+  return slides == null ? most : min(most, slides);
+}
+
+/// How many slides [places] name, or null when that is not known before the
+/// talk plays.
+int? _slidesIn(List<String> places) {
+  if (places.isEmpty) return null;
+  final slides = <Object>{};
+  for (final place in places.expand(DeckPlace.parse)) {
+    switch (place) {
+      case NumberedPlace(slides: (:final first, :final last)):
+        slides.addAll([for (var slide = first; slide <= last; slide++) slide]);
+      case NamedPlace(:final name):
+        slides.add(name.split("/").first);
+      case PlaceInTime(end: null):
+        slides.add(place);
+      case PlaceInTime():
+        return null;
+    }
+  }
+  return slides.length;
 }
 
 extension on Talk {

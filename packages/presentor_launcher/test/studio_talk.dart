@@ -243,7 +243,7 @@ class ScreenTalk {
   /// The file of the last session, whose results can be held back.
   HeldStudioFile? held;
 
-  /// What `presentor studio show` reads of the file now.
+  /// What `presentor list` reads of the file now.
   StudioLayer read() => StudioStore.read(db, (store) => store.layer);
 
   void follow() => files.look();

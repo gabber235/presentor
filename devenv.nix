@@ -95,7 +95,7 @@ in
       '';
     };
     # The presentor command line of packages/presentor_cli, run from source.
-    # It runs where it is called from, so a relative --sketch path means what
+    # It runs where it is called from, so the relative path of a draft means what
     # the caller sees; the script points it at this folder's talks.
     presentor = {
       description = "Run, check and build the talks: presentor help";
@@ -106,14 +106,6 @@ in
     run = {
       description = "The launcher: run [talk] [flutter run flags], for example run starlink";
       exec = ''presentor run "$@"'';
-    };
-    rehearsals = {
-      description = "Time per step of a talk's rehearsals: rehearsals [talk]";
-      exec = ''presentor rehearsals "$@"'';
-    };
-    deck = {
-      description = "Render and inspect a talk's slides headless: deck help";
-      exec = ''presentor deck "$@"'';
     };
     goldens = {
       description = "Redraw the golden images of this pushed branch on CI";

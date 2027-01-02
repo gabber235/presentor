@@ -232,7 +232,7 @@ jobs:
         run: dart test test/file_lock_test.dart
         working-directory: packages/presentor_timing
 
-  # `presentor deck` with 3D in a new talks folder: on the graphics card of the
+  # `presentor check`, `shoot` and `film` in a new talks folder, with 3D: on the graphics card of the
   # Mac and the one Windows makes up, and without a card on Linux.
   deck-3d:
     name: 3D pictures (${{ matrix.platform }})
@@ -274,7 +274,7 @@ jobs:
           path: |
             build/deck_check/*.png
             build/deck_check/*.mp4
-            build/deck_check/talks/build/deck/**/*.log
+            build/deck_check/talks/build/*/*.log
             build/deck_check/talks/launcher/build/deck_app/*.log
           if-no-files-found: ignore
 

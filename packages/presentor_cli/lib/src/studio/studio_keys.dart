@@ -1,7 +1,7 @@
 import "package:presentor_timing/presentor_timing.dart";
 
 /// The keys a play of a talk reaches, by kind, from the JSON of its
-/// timeline (`presentor deck timeline --json`): what `presentor studio set`
+/// timeline ([DeckCommand.timeline]): what `presentor studio set`
 /// may set.
 class StudioKeys {
   /// Creates the keys of each kind; a kind missing has none.
@@ -69,7 +69,7 @@ class StudioKeys {
     final near = nearest(key);
     throw FormatException(
       'No ${setting.kind.name} of the talk has the key "$key". '
-      "${near.isEmpty ? "presentor studio show lists every key." : "Nearest: ${near.join(", ")}"}",
+      "${near.isEmpty ? "presentor list <talk> shows every key." : "Nearest: ${near.join(", ")}"}",
     );
   }
 

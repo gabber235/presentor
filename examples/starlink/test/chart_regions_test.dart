@@ -14,7 +14,7 @@ const _charts = {
 };
 
 /// How often a stage is looked at while it animates, and how long after.
-/// `deck lint --during` looks every 100 ms.
+/// `presentor check` looks every 100 ms.
 const _step = Duration(milliseconds: 300);
 const _after = Duration(seconds: 2);
 

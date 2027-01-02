@@ -81,7 +81,7 @@ class _StandIn extends SingleChildRenderObjectWidget {
 /// The placeholder a [LiveOnly] shows while live content is off.
 ///
 /// The audience never sees it: live, the content it stands in for fills
-/// the same box. Layout checks such as `take.frame()` and `deck lint` see
+/// the same box. Layout checks such as `take.frame()` and `presentor check` see
 /// it as one picture named [label], the way the live content is seen, and
 /// leave out the outline and text it draws.
 class RenderLiveStandIn extends RenderProxyBox {

@@ -103,7 +103,7 @@ From a talks folder, give the recording directory containing `take.jsonl`
 and, if edited, `edits.json`.
 
 ```sh
-presentor deck film launch --take /path/to/recording --output performance.mp4
+presentor film launch --take /path/to/recording --output performance.mp4
 ```
 
 `--range 2s..12s` selects time after cuts and retiming. `--audio none`

@@ -3,7 +3,7 @@ import "package:presentor/presentor.dart";
 
 /// Every stage, beat and mark of a play of a deck with its times, where
 /// each value comes from, and the clips placed on them ([placeClips]): the
-/// one timeline that `presentor studio show` prints, the launcher's studio
+/// one timeline that `presentor list` prints, the launcher's studio
 /// draws and plays, and a film mixes.
 ///
 /// Each stage, beat and mark says, per setting of its kind
@@ -42,7 +42,7 @@ class StudioTimeline {
   );
 
   /// The timeline of [deck] as a film films it, the launcher's studio shows
-  /// it and `presentor studio show` prints it: played with its studio layer
+  /// it and `presentor list` prints it: played with its studio layer
   /// ([Deck.studio]) and [knobs] over its own overrides, and each stage
   /// without a hold paced as the deck's [Autoplay] paces it, or the
   /// default [Autoplay] for a deck without one. [json] and [text] show the
@@ -355,7 +355,7 @@ class StudioTimeline {
           "slide": slide.index + 1,
           "id": slide.id,
           "startMs": slide.start.inMilliseconds,
-          "stages": [for (final stage in slide.stages) stage._json],
+          "stages": [for (final stage in slide.stages) stage.json],
         },
     ],
     if (clips.any((c) => c.key == StudioClip.fixed))
@@ -390,7 +390,7 @@ class StudioTimeline {
   String get text => [
     for (final slide in _shownSlides) ...[
       "${slide.index + 1}  ${slide.id}  at ${_seconds(slide.start)}",
-      for (final stage in slide.stages) ...stage._lines,
+      for (final stage in slide.stages) ...stage.lines,
     ],
     for (final c in clips)
       if (c.key == StudioClip.fixed) _clipLine(c),
@@ -546,7 +546,8 @@ class TimelineStage {
   /// Its place in the deck.
   PresentationPosition get position => PresentationPosition(slide, index);
 
-  Map<String, Object?> get _json => {
+  /// The stage as JSON, with its clips, beats and marks.
+  Map<String, Object?> get json => {
     "stage": index + 1,
     "key": key,
     "startMs": start.inMilliseconds,
@@ -559,8 +560,10 @@ class TimelineStage {
     "beats": [for (final beat in beats) beat._json],
   };
 
-  Iterable<String> get _lines => [
-    "  ${slide + 1}.${index + 1}  $key  start ${_seconds(start)}  length "
+  /// The stage as text: a line on itself, and one for each of its clips, beats
+  /// and marks.
+  Iterable<String> get lines => [
+    "  ${slide + 1}/${index + 1}  $key  start ${_seconds(start)}  length "
         "${_seconds(length)}"
         "${hold == null ? "" : "  hold ${_seconds(hold!)} (${holdFrom.name})"}"
         "  rests ${_seconds(rests)}"

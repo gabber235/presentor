@@ -72,11 +72,14 @@ extension TakeMotion on Take {
   /// changes as the next one starts is no jump. With [keepsMoving] the stages
   /// should never rest, as in a film, so it is told when they do.
   ///
+  /// [onFrame] is called for every frame with its light.
+  ///
   /// Leaves the take at the end of the last stage it looked at.
   Future<List<SlideMotionFinding>> motion({
     Iterable<int>? stages,
     Duration after = const Duration(seconds: 1),
     bool keepsMoving = false,
+    void Function(LightGrid light)? onFrame,
   }) async {
     if (use != DrawnFor.film) {
       throw StateError("Only a take for a film has every frame to judge");
@@ -89,7 +92,9 @@ extension TakeMotion on Take {
       final end = step.duration + after;
       while (watch.frames.frames <= end) {
         await seek(stage: stage, time: watch.frames.frames);
-        watch.add(await _light());
+        final light = await _light();
+        watch.add(light);
+        onFrame?.call(light);
       }
       findings.addAll([
         for (final finding in watch.finish())

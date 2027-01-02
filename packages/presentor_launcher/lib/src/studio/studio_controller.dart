@@ -38,7 +38,7 @@ part "studio_timing_edits.dart";
 part "studio_words.dart";
 
 /// The state of the launcher's studio for one talk: its timeline, the one
-/// a film follows and `presentor studio show` prints
+/// a film follows and `presentor list` prints
 /// ([StudioTimeline.filmed]), the playhead and what plays, what is
 /// selected, the edits that undo and redo, and what another process
 /// changed last ([toast]).

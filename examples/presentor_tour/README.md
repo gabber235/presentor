@@ -4,7 +4,7 @@ A short deck that plays by itself as a silent loop, for the README film: the bra
 
 ```sh
 presentor run presentor_tour              # play it in the launcher
-presentor deck shoot presentor_tour --film  # film it headless
+presentor film presentor_tour  # film it headless
 ```
 
 It plays on its own with `Deck(autoplay: Autoplay())`: every step stays up for the time its `ref.plan` gives it, and after the last step the deck starts over.

@@ -3,18 +3,17 @@ import "dart:io";
 import "dart:math";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/presentor_cli.dart";
+import "package:presentor_cli/src/check/kind_importance.dart";
 import "package:presentor_cli/src/create/folder_template.dart";
 import "package:presentor_cli/src/create/framework_source.dart";
 import "package:presentor_cli/src/create_command.dart";
 import "package:presentor_cli/src/deck/deck_report.dart";
-import "package:presentor_cli/src/doctor/doctor_finding.dart";
-import "package:presentor_cli/src/doctor/sound_checks.dart";
 import "package:presentor_cli/src/sounds/sounds_command.dart";
 import "package:presentor_cli/src/studio/studio_command.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/studio/studio_git.dart";
 import "package:presentor_cli/src/studio/studio_git_setup.dart";
-import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_studio/testing.dart";
 import "package:presentor_timing/presentor_timing.dart";
@@ -90,6 +89,11 @@ void main() {
     File(path).writeAsBytesSync(_tone(hertz, peak: peak));
     return path;
   }
+
+  String checked(Map<String, Object?> timeline) => [
+    for (final finding in folder.studioFindings(talk, timeline))
+      finding.textWith(),
+  ].join("\n");
 
   Future<String> outputOf(Future<void> Function() run) async {
     final out = <String>[];
@@ -572,49 +576,41 @@ void main() {
       );
     });
 
-    test("check names a kind with no group, which stays silent", () async {
-      final said = await outputOf(() => studio(["check", "intro"]));
-      expect(failedWith, 1, reason: "a silent kind should fail the check");
+    test("check names a kind with no group, which stays silent", () {
       expect(
-        said,
-        allOf(contains("rise"), contains("presentor sounds")),
+        checked(_timeline),
+        allOf(
+          startsWith("problem"),
+          contains("rise"),
+          contains("presentor sounds"),
+        ),
         reason: "check should name the silent kind and how to give it sounds",
       );
     });
 
     test("check names an orphaned pick row, a lost pin and an empty "
-        "cut", () async {
-      final said = await outputOf(
-        () => studio(
-          ["check", "intro"],
-          timeline: {
-            ..._timeline,
-            "silentKinds": <Object?>[],
-            "unreachedClips": [
-              {
-                "id": "Launch/intro/gone",
-                "key": "Launch/intro/gone",
-                "track": "pick",
-              },
-            ],
-            "unknownPins": [
-              {"key": "Launch/intro/rise", "sound": "f" * 64},
-            ],
-            "emptyPicks": [
-              {
-                "key": "Launch/intro/bounce#1/drop",
-                "sound": "d" * 64,
-                "kind": "whoosh",
-              },
-            ],
+        "cut", () {
+      final said = checked({
+        ..._timeline,
+        "silentKinds": <Object?>[],
+        "unreachedClips": [
+          {
+            "id": "Launch/intro/gone",
+            "key": "Launch/intro/gone",
+            "track": "pick",
           },
-        ),
-      );
-      expect(
-        failedWith,
-        1,
-        reason: "an orphaned row and a lost pin should fail",
-      );
+        ],
+        "unknownPins": [
+          {"key": "Launch/intro/rise", "sound": "f" * 64},
+        ],
+        "emptyPicks": [
+          {
+            "key": "Launch/intro/bounce#1/drop",
+            "sound": "d" * 64,
+            "kind": "whoosh",
+          },
+        ],
+      });
       expect(
         said,
         allOf(
@@ -628,80 +624,41 @@ void main() {
       );
     });
 
-    test("doctor names a kind a talk's play hits that no group has", () {
-      const played = KindsPlayed(
-        {
-          "intro": [SoundKind("whoosh")],
-        },
-        silent: {
-          "intro": ["whoosh"],
-        },
-      );
-      final finding = soundKindsFinding(played);
+    test("check suggests variation where one recording plays often", () {
+      final said = checked({
+        ..._timeline,
+        "silentKinds": <Object?>[],
+        "repeatedEffects": {"chime": "3 times in 4s near score"},
+      });
       expect(
-        (finding.check, finding.level),
-        ("Sound kinds", DoctorLevel.problem),
-        reason: "a kind with no sounds should be a doctor problem",
-      );
-      expect(
-        "${finding.message} ${finding.fix}",
+        said,
         allOf(
-          contains("whoosh"),
-          contains("intro"),
-          contains("presentor sounds"),
+          startsWith("look at"),
+          contains("chime"),
+          contains("near score"),
+          contains("pitchSpread"),
         ),
-        reason:
-            "doctor should name the kind, the talk that uses it and the fix",
-      );
-      expect(
-        soundKindsFinding(
-          const KindsPlayed({
-            "intro": [SoundKind("whoosh")],
-          }),
-        ).level,
-        DoctorLevel.ok,
-        reason: "a kind its timeline does not name silent is no problem",
-      );
-      final failed = soundKindsFinding(
-        const KindsUnplayed("intro.dart:3:1: Error: Expected ';'"),
-      );
-      expect(
-        failed.level,
-        DoctorLevel.problem,
-        reason: "talks that do not compile cannot be presented",
-      );
-      expect(
-        failed.message,
-        contains("intro.dart:3:1: Error: Expected ';'"),
-        reason: "the first error should say where to look",
-      );
-      final waits = soundKindsFinding(const KindsWaiting());
-      expect(
-        waits.level,
-        DoctorLevel.warning,
-        reason: "talks not played yet should be a warning",
-      );
-      expect(
-        waits.message,
-        contains("waits on the problems above"),
-        reason: "a play skipped for other problems should say it waits",
+        reason: "it is advice, with the recording, the place and a setting",
       );
     });
 
-    test("doctor warns of a kind given two importances across the "
-        "folder", () {
-      const played = KindsPlayed({
-        "intro": [SoundKind("whoosh", importance: SoundImportance.low)],
-        "outro": [SoundKind("whoosh", importance: SoundImportance.high)],
+    test("check warns of a kind given two importances across the folder", () {
+      Map<String, Object?> playing(String importance) => {
+        "kinds": {
+          "Launch/intro/rise": {"name": "whoosh", "importance": importance},
+        },
+      };
+      final finding = kindImportance({
+        "intro": playing("low"),
+        "outro": playing("high"),
       });
-      final finding = kindImportanceFinding(played);
       expect(
-        finding.level,
-        DoctorLevel.warning,
-        reason: "two importances of one kind should be a warning",
+        finding?.level,
+        CheckLevel.look,
+        reason: "two importances of one kind may be meant",
       );
       expect(
-        finding.message,
+        finding?.message,
         allOf(
           contains("whoosh"),
           contains("low in intro"),
@@ -710,76 +667,10 @@ void main() {
         reason: "two talks giving one kind two importances should be named",
       );
       expect(
-        kindImportanceFinding(
-          const KindsPlayed({
-            "intro": [SoundKind("whoosh", importance: SoundImportance.low)],
-          }),
-        ).level,
-        DoctorLevel.ok,
+        kindImportance({"intro": playing("low"), "outro": playing("low")}),
+        isNull,
         reason: "one importance per kind is fine",
       );
-    });
-
-    test("doctor suggests variation without blocking a build", () {
-      final finding = repeatedEffectsFinding(
-        KindsPlayed.ofTimelines({
-          "talks": {
-            "quiz": {
-              "repeatedEffects": {"chime": "3 times in 4s near score"},
-            },
-            "quiet": <String, Object?>{},
-          },
-        }),
-      );
-      expect(
-        finding.level,
-        DoctorLevel.warning,
-        reason: "repetition is advice",
-      );
-      expect(
-        finding.message,
-        allOf(
-          contains("quiz"),
-          contains("chime"),
-          contains("score"),
-          isNot(contains("quiet")),
-        ),
-        reason: "the author needs a specific recording and location",
-      );
-      expect(
-        finding.fix,
-        contains("pitchSpread"),
-        reason: "the suggestion should name the available setting",
-      );
-    });
-
-    test("doctor reads each talk's kinds from the timeline of every "
-        "talk", () {
-      final played = KindsPlayed.ofTimelines({
-        "talks": {
-          "intro": _timeline,
-          "outro": {"kinds": <String, Object?>{}},
-        },
-      });
-      expect(
-        played.silent,
-        {
-          "intro": ["rise"],
-          "outro": <String>[],
-        },
-        reason:
-            "each talk's silent kinds should come from its timeline, which "
-            "played against the library",
-      );
-      expect(played.talks, {
-        "intro": [
-          const SoundKind("whoosh", importance: SoundImportance.low),
-          const SoundKind("pop"),
-          const SoundKind("whoosh", importance: SoundImportance.low),
-          const SoundKind("whoosh", importance: SoundImportance.low),
-        ],
-        "outro": <SoundKind>[],
-      }, reason: "each talk's kinds should come from its timeline's kinds");
     });
 
     test("prune refuses while a talk has a pick conflict", () async {

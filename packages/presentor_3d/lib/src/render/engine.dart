@@ -18,7 +18,7 @@ class NoDepth implements Exception {
   @override
   String toString() =>
       "3D couldn't start. It needs Impeller and Flutter GPU.\n"
-      "In the talks folder, run `presentor doctor`.\n"
+      "In the talks folder, run `presentor check`.\n"
       "For tests, run `flutter test --enable-impeller --enable-flutter-gpu`.\n"
       "$reason";
 }

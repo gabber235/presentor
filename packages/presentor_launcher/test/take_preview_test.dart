@@ -489,9 +489,10 @@ void main() {
       expect(
         asked.cliArguments,
         containsAllInOrder([
+          "10000.0ms..10200.0ms",
           ...["--take", take.path, "--take-revision", "4"],
           ...["--theme", "dark", "--fps", "15", "--audio", "none"],
-          ...["--range", "10000.0ms..10200.0ms", "--frames", asked.frames],
+          ...["--frames", asked.frames],
         ]),
         reason: "the command should draw exactly the stretch asked for",
       );

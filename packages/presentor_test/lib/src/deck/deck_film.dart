@@ -11,9 +11,13 @@ import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_test/src/deck/deck_session.dart";
+import "package:presentor_test/src/deck/film_lights.dart";
 import "package:presentor_test/src/film_audio.dart";
 import "package:presentor_test/src/film_encoder.dart";
 import "package:presentor_test/src/film_frames.dart";
+import "package:presentor_test/src/lint_level.dart";
+import "package:presentor_test/src/moment.dart";
+import "package:presentor_test/src/motion/motion_watch.dart";
 import "package:presentor_test/src/requested_sound.dart";
 import "package:presentor_test/src/take.dart";
 import "package:presentor_test/src/take_film.dart";
@@ -22,7 +26,7 @@ import "package:presentor_timing/host.dart";
 
 const _filmKey = ValueKey("film");
 
-/// `presentor deck film`.
+/// `presentor film`.
 extension DeckFilm on DeckSession {
   /// Writes how far the film is for whoever waits for it. The film goes on
   /// when that fails.
@@ -77,7 +81,7 @@ extension DeckFilm on DeckSession {
   /// Draws the frames from [skip] until [stop] and joins them into a film
   /// without sound in the folder the workers share, or returns `null` when
   /// another worker leads. With [play] it plays on from frame [from].
-  Future<({int count, List<Map<String, Object?>> steps, File film})?>
+  Future<({int count, List<FilmedStage> steps, FilmLights lights, File film})?>
   _drawFilm({
     required int skip,
     required int stop,
@@ -86,7 +90,6 @@ extension DeckFilm on DeckSession {
     Future<void> Function(int)? play,
     Future<void> Function(int)? draw,
   }) async {
-    final size = deck.canvasSize;
     final extension = isLosslessFilm(request.output!) ? ".mkv" : ".mp4";
     final stretches = FilmStretches(skip: skip, stop: stop, fps: request.fps);
     final names = List.generate(stretches.count, stretches.name);
@@ -94,7 +97,8 @@ extension DeckFilm on DeckSession {
 
     File stretchFile(int stretch) =>
         File("${work.folder.path}/${stretches.name(stretch)}$extension");
-    final steps = <Map<String, Object?>>[];
+    final steps = <FilmedStage>[];
+    final lights = FilmLights(work.folder);
     var count = play == null ? skip : from;
     var drawn = 0;
     FilmEncoder? encoder;
@@ -103,6 +107,7 @@ extension DeckFilm on DeckSession {
     final finishing = <Future<void>>[];
     (Object, StackTrace)? failed;
     Future<void> finish(int stretch) => really(() async {
+      lights.finish(names[stretch]);
       final done = encoder!;
       encoder = null;
       finishing.add(
@@ -155,13 +160,9 @@ extension DeckFilm on DeckSession {
           }
         }
         if (position != last) {
-          steps.add({
-            "slide": position.slide + 1,
-            "stage": position.stage + 1,
-            "frame": count - skip,
-            "seconds":
-                filmFrameTime(count - skip, request.fps).inMilliseconds / 1000,
-          });
+          steps.add(
+            FilmedStage(position, frame: count - skip, fps: request.fps),
+          );
           last = position;
         }
         if (mine && draw != null) await draw(count);
@@ -175,19 +176,24 @@ extension DeckFilm on DeckSession {
         final boundary = _boundary;
         await tester.waitUntilReady(boundary);
         await really(() async {
-          final encoding = encoder ??= await FilmEncoder.start(
-            stretchFile(stretch),
-            size: size,
-            fps: request.fps,
+          final image = await boundary.toImage(
+            pixelRatio: scaleOf(request.width) ?? 1,
           );
-          final image = await boundary.toImage();
           try {
+            final encoding = encoder ??= await FilmEncoder.start(
+              stretchFile(stretch),
+              size: Size(image.width.toDouble(), image.height.toDouble()),
+              fps: request.fps,
+            );
             final data = await image.toByteData(
               format: ui.ImageByteFormat.rawRgba,
             );
             await encoding.add(data!.buffer.asUint8List());
           } finally {
             image.dispose();
+          }
+          if (_watchesMotion) {
+            await lights.add(boundary, width: deck.canvasSize.width);
           }
         });
         work.reach(FilmProgress.showed);
@@ -221,11 +227,66 @@ extension DeckFilm on DeckSession {
       _tell(const FilmProgress(FilmStep.finishing));
       final film = File("${work.folder.path}/film$extension");
       await really(() => joinFilm(files, film));
-      return (count: count, steps: steps, film: film);
+      return (count: count, steps: steps, lights: lights, film: film);
     } finally {
       if (encoder case final left?) await really(left.abandon);
       await really(() => finishing.wait);
     }
+  }
+
+  /// Whether the film has the frames a check of its motion needs: some flicker
+  /// shows only at the pace the talk plays at.
+  bool get _watchesMotion => request.fps >= _leastWatched;
+  static const _leastWatched = 30;
+
+  /// What is wrong with the motion of the film that [drawn] holds, whose first
+  /// frame is [from] on its clock.
+  Map<String, Object?> _motionOf(
+    ({int count, List<FilmedStage> steps, FilmLights lights, File film})
+    drawn, {
+    required int skip,
+  }) {
+    if (!_watchesMotion) {
+      return {
+        "unchecked":
+            "motion, as a film of ${request.fps} frames a second has too few",
+      };
+    }
+    final count = drawn.count - skip;
+    final stretches = FilmStretches(skip: 0, stop: count, fps: request.fps);
+    final findings = <CheckFinding>[];
+    final frames = drawn.lights.read([
+      for (var stretch = 0; stretch < stretches.count; stretch++)
+        stretches.name(stretch),
+    ]).iterator;
+    for (final (index, step) in drawn.steps.indexed) {
+      final end = drawn.steps.elementAtOrNull(index + 1)?.frame ?? count;
+      final watch = MotionWatch(fps: request.fps);
+      for (var frame = step.frame; frame < end && frames.moveNext(); frame++) {
+        watch.add(frames.current);
+      }
+      final place = places.placeOf(step.position.slide, step.position.stage);
+      for (final found in watch.finish()) {
+        String at(int frame) =>
+            formatSeconds(filmFrameTime(step.frame + frame, request.fps));
+        findings.add(
+          CheckFinding(
+            switch (found.level) {
+              LintLevel.problem => CheckLevel.problem,
+              LintLevel.warning => CheckLevel.look,
+            },
+            place: place,
+            message: "${found.rule.name}: ${found.message}",
+            time: found.first == found.last
+                ? "${at(found.first)} of the film"
+                : "${at(found.first)} to ${at(found.last)} of the film",
+          ),
+        );
+      }
+    }
+    return {
+      "findings": [for (final finding in findings) finding.toJson()],
+    };
   }
 
   /// Films a recording with its edits.
@@ -309,9 +370,33 @@ extension DeckFilm on DeckSession {
         "fps": request.fps,
         "frames": frames,
         "seconds": seconds,
-        "steps": drawn.steps,
+        "steps": [for (final step in drawn.steps) step.toJson()],
+        "motion": _motionOf(drawn, skip: skip),
         "audio": {"count": mix.length},
       },
+    );
+  }
+
+  /// The deck as the film plays it: with every stage up until [DeckRequest.after]
+  /// past its motion when that is asked for, and else as its studio file and
+  /// its plan say.
+  Deck get _paced {
+    final after = request.after;
+    if (after == null) return deck;
+    final play = filmed.play;
+    return deck.withStudio(
+      StudioLayer(
+        studio.settings.merge(
+          Overrides({
+            for (var slide = 0; slide < deck.slides.length; slide++)
+              for (final (stage, step) in play.steps(slide).indexed)
+                StudioSetting.hold.on(play.stageKey(slide, stage)):
+                    step.duration + after,
+          }),
+        ),
+        studio.clips,
+        library: studio.library,
+      ),
     );
   }
 
@@ -340,10 +425,12 @@ extension DeckFilm on DeckSession {
   Future<ToolReport?> filmLoop() async {
     final autoplay = deck.autoplay ?? const Autoplay();
     final today = request.today ?? Take.now;
-    final looping = deck.copyWith(autoplay: Autoplay(step: autoplay.step));
+    final looping = _paced.copyWith(autoplay: Autoplay(step: autoplay.step));
     final theme = themes.single;
     final size = deck.canvasSize;
-    final range = request.range;
+    final range =
+        request.range ??
+        (request.places.isEmpty ? null : places.stretchOf(asked));
     if (work.leads) _tell(const FilmProgress(FilmStep.timing));
     final timeline = StudioTimeline.filmed(looping);
     final (:skip, :stop) = timeline.filmFrames(request.fps, range: range);
@@ -357,7 +444,8 @@ extension DeckFilm on DeckSession {
     final frame = filmFrameTime(1, request.fps);
     tester.sizeView(size);
     late int count;
-    late List<Map<String, Object?>> steps;
+    late List<FilmedStage> steps;
+    late Map<String, Object?> motion;
     late File film;
     try {
       await withClock(Clock.fixed(today), () async {
@@ -427,6 +515,7 @@ extension DeckFilm on DeckSession {
       count = drawn.count;
       steps = drawn.steps;
       film = drawn.film;
+      motion = _motionOf(drawn, skip: skip);
     } finally {
       stopListening?.call();
     }
@@ -499,8 +588,8 @@ extension DeckFilm on DeckSession {
       "${deck.title}: ${range == null ? "one loop" : "selection"}, ${theme.name}, $count frames at "
           "${request.fps} fps (${seconds.toStringAsFixed(2)}s)",
       for (final step in steps)
-        "  ${"${step["seconds"]}s".padLeft(8)}  slide ${step["slide"]} "
-            "stage ${step["stage"]}  (frame ${step["frame"]})",
+        "  ${formatSeconds(step.time).padLeft(8)}  "
+            "${places.placeOf(step.position.slide, step.position.stage)}",
       if (audio != null) ...[
         "  audio: ${sounds.length} clips mixed",
         for (final mix in bedMix)
@@ -530,7 +619,8 @@ extension DeckFilm on DeckSession {
       "fps": request.fps,
       "frames": count,
       "seconds": seconds,
-      "steps": steps,
+      "steps": [for (final step in steps) step.toJson()],
+      "motion": motion,
       if (audio != null)
         "audio": {
           "events": [for (final sound in sounds) sound.toJson()],
