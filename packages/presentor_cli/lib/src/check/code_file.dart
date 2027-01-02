@@ -58,7 +58,7 @@ class CodeFile {
 
   static final _partOf = RegExp(r"^part of\b", multiLine: true);
   static final _directive = RegExp(
-    r"^(?:import|export|part|library)\b(?!\s*=)",
+    r"^(?:@[\w.]+(?:\(\))?\s*)*(?:import|export|part|library)\b(?!\s*=)",
   );
 
   /// What stands for the text of the file.
@@ -201,6 +201,9 @@ class _Pieces {
   final String _source;
   int _at = 0;
 
+  /// What was read last, or nothing after a comment.
+  String _last = "";
+
   /// What is open here: the brackets that close it, and the quotes of texts.
   final _open = <String>[];
   final _text = StringBuffer();
@@ -212,8 +215,10 @@ class _Pieces {
     "r(?:\"\"\"[^]*?\"\"\"|'''[^]*?'''|\"[^\"\\n]*\"|'[^'\\n]*')",
   );
   static final _quote = RegExp("\"\"\"|'''|\"|'");
-  static final _inText = RegExp(r"\\[^]|\$\{|[^]");
-  static final _token = RegExp(r"[\w$]+|\s+|[^]");
+  static final _inText = RegExp("[^\\\\\$\"'\\n]+|\\\\[^]|\\\$\\{|[^]");
+
+  /// As much as means nothing here, or one sign that may.
+  static final _token = RegExp("[^/r\"'()\\[\\]{};]+|[^]");
   static const _closing = {"(": ")", "[": "]", "{": "}"};
 
   bool get _isInText => _open.isNotEmpty && !")]}".contains(_open.last);
@@ -234,9 +239,7 @@ class _Pieces {
 
   bool get _isAtEndOfPiece {
     if (_open.isNotEmpty || _text.isEmpty) return false;
-    final last = _source[_at - 1];
-    if (last == ";") return true;
-    return last == "}" && "$_text".endsWith("}") && !"$_outline".contains("=");
+    return _last == ";" || _last == "}" && !"$_outline".contains("=");
   }
 
   bool _readText() {
@@ -255,6 +258,7 @@ class _Pieces {
 
   bool _readCode() {
     if (_comment.matchAsPrefix(_source, _at) case final found?) {
+      _last = "";
       _at = found.end;
       return true;
     }
@@ -282,6 +286,7 @@ class _Pieces {
   }
 
   void _take(String found) {
+    _last = found;
     _at += found.length;
     _text.write(found);
     if (_open.isEmpty) _outline.write(found);
@@ -295,6 +300,7 @@ class _Pieces {
       _at = edge.end;
       depth += edge[0] == "/*" ? 1 : -1;
     } while (depth > 0);
+    _last = "";
     _text.write(" ");
     if (_open.isEmpty) _outline.write(" ");
     return true;

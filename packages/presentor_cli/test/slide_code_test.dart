@@ -1,3 +1,7 @@
+import "dart:io";
+
+import "package:analyzer/dart/analysis/utilities.dart";
+import "package:analyzer/dart/ast/ast.dart" hide Declaration;
 import "package:presentor_cli/presentor_cli.dart";
 import "package:test/test.dart";
 
@@ -146,6 +150,38 @@ extension Adds on Side { Side operator +(Side other) => this; }
       );
     });
 
+    test("as Dart itself reads every file of this repository", () {
+      final wrong = <String>[];
+      var read = 0;
+      for (final folder in ["lib", "packages", "examples", "test"]) {
+        final files = Directory("../../$folder").listSync(recursive: true);
+        for (final file in files.whereType<File>()) {
+          final path = file.path;
+          if (!path.endsWith(".dart") || path.contains("/build/")) continue;
+          final source = file.readAsStringSync();
+          final ours = _read(source).declarations;
+          final theirs = _asDartReads(source);
+          if (ours.length == 1 && ours.single.isAnything) continue;
+          read++;
+          if (ours.length != theirs.length) {
+            wrong.add("$path: ${ours.length} and not ${theirs.length}");
+            continue;
+          }
+          for (final (index, names) in theirs.indexed) {
+            if (ours[index].isAnything) continue;
+            final missing = names.difference(ours[index].names);
+            if (missing.isNotEmpty) wrong.add("$path: $missing");
+          }
+        }
+      }
+      expect(read, greaterThan(500), reason: "It should find the files");
+      expect(
+        wrong,
+        isEmpty,
+        reason: "A name that is missed hides what a change does",
+      );
+    });
+
     test("and reads the same from JSON", () {
       final file = _read("class A {}\nfinal b = A();", uses: {"t/c.dart"});
       expect(
@@ -276,6 +312,41 @@ extension Adds on Side { Side operator +(Side other) => this; }
     });
   });
 }
+
+extension on Declaration {
+  bool get isAnything => names.contains(Declaration.anything);
+}
+
+/// What others can call each declaration in [source] by, as Dart reads it.
+List<Set<String>> _asDartReads(String source) => [
+  for (final declaration in parseString(
+    content: source,
+    throwIfDiagnostics: false,
+  ).unit.declarations)
+    switch (declaration) {
+      TopLevelVariableDeclaration(:final variables) => {
+        for (final variable in variables.variables) variable.name.lexeme,
+      },
+      ExtensionDeclaration(:final name, :final body) => {
+        ?name?.lexeme,
+        for (final member in body.members)
+          ...switch (member) {
+            MethodDeclaration(:final name) => {name.lexeme},
+            FieldDeclaration(:final fields) => {
+              for (final field in fields.variables) field.name.lexeme,
+            },
+            _ => const <String>{},
+          },
+      },
+      FunctionDeclaration(:final name) => {name.lexeme},
+      ClassDeclaration(:final namePart) => {namePart.typeName.lexeme},
+      EnumDeclaration(:final namePart) => {namePart.typeName.lexeme},
+      ExtensionTypeDeclaration(:final namePart) => {namePart.typeName.lexeme},
+      MixinDeclaration(:final name) => {name.lexeme},
+      TypeAlias(:final name) => {name.lexeme},
+      _ => {declaration.toSource().split(RegExp(r"\W+")).first},
+    },
+];
 
 CodeFile _read(String source, {Set<String>? uses = const {}}) =>
     CodeFile.read(source, digest: "${source.hashCode}", uses: uses);
