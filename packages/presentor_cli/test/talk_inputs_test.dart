@@ -170,6 +170,7 @@ void main() {
     write("talks/intro/README.md", "words");
     write("talks/intro/test/intro_test.dart", "void main() {}");
     write("talks/intro/build/film.mp4", "film");
+    write("kit/flutter_scene_generated/manifest.json", "{}");
     write("talks/intro/rehearsals.json", "{}");
     write("talks/other/lib/other.dart", "final o = [];");
     expect(read()!.digest, before, reason: "None of these is in the talk");

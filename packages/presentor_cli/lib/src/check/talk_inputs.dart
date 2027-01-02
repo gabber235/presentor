@@ -208,8 +208,10 @@ class TalkInputs {
     return files..sort((a, b) => a.path.compareTo(b.path));
   }
 
-  /// The folders of a package that no slide shows.
+  /// The folders of a package that no slide shows, and the one that a build
+  /// makes of the shaders of the package, which count themselves.
   static const _aside = {
+    "flutter_scene_generated",
     ...{"build", "test", "integration_test", "tool", "bin", "example", "doc"},
     ...{"android", "ios", "linux", "macos", "windows", "web"},
   };
