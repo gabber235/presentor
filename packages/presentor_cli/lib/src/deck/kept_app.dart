@@ -94,14 +94,17 @@ class KeptApp {
   /// The word after `deck` with which this program keeps an app ([keep]).
   static const command = "keep-app";
 
-  /// The app of [home], or null when another has it or it is not there. Only the
-  /// one that made the home gets it the first time.
+  /// The app of [home], or null when another has it or it is not there, also when
+  /// it goes away at this moment. Only the one that made the home gets it the
+  /// first time.
   static Future<KeptApp?> _taken(KeptHome home, {bool isMaker = false}) async {
-    if (home.isLeft) {
-      home.remove();
+    final KeptDoor? door;
+    try {
+      if (home.isLeft) home.remove();
+      door = home.door;
+    } on FileSystemException {
       return null;
     }
-    final door = home.door;
     if (door == null) return null;
     final Socket line;
     try {

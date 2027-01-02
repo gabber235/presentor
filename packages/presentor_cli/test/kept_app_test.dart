@@ -283,6 +283,24 @@ void main() {
     }, reason: "The one that made it should have it, however late");
   });
 
+  test("an app that is about to take its lock has not ended", () {
+    final made = KeptHome.make(
+      BuiltApp.fromJson(app()),
+      code: "waits",
+      patience: 1.minutes,
+    );
+    addTearDown(made.remove);
+    final lock = File(p.join(made.folder.path, "lock"))..createSync();
+    expect(made.isLeft, isFalse, reason: "Its keeper has only just come");
+    made.openAt(1);
+    expect(lock.existsSync(), isTrue, reason: "Setup: the lock should be free");
+    expect(
+      made.isLeft,
+      isTrue,
+      reason: "An open door without a keeper is left",
+    );
+  });
+
   test("who does not have the key cannot use, hold or end an app", () async {
     await run();
     final place = home();

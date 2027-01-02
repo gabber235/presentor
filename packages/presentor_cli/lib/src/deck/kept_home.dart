@@ -99,13 +99,18 @@ class KeptHome {
 
   /// The way in, or null while the keeper is not ready for anyone.
   KeptDoor? get door {
-    final private = isThere ? _privateIfKnown : null;
-    if (private == null) return null;
-    final file = File(p.join(private.path, _port));
-    if (!file.existsSync()) return null;
+    final file = _portIfKnown;
+    if (!isThere || file == null || !file.existsSync()) return null;
     final (:key, :sign) = keys;
     return (port: int.parse(file.readAsStringSync()), key: key, sign: sign);
   }
+
+  bool get _isOpen => _portIfKnown?.existsSync() ?? false;
+
+  File? get _portIfKnown => switch (_privateIfKnown) {
+    final private? => File(p.join(private.path, _port)),
+    null => null,
+  };
 
   /// The two secrets of the door.
   ({String key, String sign}) get keys {
@@ -123,10 +128,13 @@ class KeptHome {
   RandomAccessFile keep() => _lock.openSync(mode: FileMode.append)..lockSync();
 
   /// Whether nobody lives here any more: the keeper ended, or never came.
+  ///
+  /// The keeper has its lock before it opens the door. Until then a lock that is
+  /// free says nothing, as the keeper may be about to take it.
   bool get isLeft {
-    if (!_lock.existsSync()) {
-      return DateTime.now().difference(folder.statSync().changed) > 2.minutes;
-    }
+    final age = DateTime.now().difference(folder.statSync().changed);
+    if (!_isOpen && age < 2.minutes) return false;
+    if (!_lock.existsSync()) return true;
     final lock = _lock.openSync(mode: FileMode.append);
     try {
       lock.lockSync();
