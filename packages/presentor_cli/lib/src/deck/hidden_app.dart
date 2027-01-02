@@ -303,7 +303,7 @@ extension on File {
   String get _line => "$path $_digest";
 }
 
-/// An app that [HiddenApp.built] made.
+/// An app that [HiddenApp.open] draws with.
 class BuiltApp {
   const BuiltApp._({
     required this.place,
