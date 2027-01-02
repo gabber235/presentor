@@ -242,11 +242,15 @@ class DeckSession {
       if (asked.slide == slide) asked.stage,
   }.toList();
 
-  /// The moments to show of [take].
-  List<Moment> moments(Take take) => [
+  /// The stages of [slide] as [play] plays it ([Take.script]).
+  List<ScriptStep> scriptOf(int slide, Playthrough play) =>
+      deck.repeatable(slide, () => play.steps(slide));
+
+  /// The moments to show of [slide], whose stages are [script].
+  List<Moment> moments(int slide, List<ScriptStep> script) => [
     for (final asked in this.asked)
-      if (asked.slide == take.slide)
-        for (final time in _momentsOf(asked, take.script[asked.stage].duration))
+      if (asked.slide == slide)
+        for (final time in _momentsOf(asked, script[asked.stage].duration))
           Moment(asked.stage, time),
   ];
 

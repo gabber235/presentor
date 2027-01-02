@@ -151,7 +151,7 @@ extension DeckList on DeckSession {
     int stage,
   ) async {
     final found = <String, Map<String, Object?>>{};
-    for (final moment in moments(take)) {
+    for (final moment in moments(take.slide, take.script)) {
       if (moment.stage != stage) continue;
       await take.seek(stage: stage, time: moment.time);
       found[moment.seconds] = {

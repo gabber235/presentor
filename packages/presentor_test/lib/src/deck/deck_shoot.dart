@@ -45,16 +45,19 @@ extension DeckShoot on DeckSession {
       final columns = <Map<Moment, SheetCell>>[];
       try {
         for (var value = 0; value < (vary?.values.length ?? 1); value++) {
+          final playthrough = vary == null ? play : playWith(vary, value);
+          final asked = moments(slide, scriptOf(slide, playthrough));
           final take = await tester.take(
             deck,
             slide,
             brightness: theme,
-            playthrough: vary == null ? play : playWith(vary, value),
+            playthrough: playthrough,
             scale: _scale,
+            first: asked.firstOrNull ?? const Moment(0),
           );
           final cells = <Moment, SheetCell>{};
           columns.add(cells);
-          for (final moment in moments(take)) {
+          for (final moment in asked) {
             final row = sampled ? moment : Moment(moment.stage);
             if (cells.containsKey(row)) continue;
             await take.seek(stage: moment.stage, time: moment.time);

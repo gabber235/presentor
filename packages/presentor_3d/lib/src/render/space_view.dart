@@ -585,9 +585,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     markNeedsPaint();
     for (final view in _views.values) {
       view.markNeedsPaint();
-      if (view.child != null && view.pageSize != pageSizeOf(view.solid)) {
-        view.markNeedsLayout();
-      }
+      if (view.child != null) view.markNeedsLayout();
     }
   }
 

@@ -39,12 +39,22 @@ class OpenApp {
   bool get hasEnded => _ended.isCompleted;
 
   /// Starts the app over with its code as it is now, and waits until [isDone]
-  /// says how that ended.
-  Future<HiddenRun> run(bool? Function() isDone) async {
-    _said.clear();
-    final answer = _answer = Completer<bool>();
-    _ask("app.restart", {"fullRestart": true, "pause": false});
-    if (hasEnded || !await answer.future) return (succeeded: false, said: said);
+  /// says how that ended. With [next] the code is still right, and the app gets
+  /// that for its next run ([FilmProgress.next]) where it can.
+  Future<HiddenRun> run(
+    bool? Function() isDone, {
+    Map<String, Object?>? next,
+  }) async {
+    final goesOn =
+        next != null &&
+        await _does("app.callServiceExtension", {
+          "methodName": FilmProgress.next,
+          "params": next,
+        });
+    if (!goesOn &&
+        !await _does("app.restart", {"fullRestart": true, "pause": false})) {
+      return (succeeded: false, said: said);
+    }
     while (true) {
       if (isDone() case final succeeded?) {
         return (succeeded: succeeded, said: said);
@@ -65,6 +75,13 @@ class OpenApp {
         return 0;
       },
     );
+  }
+
+  Future<bool> _does(String method, Map<String, Object?> params) async {
+    _said.clear();
+    final answer = _answer = Completer<bool>();
+    _ask(method, params);
+    return !hasEnded && await answer.future;
   }
 
   void _stop() {
@@ -96,9 +113,9 @@ class OpenApp {
           _said.add(log);
         case {"event": _, "params": {"message": final String text}}:
           _said.add(text);
-        case {"id": final int id, "result": {"code": final int code}}
+        case {"id": final int id, "result": final Map<Object?, Object?> result}
             when id == _asked:
-          _reply(succeeded: code == 0);
+          _reply(succeeded: (result["code"] ?? 0) == 0);
         case {"id": final int id, "error": final Object error}
             when id == _asked:
           _said.add("$error");

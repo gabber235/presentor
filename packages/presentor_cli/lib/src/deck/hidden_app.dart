@@ -10,6 +10,7 @@ import "package:presentor_cli/src/deck/open_app.dart";
 import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/test_start.dart";
+import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
 
 /// The app of a launcher, built once and run without a window, to draw on the
@@ -19,8 +20,8 @@ import "package:presentor_timing/host.dart";
 /// The app is built without the code of a run. Flutter compiles that code and
 /// restarts the app with it, which takes seconds where a build takes many more.
 /// It is built again only when something else than Dart code changed
-/// ([_place]). A build writes files of the platform itself, so those count as
-/// they are after it. Any other that changed meanwhile asks for a new build.
+/// ([_placeFor]). What a build writes itself ([_ofBuild]) counts as it is after
+/// it. Any other file that changed meanwhile asks for a new build.
 class HiddenApp {
   /// The app of [launcher].
   HiddenApp(this.launcher);
@@ -43,12 +44,13 @@ class HiddenApp {
     if (!Directory(p.join(launcher.path, _system)).existsSync()) {
       throw NoCard("the launcher has no $_system folder to build an app from");
     }
-    if (_appIn(_place) case final app?) return app;
     final sources = _sources();
+    final before = [...sources, ..._ofBuild()];
+    if (_appIn(_placeFor(before)) case final app?) return app;
     await (await GraphicsCard.find()).close();
     stderr.writeln(
-      "Building the app that draws 3D on the graphics card. That is needed once, "
-      "and again after a change to more than Dart code.",
+      "Building the app that draws 3D on the graphics card, "
+      "${_reasonFor(before)}.",
     );
     final main = File(p.join(_home.path, "empty.dart"))
       ..writeAsStringSync("void main() {}\n");
@@ -64,13 +66,15 @@ class HiddenApp {
     for (final old in _home.listSync().whereType<Directory>()) {
       if (await KeptApp.closeAll(old) == 0) old._deleteIfFree();
     }
-    final name = _nameOf([...sources, ..._files(ofPlatform: true)]);
-    final place = Directory(p.join(_home.path, name));
+    final after = [...sources, ..._ofBuild()];
+    final place = _placeFor(after);
+    if (_appIn(place) case final app?) return app;
     final part = Directory("${place.path}.$pid");
     final copy = Directory(p.join(part.path, p.basename(made.path)));
     made._copyTo(copy);
     if (Platform.isMacOS) await _hide(copy);
     part.renameSync(place.path);
+    _builtFrom.writeAsStringSync(after.join("\n"));
     return _appIn(place) ?? (throw NoCard("there is no app in ${made.path}"));
   }
 
@@ -142,55 +146,102 @@ class HiddenApp {
 
   /// Where Flutter put the app it built.
   Directory _made() {
-    final build = p.join(launcher.path, "build", _system);
-    if (Platform.isMacOS) {
-      return Directory(p.join(build, "Build", "Products", "Debug"))
-          .listSync()
-          .whereType<Directory>()
-          .firstWhere((folder) => folder.path.endsWith(".app"));
-    }
-    final below = Platform.isWindows
-        ? p.join("runner", "Debug")
-        : p.join("debug", "bundle");
-    return Directory(build)
-        .listSync()
-        .map((processor) => Directory(p.join(processor.path, below)))
-        .firstWhere((folder) => folder.existsSync());
+    final build = Directory(p.join(launcher.path, "build", _system));
+    final places = [
+      if (Platform.isMacOS)
+        Directory(p.join(build.path, "Build", "Products", "Debug"))
+      else if (build.existsSync())
+        for (final processor in build.listSync())
+          Directory(
+            p.joinAll([
+              processor.path,
+              ...Platform.isWindows
+                  ? const ["runner", "Debug"]
+                  : const ["debug", "bundle"],
+            ]),
+          ),
+    ].where((place) => place.existsSync());
+    final made = Platform.isMacOS
+        ? places
+              .expand((place) => place.listSync())
+              .whereType<Directory>()
+              .where((folder) => folder.path.endsWith(".app"))
+        : places;
+    return made.firstOrNull ??
+        (throw NoCard("the build left no app in ${build.path}"));
   }
 
-  /// The folder of the app as it is built from the files as they are now.
-  Directory get _place => Directory(
-    p.join(_home.path, _nameOf([..._sources(), ..._files(ofPlatform: true)])),
-  );
+  /// The folder of the app as it is built from [files].
+  Directory _placeFor(List<String> files) =>
+      Directory(p.join(_home.path, _hash(files).substring(0, 12)));
 
-  static String _nameOf(Iterable<String> lines) =>
-      sha1.convert(utf8.encode(lines.join("\n"))).toString().substring(0, 12);
+  /// What the last app was built from.
+  File get _builtFrom => File(p.join(_home.path, "built_from.txt"));
 
-  /// Stands for everything that goes into the app besides the Dart code that a
-  /// restart brings and the files of its platform: the packages, their files
-  /// that are not Dart, and the code that runs while it is built.
-  List<String> _sources() => [
-    "${jsonDecode(_packageConfig.readAsStringSync())}",
-    ..._files(ofPlatform: false),
-  ];
+  /// Why the app has to be built from [files].
+  String _reasonFor(List<String> files) {
+    const once = "which is needed once";
+    if (!_builtFrom.existsSync()) return once;
+    final earlier = _builtFrom.readAsLinesSync().toSet();
+    final now = files.expand(const LineSplitter().convert).toSet();
+    final changed =
+        now.difference(earlier).firstOrNull ??
+        earlier.difference(now).firstOrNull;
+    if (changed == null) return once;
+    final path = changed
+        .split(" ")
+        .reversed
+        .skip(2)
+        .toList()
+        .reversed
+        .join(" ");
+    return path.isEmpty
+        ? "as the packages changed"
+        : "as ${p.relative(path, from: launcher.path)} changed";
+  }
 
-  /// A line for every file of a package on this computer that goes into the app
-  /// and belongs to a platform or not ([ofPlatform]).
-  Iterable<String> _files({required bool ofPlatform}) sync* {
+  /// The packages on this computer, whose files can change.
+  Iterable<String> get _packages sync* {
     final config = _packageConfig;
     final read = jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
-    for (final package in (read["packages"]! as List).cast<Map>()) {
+    final packages = read["packages"] as List? ?? const [];
+    for (final package in packages.cast<Map>()) {
       final root = package["rootUri"]! as String;
       if (root.startsWith("file:")) continue;
-      final path = p.normalize(config.parent.uri.resolve(root).toFilePath());
-      if (!ofPlatform) {
-        yield* _filesIn(Directory(path));
-        continue;
-      }
-      final platform = Directory(p.join(path, _system));
-      if (platform.existsSync()) yield* _filesIn(platform);
+      yield p.normalize(config.parent.uri.resolve(root).toFilePath());
     }
   }
+
+  /// A line for every file that goes into the app, besides the Dart code that a
+  /// restart brings and what a build writes ([_ofBuild]).
+  List<String> _sources() => [
+    for (final package in _packages)
+      for (final file in packageSources(package))
+        if (!file.path.endsWith(".dart") ||
+            p.isWithin(p.join(package, "hook"), file.path))
+          file._line,
+  ];
+
+  /// What the Dart code of the packages on this computer is now. It is another
+  /// text once a file of it changed.
+  String get codeVersion => _hash([
+    for (final package in _packages)
+      for (final file in packageSources(package))
+        if (file.path.endsWith(".dart")) file._line,
+  ]);
+
+  static String _hash(List<String> lines) =>
+      "${sha1.convert(utf8.encode(lines.join("\n")))}";
+
+  /// What goes into the app and is written anew by a build: the list of the
+  /// packages, and files of the platform.
+  List<String> _ofBuild() => [
+    "packages ${sha1.convert(_packageConfig.readAsBytesSync())}",
+    for (final package in _packages)
+      if (Directory(p.join(package, _system)) case final folder
+          when folder.existsSync())
+        ...folder._files.map((file) => file._line),
+  ];
 
   File get _packageConfig {
     for (
@@ -203,25 +254,13 @@ class HiddenApp {
     }
     throw const NoCard("the packages are not there yet; run pub get");
   }
+}
 
-  static const _besides = {
-    ...{"android", "ios", "web", "linux", "macos", "windows"},
-    ...{"build", "ephemeral", "Pods", "test", "doc", "flutter_scene_generated"},
-  };
-
-  Iterable<String> _filesIn(Directory folder) sync* {
-    for (final entry in folder.listSync(followLinks: false)) {
-      final name = p.basename(entry.path);
-      if (name.startsWith(".")) continue;
-      if (entry is Directory) {
-        if (!_besides.contains(name)) yield* _filesIn(entry);
-        continue;
-      }
-      final runsInBuild = p.basename(folder.path) == "hook";
-      if (name.endsWith(".dart") && !runsInBuild) continue;
-      final stat = entry.statSync();
-      yield "${entry.path} ${stat.size} ${stat.modified.microsecondsSinceEpoch}";
-    }
+extension on File {
+  /// What tells whether it changed.
+  String get _line {
+    final stat = statSync();
+    return "$path ${stat.size} ${stat.modified.microsecondsSinceEpoch}";
   }
 }
 
@@ -299,6 +338,19 @@ class BuiltApp {
 }
 
 extension on Directory {
+  /// Its files, without those that Flutter makes for one build.
+  Iterable<File> get _files sync* {
+    for (final entry in listSync(followLinks: false)) {
+      final name = p.basename(entry.path);
+      if (name.startsWith(".")) continue;
+      if (entry is File) yield entry;
+      if (entry is! Directory) continue;
+      if (!const {"ephemeral", "Pods", "build"}.contains(name)) {
+        yield* entry._files;
+      }
+    }
+  }
+
   void _copyTo(Directory target) {
     target.createSync(recursive: true);
     for (final entry in listSync(followLinks: false)) {

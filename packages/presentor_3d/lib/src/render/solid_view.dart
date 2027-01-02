@@ -154,9 +154,6 @@ abstract class _RenderPage extends RenderBox
       ..pageChanged();
   }
 
-  /// The size of its page.
-  Size get pageSize => child?.size ?? Size.zero;
-
   RenderSpace? _findSpace();
 
   RenderSpace? _find() => _space ??= _findSpace();

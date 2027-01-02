@@ -102,6 +102,30 @@ void main() {
     );
   });
 
+  test("the sources of a package leave out what the app does not hold", () {
+    final root = p.join(folder.path, "talks");
+    void write(String name, String text) {
+      final file = File(p.join(root, name));
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync(text);
+    }
+
+    write("pubspec.yaml", "name: talks\nflutter:\n  assets:\n    - assets/\n");
+    const inApp = ["pubspec.yaml", "lib/talk.dart", "assets/photo.png"];
+    const besides = ["film.mp4", "notes/plan.md", "build/app.so"];
+    for (final name in [...inApp.skip(1), ...besides]) {
+      write(name, name);
+    }
+    expect(
+      {
+        for (final file in packageSources(root))
+          p.posix.joinAll(p.split(p.relative(file.path, from: root))),
+      },
+      inApp.toSet(),
+      reason: "A film saved in the talks folder should not build the app again",
+    );
+  });
+
   test(
     "a recording keeps the packages from outside the talks folder",
     () async {

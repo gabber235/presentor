@@ -17,6 +17,7 @@ import "package:presentor_test/src/deck/stage_stamp.dart";
 import "package:presentor_test/src/deck/stage_words.dart";
 import "package:presentor_test/src/lint.dart";
 import "package:presentor_test/src/lint_level.dart";
+import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/take.dart";
 import "package:presentor_test/src/take_motion.dart";
 import "package:presentor_timing/host.dart";
@@ -176,7 +177,11 @@ extension DeckCheck on DeckSession {
     final items = {for (final slide in bySlide.keys) slide: "look_$slide"};
     for (final MapEntry(key: slide, value: here) in bySlide.entries) {
       if (!work.claim(items[slide]!)) continue;
-      final take = await _filmTake(slide, themes.first);
+      final take = await _filmTake(
+        slide,
+        themes.first,
+        first: Moment(here.first.asked.stage),
+      );
       final changed = <String>[];
       for (final stage in here) {
         final look = await _lookOf(take, stage.asked.stage);
@@ -237,7 +242,11 @@ extension DeckCheck on DeckSession {
 
   bool get _onCard => TestWidgetsFlutterBinding.instance is CardBinding;
 
-  Future<Take> _filmTake(int slide, Brightness theme) async {
+  Future<Take> _filmTake(
+    int slide,
+    Brightness theme, {
+    required Moment first,
+  }) async {
     await tester.pumpWidget(const SizedBox());
     return tester.take(
       deck,
@@ -246,6 +255,7 @@ extension DeckCheck on DeckSession {
       playthrough: play,
       use: DrawnFor.film,
       scale: _pictureWidth / deck.canvasSize.width,
+      first: first,
     );
   }
 
@@ -361,10 +371,13 @@ extension DeckCheck on DeckSession {
   }) async {
     final _Item(:stage, :theme) = item;
     final (:slide, stage: index, from: _, until: _) = stage.asked;
-    final take = await _filmTake(slide, theme);
-    final step = take.script[index];
+    final step = scriptOf(slide, play)[index];
+    final take = await _filmTake(
+      slide,
+      theme,
+      first: Moment(index, step.duration),
+    );
     final began = Stopwatch()..start();
-    await take.seek(stage: index, time: step.duration);
     await tester.waitUntilReady(take.canvas);
     final isDeep = take.canvas.holdsWhatGetsReady;
 
