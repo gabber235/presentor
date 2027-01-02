@@ -90,7 +90,8 @@ Future<void> main(List<String> arguments) async {
   final part = File("${out.path}/part.dart")
     ..writeAsStringSync("const isThere = true;");
   final wrong = File("${out.path}/wrong.dart")..writeAsStringSync(_wrong);
-  final box = File("${talks.path}/talks/relay/lib/box.dart");
+  final box = File("${talks.path}/talks/relay/lib/box.dart")
+    ..writeAsStringSync(_slide);
   final watch = _Watch()..start();
   final problems = <String>[];
 
@@ -235,7 +236,6 @@ Future<Directory> _talksIn(Directory out, String root) async {
     "\ndependencies:\n",
     "  presentor_3d: any\n",
   );
-  File("${folder.path}/talks/relay/lib/box.dart").writeAsStringSync(_slide);
   change(
     "talks/relay/lib/relay.dart",
     'import "package:presentor/presentor.dart";\n',
