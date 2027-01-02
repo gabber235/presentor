@@ -56,6 +56,32 @@ class SlideMotionFinding {
   }
 }
 
+/// Judges how a slide moves that was drawn before.
+extension DeckMotion on Deck {
+  /// What is wrong with the motion of [stage] of the slide with the index
+  /// [slide], of which [light] is every frame from its first one on
+  /// ([TakeMotion.lightAt]). With [keepsMoving] it should never rest.
+  List<SlideMotionFinding> judgeMotion(
+    Iterable<LightGrid> light,
+    int slide,
+    int stage, {
+    bool keepsMoving = false,
+  }) {
+    final watch = MotionWatch(fps: framesPerSecond, keepsMoving: keepsMoving);
+    light.forEach(watch.add);
+    return [
+      for (final finding in watch.finish())
+        SlideMotionFinding(
+          finding,
+          slide: slide,
+          slideId: slides[slide].id,
+          from: Moment(stage, finding.first.frames),
+          to: Moment(stage, finding.last.frames),
+        ),
+    ];
+  }
+}
+
 /// Checks how a slide moves.
 extension TakeMotion on Take {
   /// How wide the pictures are that the check looks at: wide enough for a mean
@@ -84,33 +110,25 @@ extension TakeMotion on Take {
     if (use != DrawnFor.film) {
       throw StateError("Only a take for a film has every frame to judge");
     }
-    final shown = deck.slides[slide];
     final findings = <SlideMotionFinding>[];
     for (final (stage, step) in script.indexed) {
       if (stages != null && !stages.contains(stage)) continue;
-      final watch = MotionWatch(fps: framesPerSecond, keepsMoving: keepsMoving);
+      final light = <LightGrid>[];
       final end = step.duration + after;
-      while (watch.frames.frames <= end) {
-        await seek(stage: stage, time: watch.frames.frames);
-        final light = await _light();
-        watch.add(light);
-        onFrame?.call(light);
+      while (light.length.frames <= end) {
+        light.add(await lightAt(Moment(stage, light.length.frames)));
+        onFrame?.call(light.last);
       }
-      findings.addAll([
-        for (final finding in watch.finish())
-          SlideMotionFinding(
-            finding,
-            slide: slide,
-            slideId: shown.id,
-            from: Moment(stage, finding.first.frames),
-            to: Moment(stage, finding.last.frames),
-          ),
-      ]);
+      findings.addAll(
+        deck.judgeMotion(light, slide, stage, keepsMoving: keepsMoving),
+      );
     }
     return findings;
   }
 
-  Future<LightGrid> _light() async {
+  /// How light the slide is at [moment], as [motion] looks at it.
+  Future<LightGrid> lightAt(Moment moment) async {
+    await seek(stage: moment.stage, time: moment.time);
     final picture = await image(scale: _width / deck.canvasSize.width);
     try {
       final data = await TestWidgetsFlutterBinding.instance.runAsync(

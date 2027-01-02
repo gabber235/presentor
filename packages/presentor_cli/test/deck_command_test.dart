@@ -680,7 +680,17 @@ void main() {
       reason: "pictures that stand alone are shared as without 3D",
     );
     expect(
-      workers(["check", "intro", "TcpSlide/drops", "TcpSlide/lesson"]),
+      workers(["check", "intro", "TcpSlide/drops"]),
+      3,
+      reason: "the motion of one stage should be drawn side by side",
+    );
+    expect(
+      workers(["check", "intro", "TcpSlide/drops"], hasDepth: true),
+      1,
+      reason: "the light of 3D goes on from frame to frame",
+    );
+    expect(
+      workers(["shoot", "intro", "TcpSlide/drops", "TcpSlide/lesson"]),
       1,
       reason: "two stages of one slide are one slide",
     );

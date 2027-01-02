@@ -1,6 +1,6 @@
 import "dart:convert";
 import "dart:io";
-import "dart:typed_data";
+import "dart:math";
 import "dart:ui" as ui;
 
 import "package:crypto/crypto.dart";
@@ -18,6 +18,7 @@ import "package:presentor_test/src/deck/stage_words.dart";
 import "package:presentor_test/src/lint.dart";
 import "package:presentor_test/src/lint_level.dart";
 import "package:presentor_test/src/moment.dart";
+import "package:presentor_test/src/motion/light_grid.dart";
 import "package:presentor_test/src/take.dart";
 import "package:presentor_test/src/take_motion.dart";
 import "package:presentor_timing/host.dart";
@@ -39,6 +40,17 @@ const _patience = Duration(seconds: 30);
 /// in one theme.
 const _layoutFrames = 40;
 
+/// How often a worker says how far it is. Each time it waits for the disk, which
+/// takes long when that is busy.
+const _noteEvery = Duration(seconds: 2);
+
+/// The fewest frames that are worth a worker of their own.
+const _leastShare = 90;
+
+/// Into how many parts the work is cut, so that no worker is long at the last
+/// stage while the others have nothing left: twice as many as the most workers.
+const _shares = 12;
+
 /// `presentor check`.
 extension DeckCheck on DeckSession {
   /// Looks at every stage that changed since the last time, or at all that were
@@ -53,6 +65,8 @@ extension DeckCheck on DeckSession {
     final pictures = memory?.pictures ?? Directory("${out.path}/seen")
       ..createSync(recursive: true);
 
+    if (!work.leads) _gatherTimeline();
+
     final stages = _stages(memory);
     final reasons = await _reasons(stages, stamps, memory);
     final looked = [
@@ -62,6 +76,7 @@ extension DeckCheck on DeckSession {
     final seen = await _lookAt(looked, pictures);
     if (seen == null) return null;
 
+    _gatherTimeline();
     final words = await stageWords();
     final different = [
       for (final stage in looked)
@@ -100,8 +115,17 @@ extension DeckCheck on DeckSession {
             finding.toJson(),
       ],
       "sheets": sheets,
-      "timeline": timelineJson(),
+      "timeline": jsonDecode(await resultOf(_timeline)),
     });
+  }
+
+  static const _timeline = "timeline";
+
+  /// Plays the whole talk for its sounds, which takes seconds, unless another
+  /// worker does.
+  void _gatherTimeline() {
+    if (!work.claim(_timeline)) return;
+    work.finish(_timeline, jsonEncode(timelineJson()));
   }
 
   /// [seen] with what stands for all that [stage] is made of.
@@ -286,31 +310,38 @@ extension DeckCheck on DeckSession {
     List<_CheckedStage> stages,
     Directory pictures,
   ) async {
+    final total = stages.fold(
+      0,
+      (sum, stage) => sum + _framesOf(stage) + _layoutFrames * themes.length,
+    );
+    final share = request.hasDepth ? total : max(_leastShare, total ~/ _shares);
     final items = [
-      for (final (index, stage) in stages.indexed)
+      for (final (index, stage) in stages.indexed) ...[
         for (final theme in themes)
           _Item(
             stage,
             theme,
             name: "stage_${index}_${theme.name}",
-            frames:
-                _layoutFrames +
-                (theme == themes.first
-                    ? (play
-                                  .steps(stage.asked.slide)[stage.asked.stage]
-                                  .duration +
-                              _watched)
-                          .inFrames
-                    : 0),
+            until: theme == themes.first ? min(share, _framesOf(stage)) : 0,
           ),
+        for (var from = share; from < _framesOf(stage); from += share)
+          _Item(
+            stage,
+            themes.first,
+            name: "stage_${index}_from_$from",
+            from: from,
+            until: min(from + share, _framesOf(stage)),
+          ),
+      ],
     ];
-    final total = items.fold(0, (sum, item) => sum + item.frames);
     var did = 0;
+    final noted = Stopwatch()..start();
     for (final item in items) {
       if (!work.claim(item.name)) continue;
       final at = stages.indexOf(item.stage) + 1;
       work.tell(
-        "drawing ${item.stage.place.split(" ").first}, $at of ${stages.length}",
+        "drawing ${item.stage.place.split(" ").first}"
+        "${stages.length == 1 ? "" : ", $at of ${stages.length}"}",
         total: total,
       );
       var ahead = 0;
@@ -319,10 +350,12 @@ extension DeckCheck on DeckSession {
         pictures,
         onFrame: () {
           ahead++;
-          if (ahead % 30 == 0) work.note(did + ahead);
+          if (noted.elapsed < _noteEvery) return;
+          noted.reset();
+          work.note(did + ahead);
         },
       );
-      did += item.frames;
+      did += item.cost;
       work
         ..note(did)
         ..reach(FilmProgress.showed)
@@ -344,11 +377,62 @@ extension DeckCheck on DeckSession {
       final other = results[item.stage.name];
       results[item.stage.name] = other == null ? seen : other._with(seen);
     }
+    for (final stage in stages) {
+      final parts = [
+        for (final item in items)
+          if (item.stage == stage && item.until > item.from) item,
+      ];
+      if (parts.length == 1) continue;
+      results[stage.name] = _motionOf(stage, [
+        for (final part in parts) ..._lightIn(part),
+      ])._with(results[stage.name]!);
+    }
     return results;
   }
 
-  /// Looks at one stage in one theme: its layout at rest and in motion, and in
-  /// the first theme every frame of its motion.
+  /// How many frames the motion of [stage] is judged by.
+  int _framesOf(_CheckedStage stage) =>
+      (play.steps(stage.asked.slide)[stage.asked.stage].duration + _watched)
+          .inFrames +
+      1;
+
+  File _lightOf(_Item part) => File("${work.folder.path}/${part.name}.light");
+
+  List<LightGrid> _lightIn(_Item part) {
+    final bytes = _lightOf(part).readAsBytesSync();
+    final cells = bytes.length ~/ 4 ~/ (part.until - part.from);
+    return LightGrid.ofBytes(
+      bytes,
+      columns: LightGrid.standardColumns,
+      rows: cells ~/ LightGrid.standardColumns,
+    );
+  }
+
+  /// What [light], every frame of [stage], tells about its motion.
+  SeenStage _motionOf(_CheckedStage stage, List<LightGrid> light) {
+    final found = deck.judgeMotion(light, stage.asked.slide, stage.asked.stage);
+    return SeenStage(
+      stamp: const {},
+      at: DateTime.now(),
+      looks: const {},
+      pictures: const {},
+      findings: [
+        for (final SlideMotionFinding(:finding, :from, :to) in found)
+          stage.finding(
+            finding.level,
+            message: "${finding.rule.name}: ${finding.message}",
+            time: from == to
+                ? from.seconds
+                : "${from.seconds} to ${to.seconds}",
+          ),
+      ],
+      motion: "${md5.convert(LightGrid.bytesOf(light))}",
+      reads: const {},
+    );
+  }
+
+  /// Looks at the part of a stage that [item] is, calling [onFrame] for every
+  /// frame of its motion.
   Future<SeenStage> _see(
     _Item item,
     Directory pictures, {
@@ -369,95 +453,94 @@ extension DeckCheck on DeckSession {
     Set<String> reads, {
     required void Function() onFrame,
   }) async {
-    final _Item(:stage, :theme) = item;
+    final _Item(:stage, :theme, :from, :until) = item;
     final (:slide, stage: index, from: _, until: _) = stage.asked;
+    final isFirst = from == 0;
     final step = scriptOf(slide, play)[index];
     final take = await _filmTake(
       slide,
       theme,
-      first: Moment(index, step.duration),
+      first: Moment(index, isFirst ? step.duration : from.frames),
     );
-    final began = Stopwatch()..start();
     await tester.waitUntilReady(take.canvas);
     final isDeep = take.canvas.holdsWhatGetsReady;
 
-    CheckFinding finding(
-      LintLevel level, {
-      required String message,
-      required String time,
-      String? theme,
-    }) => CheckFinding(
-      switch (level) {
-        LintLevel.problem => CheckLevel.problem,
-        LintLevel.warning => CheckLevel.look,
-      },
-      place: stage.place,
-      key: stage.name,
-      message: message,
-      time: time,
-      theme: theme,
-    );
-
-    final findings = <CheckFinding>[];
-    String? motion;
+    SeenStage? moved;
     Duration? undrawn;
-    if (theme == themes.first) {
-      final frames = (step.duration + _watched).inFrames;
-      final cost = isDeep && !_onCard ? await _costOf(take, index) : null;
-      final needed = (cost ?? Duration.zero) * frames;
+    if (until > from) {
+      final cost = isDeep && request.hasDepth && !_onCard
+          ? await _costOf(take, index)
+          : Duration.zero;
+      final needed = cost * (until - from);
       if (needed > _patience && !request.all) {
         undrawn = needed;
       } else {
-        final sink = _Digest();
-        final found = await take.motion(
-          stages: [index],
-          after: _watched,
-          onFrame: (light) {
-            sink.add(light.light);
-            onFrame();
-          },
-        );
-        motion = sink.close();
-        findings.addAll([
-          for (final SlideMotionFinding(finding: seen, :from, :to) in found)
-            finding(
-              seen.level,
-              message: "${seen.rule.name}: ${seen.message}",
-              time: from == to
-                  ? from.seconds
-                  : "${from.seconds} to ${to.seconds}",
-            ),
-        ]);
+        final light = <LightGrid>[];
+        for (var frame = from; frame < until; frame++) {
+          light.add(await take.lightAt(Moment(index, frame.frames)));
+          onFrame();
+        }
+        if (isFirst && until == _framesOf(stage)) {
+          moved = _motionOf(stage, light);
+        } else {
+          _lightOf(item).writeAsBytesSync(LightGrid.bytesOf(light));
+        }
       }
     }
+    final seen = isFirst
+        ? await _stillOf(stage, take, pictures)
+        : SeenStage(
+            stamp: const {},
+            at: DateTime.now(),
+            looks: const {},
+            pictures: const {},
+            findings: const [],
+          );
+    return SeenStage(
+      stamp: const {},
+      at: seen.at,
+      looks: seen.looks,
+      pictures: seen.pictures,
+      findings: [...?moved?.findings, ...seen.findings],
+      motion: moved?.motion,
+      undrawn: undrawn,
+      reads: isDeep ? null : reads,
+      isDeep: isDeep,
+    );
+  }
+
+  /// What [take] shows of the layout of [stage], and how it looks.
+  Future<SeenStage> _stillOf(
+    _CheckedStage stage,
+    Take take,
+    Directory pictures,
+  ) async {
+    final index = stage.asked.stage;
+    final theme = take.brightness.name;
     final layout = await take.lint(during: true, stages: [index]);
-    findings.addAll([
-      for (final LintFinding(:level, :rule, :message, :moment) in layout)
-        finding(
-          level,
-          message: "$rule: $message",
-          time: moment!.seconds,
-          theme: theme.name,
-        ),
-    ]);
     noteKnobs(take);
-    final look = isDeep ? "" : await _lookOf(take, index);
-    await take.seek(stage: index, time: step.duration);
+    final look = take.canvas.holdsWhatGetsReady
+        ? ""
+        : await _lookOf(take, index);
+    await take.seek(stage: index, time: take.script[index].duration);
     final png = await take.png(scale: _pictureWidth / deck.canvasSize.width);
     final name = "${md5.convert(png)}.png";
     final file = File("${pictures.path}/$name");
     if (!file.existsSync()) file.replaceWithBytes(png);
-    began.stop();
     return SeenStage(
       stamp: const {},
       at: DateTime.now(),
-      looks: {theme.name: look},
-      pictures: {theme.name: name},
-      findings: findings,
-      motion: motion,
-      undrawn: undrawn,
-      reads: isDeep ? null : reads,
-      isDeep: isDeep,
+      looks: {theme: look},
+      pictures: {theme: name},
+      findings: [
+        for (final LintFinding(:level, :rule, :message, :moment) in layout)
+          stage.finding(
+            level,
+            message: "$rule: $message",
+            time: moment!.seconds,
+            theme: theme,
+          ),
+      ],
     );
   }
 
@@ -539,41 +622,43 @@ class _CheckedStage {
   final String name;
   final String place;
   final SeenStage? before;
+
+  CheckFinding finding(
+    LintLevel level, {
+    required String message,
+    required String time,
+    String? theme,
+  }) => CheckFinding(
+    switch (level) {
+      LintLevel.problem => CheckLevel.problem,
+      LintLevel.warning => CheckLevel.look,
+    },
+    place: place,
+    key: name,
+    message: message,
+    time: time,
+    theme: theme,
+  );
 }
 
+/// The frames of the motion of [stage] in [theme] before [until], starting at
+/// [from]. The one that starts at 0 is also about the layout.
 class _Item {
   const _Item(
     this.stage,
     this.theme, {
     required this.name,
-    required this.frames,
+    required this.until,
+    this.from = 0,
   });
 
   final _CheckedStage stage;
   final Brightness theme;
   final String name;
-  final int frames;
-}
+  final int from;
+  final int until;
 
-/// What stands for everything added to it, in order.
-class _Digest {
-  _Digest() {
-    _sink = md5.startChunkedConversion(
-      ChunkedConversionSink.withCallback((digests) => _result = digests.single),
-    );
-  }
-
-  late final ByteConversionSink _sink;
-  late final Digest _result;
-
-  void add(Float32List values) => _sink.add(
-    values.buffer.asUint8List(values.offsetInBytes, values.lengthInBytes),
-  );
-
-  String close() {
-    _sink.close();
-    return "$_result";
-  }
+  int get cost => until - from + (from == 0 ? _layoutFrames : 0);
 }
 
 extension on SeenStage {

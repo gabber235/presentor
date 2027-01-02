@@ -22,15 +22,20 @@ class TalkInputs {
     required this.code,
     required this.shared,
     required this.settings,
-  });
+    required Map<String, _ReadFile> read,
+  }) : _read = read;
 
   /// Reads the inputs of [talk] in [folder], or null when pub has not resolved
   /// the folder, or Flutter's own version cannot be told.
-  static TalkInputs? of(TalksFolder folder, Talk talk) {
+  ///
+  /// A file that was not written since this run read it [before] is not read
+  /// again.
+  static TalkInputs? of(TalksFolder folder, Talk talk, {TalkInputs? before}) {
     final config = _PackageConfig.in_(folder.root);
     if (config == null || !folder.isResolved) return null;
     final shared = <String, String>{"flutter": config.flutter};
     final code = <String, CodeFile>{};
+    final read = <String, _ReadFile>{};
     final talkPackages = folder.needed([talk.id]);
     for (final name in {...talkPackages, ..._checkedWith}) {
       final root = config.roots[name];
@@ -46,31 +51,34 @@ class TalkInputs {
         final inPackage = p.posix.joinAll(
           p.split(p.relative(file.path, from: root)),
         );
-        final bytes = file.readAsBytesSync();
-        final digest = "${md5.convert(bytes)}";
+        final stat = file.statSync();
+        final known = before?._read[file.path];
         final isCode =
             talkPackages.contains(name) &&
             inPackage.startsWith("lib/") &&
             inPackage.endsWith(".dart");
-        if (!isCode) {
+        final (:digest, code: cut, stat: _) = read[file.path] =
+            known != null && known.stat._isSameAs(stat)
+            ? known
+            : _readFile(
+                file,
+                stat,
+                target: isCode
+                    ? (uri) => _target(uri, of: name, at: inPackage)
+                    : null,
+              );
+        if (cut == null) {
           shared["$name/$inPackage"] = digest;
-          continue;
+        } else {
+          code["$name/${inPackage.substring(4)}"] = cut;
         }
-        final source = utf8.decode(bytes, allowMalformed: true);
-        code["$name/${inPackage.substring(4)}"] = CodeFile.read(
-          source,
-          digest: digest,
-          uses: directiveUris(source)
-              ?.map((uri) => _target(uri, of: name, at: inPackage))
-              .nonNulls
-              .toSet(),
-        );
       }
     }
     final library = File(folder.libraryFile);
     return TalkInputs._(
       code: code,
       shared: shared,
+      read: read,
       settings: _digestOf({
         "studio": talk.readStudio(
           (store) => [
@@ -82,6 +90,24 @@ class TalkInputs {
         if (library.existsSync())
           "library": "${md5.convert(library.readAsBytesSync())}",
       }),
+    );
+  }
+
+  /// Reads [file], which [target] finds the files it names for when it is code.
+  static _ReadFile _readFile(
+    File file,
+    FileStat stat, {
+    required String? Function(String uri)? target,
+  }) {
+    final bytes = file.readAsBytesSync();
+    final digest = "${md5.convert(bytes)}";
+    if (target == null) return (digest: digest, code: null, stat: stat);
+    final source = utf8.decode(bytes, allowMalformed: true);
+    final uses = directiveUris(source)?.map(target).nonNulls.toSet();
+    return (
+      digest: digest,
+      code: CodeFile.read(source, digest: digest, uses: uses),
+      stat: stat,
     );
   }
 
@@ -101,6 +127,9 @@ class TalkInputs {
 
   /// What stands for everything else that every slide may show, by what it is.
   final Map<String, String> shared;
+
+  /// Every file as it was read, by its path.
+  final Map<String, _ReadFile> _read;
 
   /// What stands for what the studio file and the sound library hold.
   final String settings;
@@ -168,6 +197,16 @@ class TalkInputs {
       name.endsWith(".md") ||
       name == RehearsalHistory.file ||
       name.startsWith(StudioStore.file);
+}
+
+/// A file as it was read, cut into what it declares when it is code.
+typedef _ReadFile = ({String digest, CodeFile? code, FileStat stat});
+
+extension on FileStat {
+  bool _isSameAs(FileStat other) =>
+      modified == other.modified &&
+      changed == other.changed &&
+      size == other.size;
 }
 
 class _PackageConfig {

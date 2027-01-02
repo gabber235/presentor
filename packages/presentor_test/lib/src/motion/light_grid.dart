@@ -54,6 +54,36 @@ class LightGrid {
     return LightGrid(light, columns: across, rows: down);
   }
 
+  /// The grids that [bytesOf] made [bytes] of, [columns] by [rows] cells each.
+  static List<LightGrid> ofBytes(
+    Uint8List bytes, {
+    required int columns,
+    required int rows,
+  }) {
+    final cells = Uint8List.fromList(bytes).buffer.asFloat32List();
+    final size = columns * rows;
+    return [
+      for (var at = 0; at < cells.length; at += size)
+        LightGrid(
+          Float32List.sublistView(cells, at, at + size),
+          columns: columns,
+          rows: rows,
+        ),
+    ];
+  }
+
+  /// The light of [grids] one after the other, for [ofBytes] on the same
+  /// computer.
+  static Uint8List bytesOf(Iterable<LightGrid> grids) {
+    final bytes = BytesBuilder(copy: false);
+    for (final LightGrid(:light) in grids) {
+      bytes.add(
+        light.buffer.asUint8List(light.offsetInBytes, light.lengthInBytes),
+      );
+    }
+    return bytes.takeBytes();
+  }
+
   /// How many cells wide a grid is unless asked otherwise. The limits of the
   /// motion check were found with it.
   static const standardColumns = 80;

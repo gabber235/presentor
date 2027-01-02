@@ -78,7 +78,9 @@ class TalkCheck {
       for (final finding in json["words"]! as List)
         CheckFinding.fromJson((finding as Map).cast<String, Object?>()),
     ];
-    final after = inputs == null ? null : TalkInputs.of(folder, talk);
+    final after = inputs == null
+        ? null
+        : TalkInputs.of(folder, talk, before: inputs);
     final isStill =
         after != null &&
         inputs != null &&

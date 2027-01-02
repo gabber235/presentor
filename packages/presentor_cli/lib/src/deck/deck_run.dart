@@ -484,8 +484,8 @@ Future<bool> hasFfmpeg() async {
 /// else half the [cores], at most 6, since each takes a few hundred megabytes
 /// and a film's encoders need cores too. A film with 3D has one: its light goes
 /// on from frame to frame, so every process draws them all, and three took
-/// twice as long as one. Never more than the slides it names, unless it films
-/// them, and one for a command that cannot be shared.
+/// twice as long as one. Never more than the slides it names, unless it draws
+/// every frame of them, and one for a command that cannot be shared.
 int deckWorkers(DeckRequest request, {int? cores}) {
   if (!request.command.shares) return 1;
   final most =
@@ -495,8 +495,14 @@ int deckWorkers(DeckRequest request, {int? cores}) {
           : ((cores ?? Platform.numberOfProcessors) ~/ 2).clamp(1, 6));
   if (request.command == DeckCommand.film) return most;
   final slides = _slidesIn(request.places);
-  return slides == null ? most : min(most, slides);
+  if (slides == null) return most;
+  final isSplit = request.command == DeckCommand.check && !request.hasDepth;
+  return min(most, isSplit ? max(slides, _sharesOfSlide) : slides);
 }
+
+/// How many processes check one slide together. More are not done sooner, since
+/// each has to load the talk and play it first.
+const _sharesOfSlide = 3;
 
 /// How many slides [places] name, or null when that is not known before the
 /// talk plays.
