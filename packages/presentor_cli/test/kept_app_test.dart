@@ -111,6 +111,9 @@ void main() {
     ...{"program": "app", "assets": "assets", "name": "launcher"},
   };
 
+  List<KeptHome> homes() =>
+      KeptHome.allIn(Directory(p.join(folder.path, "place")));
+
   Future<Process> started(
     String code, {
     String? until,
@@ -250,6 +253,11 @@ void main() {
     await run();
     final apps = await Process.run("pkill", ["-f", p.join(folder.path, "log")]);
     expect(apps.exitCode, 0, reason: "Setup: the app should be stopped");
+    final waited = Stopwatch()..start();
+    while (homes().isNotEmpty && waited.elapsed < 20.seconds) {
+      await Future<void>.delayed(50.ms);
+    }
+    expect(homes(), isEmpty, reason: "Nothing should be kept without its app");
     expect(await run(), startsWith("true"), reason: "It should have a new one");
   });
 
