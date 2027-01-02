@@ -20,20 +20,13 @@ class KeptHome {
   /// The home in [folder].
   KeptHome(this.folder);
 
-  /// Makes a home for an app of [built] that is to run [code]. Nothing of it is
-  /// left when that fails.
-  factory KeptHome.make(
-    BuiltApp built, {
-    required String code,
-    required Duration patience,
-  }) {
+  /// Makes a home for an app of [built]. Nothing of it is left when that fails.
+  factory KeptHome.make(BuiltApp built, {required Duration patience}) {
     final name = "$pid-${DateTime.now().microsecondsSinceEpoch}";
     final home = KeptHome(Directory(p.join(built.place.path, _all, name)));
     Directory? private;
     try {
-      home
-        ..folder.createSync(recursive: true)
-        ..code.writeAsStringSync(code);
+      home.folder.createSync(recursive: true);
       private = Directory.systemTemp.createTempSync("presentor_app");
       final keys = {
         ...{"key": _secret(), "sign": _secret()},

@@ -21,8 +21,9 @@ import "package:presentor_timing/presentor_timing.dart";
 /// graphics card. `flutter test` cannot do that: its program draws everything
 /// with the processor.
 ///
-/// The app is built without the code of a run. Flutter compiles that code and
-/// restarts the app with it, which takes seconds where a build takes many more.
+/// The app is built and started without the code of a run ([_noCode]). Flutter
+/// compiles that code and restarts the app with it, which takes seconds where a
+/// build takes many more.
 /// It is built again only when something else than Dart code changed
 /// ([_placeFor]). The packages are fetched before it, as the files of new ones
 /// count too. What a build writes itself ([_ofBuild]) counts as it is after
@@ -40,18 +41,17 @@ class HiddenApp {
       Directory(p.join(launcher.path, "build", "deck_app"))
         ..createSync(recursive: true);
 
-  /// An open app for each of [codes], the Dart code that it is to run. The app
-  /// is built when it has to be.
+  /// As many open apps as [count]. The app is built when it has to be.
   ///
   /// Throws a [NoCard] when there is none.
-  Future<List<KeptApp>> open(List<String> codes) async {
+  Future<List<KeptApp>> open(int count) async {
     try {
       return await _alone(() async {
         final built = await _built();
         final apps = <KeptApp>[];
         try {
-          for (final code in codes) {
-            apps.add(await KeptApp.of(built, code: code));
+          while (apps.length < count) {
+            apps.add(await KeptApp.of(built));
           }
         } on Object {
           for (final app in apps) {
@@ -83,7 +83,7 @@ class HiddenApp {
       "${_reasonFor(before)}.",
     );
     final main = File(p.join(_home.path, "empty.dart"))
-      ..writeAsStringSync("void main() {}\n");
+      ..writeAsStringSync(_noCode);
     await _flutter(["pub", "get"]);
     final read = sources();
     await _flutter([
@@ -305,6 +305,21 @@ extension on File {
   String get _line => "$path $_digest";
 }
 
+/// A program that does nothing, and ends once its folder is gone.
+const _noCode =
+    """
+import "dart:async";
+import "dart:io";
+
+void main() {
+  final home = Platform.environment["${FilmProgress.home}"];
+  if (home == null) return;
+  Timer.periodic(const Duration(seconds: 2), (_) {
+    if (!Directory(home).existsSync()) exit(0);
+  });
+}
+""";
+
 /// An app that [HiddenApp.open] draws with.
 class BuiltApp {
   const BuiltApp._({
@@ -345,12 +360,17 @@ class BuiltApp {
     "name": _name,
   };
 
-  /// Opens the app on [card] with the Dart file [main] to run.
+  /// Opens the app on [card]. It does nothing until the Dart file [main], which
+  /// this makes, holds other code and the app restarts ([OpenApp.restart]).
+  ///
+  /// Flutter starts an app while it compiles the code for it, and leaves the app
+  /// running when that is wrong. So it never starts one with code of a talk.
   ///
   /// The app gets the variables of `flutter test`, by which Flutter and
   /// Presentor show a slide as they do there.
   Future<OpenApp> open(File main, {required GraphicsCard card}) async {
     final flutter = HostProgram.flutter();
+    main.writeAsStringSync(_noCode);
     return OpenApp(
       await Process.start(
         flutter.executable,

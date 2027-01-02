@@ -99,6 +99,23 @@ void main() {
     }
   }
 
+  test("packages are up to date until a pubspec or the lock file changes", () {
+    final resolved = DateTime(2030);
+    resolve();
+    file(".dart_tool/package_config.json").setLastModifiedSync(resolved);
+    bool isUpToDate() => TalksFolder.read(root.path).isUpToDate;
+    expect(isUpToDate(), isTrue, reason: "Nothing changed since");
+    for (final changed in ["talks/intro/pubspec.yaml", "pubspec.lock"]) {
+      if (!file(changed).existsSync()) write(changed, "");
+      file(changed).setLastModifiedSync(resolved.add(const Duration(days: 1)));
+      expect(isUpToDate(), isFalse, reason: "$changed asks for others");
+      file(changed).setLastModifiedSync(resolved);
+      expect(isUpToDate(), isTrue, reason: "$changed is no longer newer");
+    }
+    file(".dart_tool/package_config.json").deleteSync();
+    expect(isUpToDate(), isFalse, reason: "Nothing was fetched yet");
+  });
+
   test("everything a talk is made of changes what stands for it", () {
     var before = read()!.digest;
     expect(read()!.digest, before, reason: "Nothing changed");

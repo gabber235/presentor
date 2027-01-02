@@ -23,10 +23,7 @@ Future<void> main(List<String> arguments) async {
     case ["run", final app, final code, final start, final end]:
       final built = BuiltApp.fromJson(jsonDecode(app) as Map<String, Object?>);
       try {
-        final kept = await _alone(
-          built.place,
-          () => KeptApp.of(built, code: code),
-        );
+        final kept = await _alone(built.place, () => KeptApp.of(built));
         await kept.ready();
         final run = await kept.run(code, start: File(start), end: File(end));
         kept.leave();

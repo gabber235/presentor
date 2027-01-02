@@ -419,10 +419,7 @@ void main() => runDeckToolOnCard(
   var apps = const <KeptApp>[];
   try {
     final hidden = HiddenApp(launcher);
-    apps = await hidden.open([
-      for (var worker = 0; worker < cardWorkers(request); worker++)
-        codeOf(worker),
-    ]);
+    apps = await hidden.open(cardWorkers(request));
     times.did("to build the app");
     await [for (final app in apps) app.ready()].wait;
     times.did("to start the app");

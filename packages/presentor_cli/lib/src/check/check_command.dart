@@ -14,6 +14,7 @@ import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/doctor/doctor_finding.dart";
 import "package:presentor_cli/src/doctor/folder_checks.dart";
 import "package:presentor_cli/src/generate_command.dart";
+import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
