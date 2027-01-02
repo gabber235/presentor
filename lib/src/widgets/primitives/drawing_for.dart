@@ -1,3 +1,4 @@
+import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/src/widgets/primitives/live_only.dart";
 
@@ -34,7 +35,13 @@ enum DrawnFor {
 /// only shows live ([LiveOnly]) still goes by the [LiveMode] around it.
 class DrawingFor extends InheritedWidget {
   /// Says that [child] is drawn for [use].
-  const DrawingFor(this.use, {required super.child, this.scale, super.key});
+  const DrawingFor(
+    this.use, {
+    required super.child,
+    this.scale,
+    this.isPassing,
+    super.key,
+  });
 
   /// What the pictures are for.
   final DrawnFor use;
@@ -45,11 +52,23 @@ class DrawingFor extends InheritedWidget {
   /// ([scaleOf]).
   final double? scale;
 
+  /// Whether the pictures are only passed now, on the way to the part of a film
+  /// that is made. Nobody sees them. A drawing that has the graphics card make a
+  /// picture of its own can leave that out as long as it lasts, and nothing
+  /// else: what a slide can read from the drawing stays as it is without it.
+  final ValueListenable<bool>? isPassing;
+
+  /// The [isPassing] of the pictures at [context], or null.
+  static ValueListenable<bool>? passingOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DrawingFor>()?.isPassing;
+
   /// The [scale] of the pictures at [context], or null.
   static double? scaleOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<DrawingFor>()?.scale;
 
   @override
   bool updateShouldNotify(DrawingFor oldWidget) =>
-      use != oldWidget.use || scale != oldWidget.scale;
+      use != oldWidget.use ||
+      scale != oldWidget.scale ||
+      isPassing != oldWidget.isPassing;
 }

@@ -206,4 +206,18 @@ void main() {
       );
     }
   }, timeout: const Timeout(Duration(minutes: 30)));
+
+  testWidgets("a film of 3D that starts later has the same pictures", (
+    tester,
+  ) async {
+    final whole = await _film(tester, range: "0s..2.4s");
+    final part = await _film(tester, range: "2s..2.4s");
+    for (final (index, frame) in part.indexed) {
+      expect(
+        _apart(frame, whole[2 * _fps + index]),
+        lessThanOrEqualTo(2),
+        reason: "Frame $index should be as in the film from the start",
+      );
+    }
+  }, timeout: const Timeout(Duration(minutes: 30)));
 }

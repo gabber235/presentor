@@ -155,6 +155,115 @@ class _Gliding extends Slide {
   }
 }
 
+final _sent = Signal.constant(false, debugLabel: "sent");
+
+/// Turns blue once a marker is seen on the right, where only painting puts it.
+class _Arriving extends Slide {
+  const _Arriving();
+
+  @override
+  String get id => "arriving";
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Widget build(BuildContext context) =>
+      _Watching((ref) => _Marker(isSent: ref.watch(_sent)));
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("arrive", (ref) sync* {
+      yield wait(1.seconds);
+      yield _sent(true, 1.ms);
+      yield wait(3.seconds);
+    });
+  }
+}
+
+class _Marker extends StatefulWidget {
+  const _Marker({required this.isSent});
+
+  final bool isSent;
+
+  @override
+  State<_Marker> createState() => _MarkerState();
+}
+
+class _MarkerState extends State<_Marker> {
+  final _marker = GlobalKey();
+  var _color = _red;
+
+  @override
+  void didUpdateWidget(_Marker old) {
+    super.didUpdateWidget(old);
+    if (old.isSent == widget.isSent) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final marker = _marker.currentContext!.findRenderObject()! as RenderBox;
+      final at = marker.localToGlobal(
+        Offset.zero,
+        ancestor: context.findRenderObject(),
+      );
+      setState(() => _color = at.dx > 80 ? _blue : _red);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: _color,
+    child: Flow(
+      delegate: _Places(widget.isSent ? 100 : 10),
+      children: [SizedBox.square(key: _marker, dimension: 8)],
+    ),
+  );
+}
+
+class _Places extends FlowDelegate {
+  const _Places(this.x);
+
+  final double x;
+
+  @override
+  void paintChildren(FlowPaintingContext context) =>
+      context.paintChild(0, transform: Matrix4.translationValues(x, 0, 0));
+
+  @override
+  bool shouldRepaint(_Places old) => old.x != x;
+}
+
+/// Turns blue in a time that starts once its picture from disk is there.
+class _Revealing extends Slide {
+  const _Revealing(this.file);
+
+  final File file;
+
+  @override
+  String get id => "revealing";
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: _red,
+    child: Image.file(
+      file,
+      frameBuilder: (context, child, frame, _) => AnimatedOpacity(
+        opacity: frame == null ? 0 : 1,
+        duration: 4.seconds,
+        child: const ColoredBox(color: _blue, child: SizedBox.expand()),
+      ),
+    ),
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("reveal", (ref) sync* {
+      yield wait(5.seconds);
+    });
+  }
+}
+
 final _time = Knob.duration("time", 1.seconds);
 
 /// Waits as long as its knob says.
@@ -474,42 +583,51 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 1)));
 
-  for (final slide in const [_Counting(), _Gliding()]) {
-    testWidgets(
-      "a film of a part shows a ${slide.id} slide as the whole does",
-      (tester) async {
-        final talk = Deck(
-          title: "My talk",
-          designSize: const Size(160, 90),
-          slides: [slide],
+  for (final (id, slideOf) in <(String, Slide Function(File photo))>[
+    ("counting", (_) => const _Counting()),
+    ("gliding", (_) => const _Gliding()),
+    ("arriving", (_) => const _Arriving()),
+    ("revealing", _Revealing.new),
+  ]) {
+    testWidgets("a film of a part shows the $id slide as the whole does", (
+      tester,
+    ) async {
+      final photo = File("${folder.path}/photo.png")
+        ..writeAsBytesSync(base64Decode(_pixel));
+      final talk = Deck(
+        title: "My talk",
+        designSize: const Size(160, 90),
+        slides: [slideOf(photo)],
+      );
+      Future<List<List<int>>> film(String name, [String? range]) async {
+        final file = File("${folder.path}/$name.mkv");
+        await runDeckRequest(
+          tester,
+          {"my_talk": talk},
+          DeckRequest.parse([
+            ...["film", "my_talk", "--fps", "2", "--output", file.path],
+            if (range != null) ...["--range", range],
+          ]).forRun(deck: "my_talk", out: "${folder.path}/$name"),
         );
-        Future<List<List<int>>> film(String name, [String? range]) async {
-          final file = File("${folder.path}/$name.mkv");
-          await runDeckRequest(
-            tester,
-            {"my_talk": talk},
-            DeckRequest.parse([
-              ...["film", "my_talk", "--fps", "2", "--output", file.path],
-              if (range != null) ...["--range", range],
-            ]).forRun(deck: "my_talk", out: "${folder.path}/$name"),
-          );
-          await tester.pumpWidget(const SizedBox());
-          return file._colors;
-        }
+        await tester.pumpWidget(const SizedBox());
+        imageCache
+          ..clear()
+          ..clearLiveImages();
+        return file._colors;
+      }
 
-        final whole = await film("whole");
-        expect(
-          whole.first,
-          isNot(whole[6]),
-          reason: "Setup: the slide should change before the part",
-        );
-        expect(
-          await film("part", "3000ms..4000ms"),
-          whole.sublist(6, 8),
-          reason: "What came before should count, though nobody sees it",
-        );
-      },
-    );
+      final whole = await film("whole");
+      expect(
+        whole.first,
+        isNot(whole[6]),
+        reason: "Setup: the slide should change before the part",
+      );
+      expect(
+        await film("part", "3000ms..4000ms"),
+        whole.sublist(6, 8),
+        reason: "What came before should count, though nobody sees it",
+      );
+    });
   }
 
   testWidgets("a film shows the day it is made", (tester) async {
