@@ -398,6 +398,7 @@ extension DeckFilm on DeckSession {
         await tester.waitUntilReady(_boundary);
       });
       final presentor = listening!;
+      final boundary = _boundary;
       final filmed = tester
           .widget<PresentationData>(find.byType(PresentationData))
           .presentor;
@@ -415,7 +416,7 @@ extension DeckFilm on DeckSession {
           final step = (talk + 1).frames - talk.frames;
           isPassing.value = talk + 1 < drawnFrom;
           await tester.pump(step);
-          await tester.waitUntilReady(_boundary);
+          await tester.waitUntilReady(boundary);
         }
       });
 
