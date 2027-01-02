@@ -30,6 +30,7 @@ class OpenApp {
   final _ended = Completer<void>();
   Completer<bool>? _answer;
   String? _app;
+  Uri? _service;
   var _asked = 0;
 
   /// Whether it started. False when it ended before that or took too long.
@@ -37,6 +38,9 @@ class OpenApp {
 
   /// What the app and Flutter said since it started or since the last [restart].
   String get said => _said.join("\n");
+
+  /// Where the Dart VM of the app listens, or null while that is not known.
+  Uri? get service => _service;
 
   /// Whether the app is gone.
   bool get hasEnded => _ended.isCompleted;
@@ -54,19 +58,26 @@ class OpenApp {
     return _inTime(answer.future);
   }
 
-  /// Waits until [isDone] says how a run ended, or until the app is gone.
-  Future<HiddenRun> done(bool? Function() isDone) async {
+  /// Waits until [end] gives how a run ended ([FilmProgress.endOf]), or until the
+  /// app is gone. What went wrong is part of what was said then, as what the app
+  /// prints can come later than that.
+  Future<HiddenRun> done(String? Function() end) async {
     while (true) {
       final isOver = hasEnded;
-      if (isDone() case final succeeded?) {
-        return (succeeded: succeeded, said: said);
+      if (end() case final said?) {
+        final succeeded = said == FilmProgress.succeeded;
+        return (
+          succeeded: succeeded,
+          said: succeeded ? this.said : "${this.said}\n$said",
+        );
       }
       if (isOver) return (succeeded: false, said: said);
       await Future<void>.delayed(20.ms);
     }
   }
 
-  /// Ends the app and its `flutter run`. When that does not listen it is made to.
+  /// Ends the app and its `flutter run`, and waits until that is gone. When it
+  /// does not listen it is made to.
   Future<void> close() async {
     if (_app != null && !hasEnded) _ask("app.stop", const {});
     await _flutter.stdin.close().catchError((_) {});
@@ -74,7 +85,7 @@ class OpenApp {
       if (await _endsWithin(5.seconds)) return;
       _flutter.kill(signal);
     }
-    await _endsWithin(5.seconds);
+    await _flutter.exitCode;
   }
 
   Future<bool> _endsWithin(Duration time) =>
@@ -111,6 +122,8 @@ class OpenApp {
     }
     for (final message in messages) {
       switch (message) {
+        case {"event": "app.debugPort", "params": {"wsUri": final String uri}}:
+          _service = Uri.parse(uri);
         case {"event": "app.started", "params": {"appId": final String app}}:
           _app = app;
           if (!_started.isCompleted) _started.complete(true);

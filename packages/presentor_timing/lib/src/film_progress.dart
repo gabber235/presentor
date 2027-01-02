@@ -48,9 +48,16 @@ class FilmProgress {
   /// film share their work, which is gone once the film is made.
   static const shared = "shared";
 
+  /// The name of the file in [shared] that an app that draws without a window as
+  /// [worker] makes before anything else.
+  static String startOf(int worker) => "$worker.started";
+
   /// The name of the file in [shared] in which an app that draws without a window
-  /// as [worker] says that it is done: `succeeded` or `failed`.
+  /// as [worker] says that it is done: [succeeded], or else what went wrong.
   static String endOf(int worker) => "$worker.ended";
+
+  /// What an app that did all it was asked writes in [endOf].
+  static const succeeded = "succeeded";
 
   /// The environment variable that names the folder of an app that draws without
   /// a window. The app ends when that folder is gone, as nobody can reach it then.

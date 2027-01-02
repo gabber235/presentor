@@ -419,9 +419,6 @@ void main() => runDeckToolOnCard(
   var apps = const <KeptApp>[];
   try {
     final hidden = HiddenApp(launcher);
-    final sources = hidden.codeWith(
-      sketch: request.sketch == null ? null : File(request.sketch!),
-    );
     apps = await hidden.open([
       for (var worker = 0; worker < cardWorkers(request); worker++)
         codeOf(worker),
@@ -434,8 +431,8 @@ void main() => runDeckToolOnCard(
       for (final (worker, app) in apps.indexed)
         app.run(
           codeOf(worker),
-          until: File(p.join(shared, FilmProgress.endOf(worker))),
-          sources: sources,
+          start: File(p.join(shared, FilmProgress.startOf(worker))),
+          end: File(p.join(shared, FilmProgress.endOf(worker))),
         ),
     ].wait;
     return (

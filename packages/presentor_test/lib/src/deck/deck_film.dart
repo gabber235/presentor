@@ -26,6 +26,10 @@ import "package:presentor_timing/host.dart";
 
 const _filmKey = ValueKey("film");
 
+/// A film notes how far it is in at most one of so many parts of its time. Each
+/// note is a few small files, which take a busy disk longer than a frame.
+const _partsToNote = 20;
+
 /// `presentor film`.
 extension DeckFilm on DeckSession {
   /// Writes how far the film is for whoever waits for it. The film goes on
@@ -74,8 +78,7 @@ extension DeckFilm on DeckSession {
 
   /// The first frame that is drawn for a film that starts at frame [skip], a
   /// second earlier. Light in a drawing with depth goes on from picture to
-  /// picture, so it needs a few before the one that shows. What comes earlier
-  /// is played without drawing it, as the film does not show it.
+  /// picture, so it needs a few before the one that shows.
   int _drawnFrom(int skip) => max(0, skip - request.fps);
 
   /// Draws the frames from [skip] until [stop] and joins them into a film
@@ -121,22 +124,25 @@ extension DeckFilm on DeckSession {
 
     try {
       final since = Stopwatch()..start();
+      var pause = 250.ms;
       void report(int current) {
-        if (current != 0 && current != skip && since.elapsed < 250.ms) return;
+        if (current != 0 && current != skip && since.elapsed < pause) return;
         since.reset();
         work
           ..check()
           ..note(drawn);
-        if (!work.leads) return;
-        _tell(
-          current < skip
-              ? FilmProgress(FilmStep.seeking, frame: current, total: skip)
-              : FilmProgress(
-                  FilmStep.drawing,
-                  frame: min(work.progress, stop - skip),
-                  total: stop - skip,
-                ),
-        );
+        if (work.leads) {
+          _tell(
+            current < skip
+                ? FilmProgress(FilmStep.seeking, frame: current, total: skip)
+                : FilmProgress(
+                    FilmStep.drawing,
+                    frame: min(work.progress, stop - skip),
+                    total: stop - skip,
+                  ),
+          );
+        }
+        pause = max(250, since.elapsedMilliseconds * _partsToNote).ms;
       }
 
       PresentationPosition? last;
@@ -147,6 +153,7 @@ extension DeckFilm on DeckSession {
         final position = positionAt(count);
         if (position == null) break;
         if (count < skip) {
+          if (play != null) await tester.loadImages();
           await really(() => Future<void>.delayed(Duration.zero));
           await play?.call(count);
           continue;
@@ -410,10 +417,9 @@ extension DeckFilm on DeckSession {
   ///
   /// Light in a drawing with depth goes on from picture to picture, so every
   /// frame gets ready before the next one plays, also those that another worker
-  /// draws and the last ones before the film starts ([_drawnFrom]). What comes
-  /// before those plays at an opacity of 0, which draws nothing of it: a script
-  /// that counts frames and a widget that moves by itself are then as far as in
-  /// the whole film.
+  /// draws and the ones before the film starts: a slide can count its frames, or
+  /// look where something was painted. Only what the graphics card draws of them
+  /// is left out until [_drawnFrom] ([DrawingFor.isPassing]).
   ///
   /// The film starts on the deck's first frame and stops on the frame before
   /// the deck starts over, so a player that loops it makes the same cut the
@@ -444,8 +450,8 @@ extension DeckFilm on DeckSession {
     Presentor? listening;
     VoidCallback? stopListening;
     late final Duration start;
+    final isPassing = ValueNotifier(_drawnFrom(skip) > 0);
     final frame = filmFrameTime(1, request.fps);
-    final isSeen = ValueNotifier(_drawnFrom(skip) == 0);
     tester.sizeView(size);
     late int count;
     late List<FilmedStage> steps;
@@ -461,12 +467,8 @@ extension DeckFilm on DeckSession {
               key: key,
               child: DrawingFor(
                 DrawnFor.film,
-                child: ValueListenableBuilder(
-                  valueListenable: isSeen,
-                  builder: (_, seen, talk) =>
-                      Opacity(opacity: seen ? 1 : 0, child: talk),
-                  child: Builder(builder: looping.build),
-                ),
+                isPassing: isPassing,
+                child: Builder(builder: looping.build),
               ),
             ),
           ),
@@ -481,9 +483,10 @@ extension DeckFilm on DeckSession {
         // frame is still empty; the film starts on the one after it, at the
         // same moment of the deck.
         await tester.pump();
-        if (_drawnFrom(skip) == 0) await tester.waitUntilReady(_boundary);
+        await tester.waitUntilReady(_boundary);
       });
       final presentor = listening!;
+      final boundary = _boundary;
       final filmed = tester
           .widget<PresentationData>(find.byType(PresentationData))
           .presentor;
@@ -499,10 +502,9 @@ extension DeckFilm on DeckSession {
       Future<void> play(int count) => withClock(Clock.fixed(today), () async {
         for (var talk = count * each; talk < (count + 1) * each; talk++) {
           final step = (talk + 1).frames - talk.frames;
-          isSeen.value = talk + 1 >= drawnFrom;
+          isPassing.value = talk + 1 < drawnFrom;
           await tester.pump(step);
-          if (!isSeen.value) continue;
-          await tester.waitUntilReady(_boundary);
+          await tester.waitUntilReady(boundary);
         }
       });
 
@@ -524,7 +526,6 @@ extension DeckFilm on DeckSession {
       film = drawn.film;
       motion = _motionOf(drawn, skip: skip);
     } finally {
-      isSeen.dispose();
       stopListening?.call();
     }
     final elapsed = filmFrameTime(count, request.fps);

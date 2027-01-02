@@ -1,8 +1,8 @@
 import "dart:async";
 import "dart:math";
-import "dart:typed_data";
 import "dart:ui" as ui;
 
+import "package:flutter/foundation.dart";
 import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/widgets.dart";
@@ -89,6 +89,7 @@ class _SpacePicture extends LeafRenderObjectWidget {
       DrawingFor.scaleOf(context) ?? 0,
     ),
     use: DrawnFor.of(context),
+    isPassing: DrawingFor.passingOf(context),
   );
 
   @override
@@ -102,11 +103,16 @@ class _SpacePicture extends LeafRenderObjectWidget {
 }
 
 /// Where a space is seen: the window it is in, the dots of a pixel where nothing
-/// is scaled, or of the picture that is made where that has more, and what its
-/// pictures are for.
+/// is scaled, or of the picture that is made where that has more, what its
+/// pictures are for, and whether they are only passed now.
 ///
 /// The window may not know its screen before its first frame is there.
-typedef SpaceScreen = ({ui.FlutterView window, double ratio, DrawnFor use});
+typedef SpaceScreen = ({
+  ui.FlutterView window,
+  double ratio,
+  DrawnFor use,
+  ValueListenable<bool>? isPassing,
+});
 
 /// Whether an audience looks at a screen now, so pictures have to be in time.
 extension LiveScreen on SpaceScreen {
@@ -768,7 +774,8 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
   /// Whether the light still has to settle after a jump before the picture can
   /// be taken for a still or a film.
   bool get _isSettling =>
-      _unsettled > 0 || _settlesMirror && (_scene?.isMirroring ?? false);
+      !_hasPassed &&
+      (_unsettled > 0 || _settlesMirror && (_scene?.isMirroring ?? false));
 
   /// Whether the light still has to settle after the next picture too.
   bool _settlesOn(SpaceScene scene) =>
@@ -1179,14 +1186,16 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     final standsAlone =
         _screen.use == DrawnFor.still && !identical(now, _drawn);
     if (standsAlone) scene.startAnew(now.light);
-    if (standsAlone || now.isFarFrom(_drawn)) {
+    if (standsAlone || _hasPassed || now.isFarFrom(_drawn)) {
       _unsettled = standsAlone ? _forStill : _settling;
+      _hasPassed = false;
       _isAnew = true;
     }
     _bring(scene, now, ratio);
     _owes = true;
     if (!_canShow && error == null) return;
     _asDrawn = now;
+    if (_screen.isPassing?.value ?? false) return _pass();
     _isUnseen = !_screen.isLive && !isWatched && _settlesOn(scene);
     scene.present(this, ratio, isUnseen: _isUnseen, seconds: _seconds);
     if (tellPace != null) {
@@ -1197,6 +1206,18 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _isDrawing = true;
     _giveUpDrawing = whenCardIsDone((_) => _isDrawing = false);
   }
+
+  /// Goes on as if the card had made the picture, with its light at rest. The
+  /// first one that it does make starts that light anew.
+  void _pass() {
+    _takeAsDrawn();
+    _isUnseen = true;
+    _rest = 0;
+    _hasPassed = true;
+  }
+
+  /// Whether the last picture was only passed.
+  bool _hasPassed = false;
 
   /// Whether it gets the card ready now, or waits for it to do so.
   bool get isWarming => _isWarming;
@@ -1272,13 +1293,17 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     _shown = texture;
     _scene?.hasDrawn();
     onDrawn?.call();
-    _drawn = _asDrawn;
-    _drawnAt = _frameTime;
-    _owes = false;
+    _takeAsDrawn();
     _unsettled--;
     _rest++;
     if (!_isSettling) _isAnew = false;
     _picture = _lent.of(texture);
+  }
+
+  void _takeAsDrawn() {
+    _drawn = _asDrawn;
+    _drawnAt = _frameTime;
+    _owes = false;
   }
 
   _Moment get _seen => _drawn ?? _now;

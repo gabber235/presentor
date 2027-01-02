@@ -29,37 +29,29 @@ extension TalksWithSpace on TalksFolder {
   /// Whether the Dart file [sketch] can show 3D by the packages that it, and
   /// every file it takes in from beside it, imports. It can when that cannot be
   /// read: 3D does not draw at all without [spaceTestFlags].
-  bool sketchHasSpace(File sketch) => switch (sketchSources(sketch)) {
-    (:final packages, files: _) => needed(packages).contains(spacePackage),
-    null => true,
-  };
-}
-
-/// The Dart file [sketch] with every file it takes in from beside it, and the
-/// packages that these import. Null when that cannot be read.
-({Set<String> packages, List<File> files})? sketchSources(File sketch) {
-  final packages = <String>{};
-  final files = <String, File>{};
-  final open = [sketch.absolute.uri];
-  while (open.isNotEmpty) {
-    final uri = open.removeLast().normalizePath();
-    final file = File.fromUri(uri);
-    if (files.containsKey(file.path) || !file.existsSync()) continue;
-    files[file.path] = file;
-    final uris = directiveUris(file.readAsStringSync());
-    if (uris == null) return null;
-    for (final text in uris) {
-      final target = Uri.tryParse(text);
-      switch (target) {
-        case Uri(scheme: "package", pathSegments: [final name, ...]):
-          packages.add(name);
-        case Uri(scheme: "" || "file", hasEmptyPath: false):
-          open.add(uri.resolveUri(target));
-        case _:
+  bool sketchHasSpace(File sketch) {
+    final packages = <String>{};
+    final seen = <String>{};
+    final open = [sketch.absolute.uri];
+    while (open.isNotEmpty) {
+      final uri = open.removeLast().normalizePath();
+      final file = File.fromUri(uri);
+      if (!seen.add(file.path) || !file.existsSync()) continue;
+      final uris = directiveUris(file.readAsStringSync());
+      if (uris == null) return true;
+      for (final text in uris) {
+        final target = Uri.tryParse(text);
+        switch (target) {
+          case Uri(scheme: "package", pathSegments: [final name, ...]):
+            packages.add(name);
+          case Uri(scheme: "" || "file", hasEmptyPath: false):
+            open.add(uri.resolveUri(target));
+          case _:
+        }
       }
     }
+    return needed(packages).contains(spacePackage);
   }
-  return (packages: packages, files: [...files.values]);
 }
 
 /// The text of each runner file of the launcher at [path] that 3D changes, by

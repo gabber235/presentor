@@ -1,10 +1,11 @@
 /// Makes a talks folder, checks its talk and draws a small slide with 3D there
 /// with `presentor`, as an agent does on this computer, and the same slide in
 /// its talk. It says what is wrong: a new talk with a problem, a picture that is
-/// empty or differs the second time, one that stays the same after a change, a
-/// second build or a second app, a slide that fails and is waited for, a film
-/// without sound that can be heard, an app that shows a window or comes to the
-/// front, or one that stays when it has to end.
+/// empty or differs the second time, one that stays the same after a change or
+/// is still drawn when its code is gone, a second build or a second app, a slide
+/// that fails and is waited for, a film without sound that can be heard, an app
+/// that shows a window or comes to the front, or one that stays when it has to
+/// end.
 ///
 ///     dart run tool/check_deck_3d.dart <folder for the pictures> [card]
 ///
@@ -69,8 +70,9 @@ class Box extends Slide {
 
 const _sketch =
     """
+import "part.dart";
 $_slide
-const sketch = Box();
+const sketch = isThere ? Box() : null;
 """;
 
 /// A slide that fails as soon as it is made.
@@ -86,8 +88,11 @@ Future<void> main(List<String> arguments) async {
     ..createSync(recursive: true);
   final talks = await _talksIn(out, root);
   final sketch = File("${out.path}/sketch.dart")..writeAsStringSync(_sketch);
+  final part = File("${out.path}/part.dart")
+    ..writeAsStringSync("const isThere = true;");
   final wrong = File("${out.path}/wrong.dart")..writeAsStringSync(_wrong);
-  final box = File("${talks.path}/talks/relay/lib/box.dart");
+  final box = File("${talks.path}/talks/relay/lib/box.dart")
+    ..writeAsStringSync(_slide);
   final watch = _Watch()..start();
   final problems = <String>[];
 
@@ -188,8 +193,19 @@ Future<void> main(List<String> arguments) async {
     problems.add("Nothing can be heard in the film: $loudest dB.");
   }
 
+  if ((await _appsOf(talks)).isEmpty) {
+    problems.add("No app stays open after a film.");
+  }
+
+  part.deleteSync();
+  final gone = await _presentor(root, ["shoot", ...ofSketch], talks);
+  stdout.writeln("A slide without its part says: ${gone.stderr}");
+  if (gone.exitCode == 0 || !"${gone.stderr}".contains("part.dart")) {
+    problems.add("A slide of which a file is gone still draws.");
+  }
+
   await run(["app", "close"]);
-  final left = await _apps();
+  final left = await _appsOf(talks);
   if (left.isNotEmpty) problems.add("The app is still there: $left");
 
   problems.addAll(watch.stop());
@@ -229,7 +245,6 @@ Future<Directory> _talksIn(Directory out, String root) async {
     "\ndependencies:\n",
     "  presentor_3d: any\n",
   );
-  File("${folder.path}/talks/relay/lib/box.dart").writeAsStringSync(_slide);
   change(
     "talks/relay/lib/relay.dart",
     'import "package:presentor/presentor.dart";\n',
@@ -318,8 +333,8 @@ class _Watch {
   }
 }
 
-/// The programs that run from the folder of the hidden app.
-Future<List<String>> _apps() async {
+/// The programs that run from the folder of the hidden app of [talks].
+Future<List<String>> _appsOf(Directory talks) async {
   final result = Platform.isWindows
       ? await Process.run("powershell", [
           "-NoProfile",
@@ -327,8 +342,10 @@ Future<List<String>> _apps() async {
           r"Get-Process | ForEach-Object { $_.Path }",
         ])
       : await Process.run("ps", ["-eo", "args"]);
+  String plain(String path) => path.replaceAll(r"\", "/");
+  final folder = plain(talks.path);
   return [
     for (final line in const LineSplitter().convert("${result.stdout}"))
-      if (line.contains("deck_app")) line,
+      if (plain(line).contains(folder) && line.contains("deck_app")) line,
   ];
 }
