@@ -384,9 +384,10 @@ extension DeckCheck on DeckSession {
           if (item.stage == stage && item.until > item.from) item,
       ];
       if (parts.length == 1) continue;
-      results[stage.name] = _motionOf(stage, [
+      final moved = await _motionOf(stage, [
         for (final part in parts) ..._lightIn(part),
-      ])._with(results[stage.name]!);
+      ]);
+      results[stage.name] = moved._with(results[stage.name]!);
     }
     return results;
   }
@@ -409,9 +410,17 @@ extension DeckCheck on DeckSession {
     );
   }
 
-  /// What [light], every frame of [stage], tells about its motion.
-  SeenStage _motionOf(_CheckedStage stage, List<LightGrid> light) {
-    final found = deck.judgeMotion(light, stage.asked.slide, stage.asked.stage);
+  /// What [light], every frame of [stage], tells about its motion, looked at
+  /// again in [take] or a new one where something is wrong.
+  Future<SeenStage> _motionOf(
+    _CheckedStage stage,
+    List<LightGrid> light, {
+    Take? take,
+  }) async {
+    final seen = deck.judgeMotion(light, stage.asked.slide, stage.asked.stage);
+    final found = seen.isEmpty
+        ? seen
+        : await (take ?? await _filmTake(stage, themes.first)).confirmed(seen);
     return SeenStage(
       stamp: const {},
       at: DateTime.now(),
@@ -480,7 +489,7 @@ extension DeckCheck on DeckSession {
           onFrame();
         }
         if (isFirst && until == _framesOf(stage)) {
-          moved = _motionOf(stage, light);
+          moved = await _motionOf(stage, light, take: isDeep ? take : null);
         } else {
           _lightOf(item).writeAsBytesSync(LightGrid.bytesOf(light));
         }

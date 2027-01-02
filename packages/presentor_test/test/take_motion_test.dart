@@ -78,6 +78,39 @@ void main() {
     );
   });
 
+  testWidgets("what only the small pictures show is no finding", (
+    tester,
+  ) async {
+    Future<List<SlideMotionFinding>> confirmedIn(
+      double Function(int frame) light,
+    ) async {
+      final hops = _deck((frame) => frame == 30 ? 0.2 : 0.8);
+      final small = await tester.take(hops, 0, use: DrawnFor.film);
+      final found = hops.judgeMotion(
+        [
+          for (var frame = 0; frame < 60; frame++)
+            await small.lightAt(Moment(1, frame.frames)),
+        ],
+        0,
+        1,
+      );
+      expect(found, hasLength(1), reason: "Setup: one frame is dark");
+      final take = await tester.take(_deck(light), 0, use: DrawnFor.film);
+      return take.confirmed(found);
+    }
+
+    expect(
+      await confirmedIn((_) => 0.8),
+      isEmpty,
+      reason: "The slide at full size has no dark frame",
+    );
+    expect(
+      await confirmedIn((frame) => frame == 30 ? 0.2 : 0.8),
+      hasLength(1),
+      reason: "The slide at full size is dark for one frame too",
+    );
+  });
+
   testWidgets("needs every frame", (tester) async {
     final take = await tester.take(_deck((_) => 0.5), 0);
 

@@ -1,3 +1,4 @@
+import "dart:math";
 import "dart:ui" as ui;
 
 import "package:flutter_test/flutter_test.dart";
@@ -120,16 +121,56 @@ extension TakeMotion on Take {
         onFrame?.call(light.last);
       }
       findings.addAll(
-        deck.judgeMotion(light, slide, stage, keepsMoving: keepsMoving),
+        await confirmed(
+          deck.judgeMotion(light, slide, stage, keepsMoving: keepsMoving),
+          keepsMoving: keepsMoving,
+        ),
       );
     }
     return findings;
   }
 
-  /// How light the slide is at [moment], as [motion] looks at it.
-  Future<LightGrid> lightAt(Moment moment) async {
+  /// The ones of [findings] that are there at full size too.
+  ///
+  /// The small pictures of [lightAt] make a letter that moves by one of their
+  /// dots jump by several of a real screen.
+  Future<List<SlideMotionFinding>> confirmed(
+    List<SlideMotionFinding> findings, {
+    bool keepsMoving = false,
+  }) async {
+    final sure = <SlideMotionFinding>[];
+    for (final found in findings) {
+      final stage = found.from.stage;
+      final start = max(0, found.from.time.inFrames - _around);
+      final end = found.to.time.inFrames + _around;
+      final watch = MotionWatch(fps: framesPerSecond, keepsMoving: keepsMoving);
+      for (var frame = start; frame <= end; frame++) {
+        watch.add(
+          await lightAt(
+            Moment(stage, frame.frames),
+            width: deck.canvasSize.width.round(),
+          ),
+        );
+      }
+      final isThere = watch.finish().any(
+        (it) =>
+            it.rule == found.finding.rule &&
+            start + it.first <= found.to.time.inFrames + 1 &&
+            start + it.last >= found.from.time.inFrames - 1,
+      );
+      if (isThere) sure.add(found);
+    }
+    return sure;
+  }
+
+  /// How many frames before and after a finding are drawn again with it.
+  static const _around = framesPerSecond ~/ 2;
+
+  /// How light the slide is at [moment], as [motion] looks at it: in a picture
+  /// that is [width] wide.
+  Future<LightGrid> lightAt(Moment moment, {int width = _width}) async {
     await seek(stage: moment.stage, time: moment.time);
-    final picture = await image(scale: _width / deck.canvasSize.width);
+    final picture = await image(scale: width / deck.canvasSize.width);
     try {
       final data = await TestWidgetsFlutterBinding.instance.runAsync(
         () => picture.toByteData(format: ui.ImageByteFormat.rawRgba),
