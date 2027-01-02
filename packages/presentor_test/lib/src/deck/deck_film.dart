@@ -411,9 +411,9 @@ extension DeckFilm on DeckSession {
   /// Light in a drawing with depth goes on from picture to picture, so every
   /// frame gets ready before the next one plays, also those that another worker
   /// draws and the last ones before the film starts ([_drawnFrom]). What comes
-  /// before those is not drawn, but every moment of it plays: a script that
-  /// counts frames and a widget that moves by itself are then as far as in the
-  /// whole film.
+  /// before those plays at an opacity of 0, which draws nothing of it: a script
+  /// that counts frames and a widget that moves by itself are then as far as in
+  /// the whole film.
   ///
   /// The film starts on the deck's first frame and stops on the frame before
   /// the deck starts over, so a player that loops it makes the same cut the
@@ -445,6 +445,7 @@ extension DeckFilm on DeckSession {
     VoidCallback? stopListening;
     late final Duration start;
     final frame = filmFrameTime(1, request.fps);
+    final isSeen = ValueNotifier(_drawnFrom(skip) == 0);
     tester.sizeView(size);
     late int count;
     late List<FilmedStage> steps;
@@ -460,7 +461,12 @@ extension DeckFilm on DeckSession {
               key: key,
               child: DrawingFor(
                 DrawnFor.film,
-                child: Builder(builder: looping.build),
+                child: ValueListenableBuilder(
+                  valueListenable: isSeen,
+                  builder: (_, seen, talk) =>
+                      Opacity(opacity: seen ? 1 : 0, child: talk),
+                  child: Builder(builder: looping.build),
+                ),
               ),
             ),
           ),
@@ -493,11 +499,9 @@ extension DeckFilm on DeckSession {
       Future<void> play(int count) => withClock(Clock.fixed(today), () async {
         for (var talk = count * each; talk < (count + 1) * each; talk++) {
           final step = (talk + 1).frames - talk.frames;
-          if (talk + 1 < drawnFrom) {
-            await tester.pump(step, EnginePhase.layout);
-            continue;
-          }
+          isSeen.value = talk + 1 >= drawnFrom;
           await tester.pump(step);
+          if (!isSeen.value) continue;
           await tester.waitUntilReady(_boundary);
         }
       });
@@ -520,6 +524,7 @@ extension DeckFilm on DeckSession {
       film = drawn.film;
       motion = _motionOf(drawn, skip: skip);
     } finally {
+      isSeen.dispose();
       stopListening?.call();
     }
     final elapsed = filmFrameTime(count, request.fps);

@@ -155,6 +155,44 @@ class _Gliding extends Slide {
   }
 }
 
+final _passed = Signal.constant(0.0, debugLabel: "passed");
+
+/// Turns blue while a part that has a layer of its own changes and goes.
+class _Passing extends Slide {
+  const _Passing();
+
+  @override
+  String get id => "passing";
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Widget build(BuildContext context) => _Watching((ref) {
+    final passed = ref.watch(_passed);
+    return ColoredBox(
+      color: Color.lerp(_red, _blue, passed)!,
+      child: passed < 0.5
+          ? RepaintBoundary(
+              child: Opacity(
+                opacity: 1 - passed,
+                child: const ColoredBox(color: _red, child: SizedBox.expand()),
+              ),
+            )
+          : const SizedBox.expand(),
+    );
+  });
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("pass", (ref) sync* {
+      yield wait(500.ms);
+      yield _passed(1, 1.seconds);
+      yield wait(3.seconds);
+    });
+  }
+}
+
 final _time = Knob.duration("time", 1.seconds);
 
 /// Waits as long as its knob says.
@@ -476,7 +514,7 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 1)));
 
-  for (final slide in const [_Counting(), _Gliding()]) {
+  for (final slide in const [_Counting(), _Gliding(), _Passing()]) {
     testWidgets(
       "a film of a part shows a ${slide.id} slide as the whole does",
       (tester) async {
@@ -491,8 +529,8 @@ void main() {
             tester,
             {"my_talk": talk},
             DeckRequest.parse([
-              ...["film", "my_talk", "--fps", "2", "--output", file.path],
-              if (range != null) ...["--range", range],
+              ...["film", "my_talk", ?range],
+              ...["--fps", "2", "--output", file.path],
             ]).forRun(deck: "my_talk", out: "${folder.path}/$name"),
           );
           await tester.pumpWidget(const SizedBox());
@@ -506,7 +544,7 @@ void main() {
           reason: "Setup: the slide should change before the part",
         );
         expect(
-          await film("part", "3000ms..4000ms"),
+          await film("part", "3s..4s"),
           whole.sublist(6, 8),
           reason: "What came before should count, though nobody sees it",
         );
