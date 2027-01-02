@@ -201,14 +201,9 @@ extension DeckCheck on DeckSession {
     final items = {for (final slide in bySlide.keys) slide: "look_$slide"};
     for (final MapEntry(key: slide, value: here) in bySlide.entries) {
       if (!work.claim(items[slide]!)) continue;
-      final take = await _filmTake(
-        slide,
-        themes.first,
-        first: Moment(here.first.asked.stage),
-      );
       final changed = <String>[];
       for (final stage in here) {
-        final look = await _lookOf(take, stage.asked.stage);
+        final (look, _) = await _lookOf(stage, themes.first);
         if (look != stage.before!.looks[themes.first.name]) {
           changed.add(stage.name);
         }
@@ -266,29 +261,34 @@ extension DeckCheck on DeckSession {
 
   bool get _onCard => TestWidgetsFlutterBinding.instance is CardBinding;
 
+  /// A new take of [stage] in [theme] at [time], as the frames of a film. One
+  /// that goes back in the same slide would keep what its widgets were doing by
+  /// themselves.
   Future<Take> _filmTake(
-    int slide,
-    Brightness theme, {
-    required Moment first,
-  }) async {
+    _CheckedStage stage,
+    Brightness theme, [
+    Duration time = Duration.zero,
+  ]) async {
     await tester.pumpWidget(const SizedBox());
     return tester.take(
       deck,
-      slide,
+      stage.asked.slide,
       brightness: theme,
       playthrough: play,
       use: DrawnFor.film,
       scale: _pictureWidth / deck.canvasSize.width,
-      first: first,
+      first: Moment(stage.asked.stage, time),
     );
   }
 
-  /// What stands for how [stage] looks halfway through its motion and at rest.
-  Future<String> _lookOf(Take take, int stage) async {
-    final end = take.script[stage].duration;
+  /// What stands for how [stage] looks halfway through its motion and at rest,
+  /// where this leaves the screen.
+  Future<(String, Take)> _lookOf(_CheckedStage stage, Brightness theme) async {
+    final end = scriptOf(stage.asked.slide, play)[stage.asked.stage].duration;
     final looks = <String>[];
+    Take? take;
     for (final time in [end * 0.5, end]) {
-      await take.seek(stage: stage, time: time);
+      take = await _filmTake(stage, theme, time);
       final picture = await take.image(
         scale: _lookWidth / deck.canvasSize.width,
       );
@@ -301,7 +301,7 @@ extension DeckCheck on DeckSession {
         picture.dispose();
       }
     }
-    return looks.join(" ");
+    return (looks.join(" "), take!);
   }
 
   /// Shares the look at [stages] with the other workers, and gives what was
@@ -454,14 +454,9 @@ extension DeckCheck on DeckSession {
     required void Function() onFrame,
   }) async {
     final _Item(:stage, :theme, :from, :until) = item;
-    final (:slide, stage: index, from: _, until: _) = stage.asked;
+    final index = stage.asked.stage;
     final isFirst = from == 0;
-    final step = scriptOf(slide, play)[index];
-    final take = await _filmTake(
-      slide,
-      theme,
-      first: Moment(index, step.duration),
-    );
+    final take = await _filmTake(stage, theme);
     await tester.waitUntilReady(take.canvas);
     final isDeep = take.canvas.holdsWhatGetsReady;
 
@@ -491,7 +486,11 @@ extension DeckCheck on DeckSession {
       }
     }
     final seen = isFirst
-        ? await _stillOf(stage, take, pictures)
+        ? await _stillOf(
+            stage,
+            isDeep || until == 0 ? take : await _filmTake(stage, theme),
+            pictures,
+          )
         : SeenStage(
             stamp: const {},
             at: DateTime.now(),
@@ -512,7 +511,7 @@ extension DeckCheck on DeckSession {
     );
   }
 
-  /// What [take] shows of the layout of [stage], and how it looks.
+  /// The layout of [stage] in [take], which starts at it, and how it looks.
   Future<SeenStage> _stillOf(
     _CheckedStage stage,
     Take take,
@@ -520,14 +519,14 @@ extension DeckCheck on DeckSession {
   ) async {
     final index = stage.asked.stage;
     final theme = take.brightness.name;
-    await take.seek(stage: index);
+    final isDeep = take.canvas.holdsWhatGetsReady;
     final layout = await take.lint(during: true, stages: [index]);
     noteKnobs(take);
-    final look = take.canvas.holdsWhatGetsReady
-        ? ""
-        : await _lookOf(take, index);
-    await take.seek(stage: index, time: take.script[index].duration);
-    final png = await take.png(scale: _pictureWidth / deck.canvasSize.width);
+    final (look, atRest) = isDeep
+        ? ("", take)
+        : await _lookOf(stage, take.brightness);
+    await atRest.seek(stage: index, time: take.script[index].duration);
+    final png = await atRest.png(scale: _pictureWidth / deck.canvasSize.width);
     final name = "${md5.convert(png)}.png";
     final file = File("${pictures.path}/$name");
     if (!file.existsSync()) file.replaceWithBytes(png);
