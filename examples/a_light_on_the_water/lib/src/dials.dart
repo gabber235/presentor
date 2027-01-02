@@ -1,6 +1,7 @@
 import "dart:math";
 
 import "package:flutter/widgets.dart";
+import "package:presentor/presentor.dart";
 import "package:presentor_3d/presentor_3d.dart";
 
 import "day.dart";
@@ -167,6 +168,48 @@ class _DialPaint extends CustomPainter {
       );
   }
 
+  static const _fine = Color(0xff656d79);
+
+  /// The fine print of the maker, which only shows from close by.
+  void _finePrint(Canvas canvas) {
+    for (var i = 0; i < 180; i++) {
+      if (i % 15 == 0) continue;
+      final way = Offset.fromDirection(i * pi / 90, _r);
+      canvas.drawLine(
+        _middle + way * .535,
+        _middle + way * (i % 5 == 0 ? .505 : .52),
+        Paint()
+          ..color = _fine
+          ..strokeWidth = 1,
+      );
+    }
+    for (final (text, high, size) in const [
+      ("RELATIVE", .295, 8.4),
+      ("BEARING", .325, 8.4),
+      ("DEGREES", .362, 6.4),
+    ]) {
+      final words = TextPainter(
+        textDirection: TextDirection.ltr,
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            fontFamily: ibmPlexSansFamily,
+            fontWeight: FontWeight.w500,
+            fontSize: size,
+            letterSpacing: size * .2,
+            color: _fine,
+          ),
+        ),
+      )..layout();
+      words
+        ..paint(
+          canvas,
+          _middle + Offset(-words.width / 2, _r * high - words.height / 2),
+        )
+        ..dispose();
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas
@@ -224,6 +267,7 @@ class _DialPaint extends CustomPainter {
           Color(mirrorsSky ? 0xff747c88 : 0xff464a4e),
           4,
         );
+        if (mirrorsSky) _finePrint(canvas);
       case Dial.leftFuel || Dial.rightFuel:
         for (var i = 0; i < 9; i++) {
           final big = i % 4 == 0;

@@ -962,16 +962,20 @@ final finderGlass = Solid(
     final (x, y, z) = spot(finder + finderOut * .0068);
     return Spot.facing(plane.x + x, plane.y + y, z, out: spot(finderOut));
   }(),
-  (read) => _finderPane,
+  (read) => _finderPane(.05 + _blurs * min(3 * read(moment).closeUp, 1)),
   space: around,
 );
 
-final _finderPane = Shape.outline(
+/// How much softer the cabin shows in the glass once the eye is so close that
+/// it looks through it.
+const _blurs = .12;
+
+Shape _finderPane(double rough) => Shape.outline(
   Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: 51.6)),
   .3,
-  surface: const Surface(
-    Color.from(alpha: .047, red: .83, green: .89, blue: 1),
-    rough: .05,
+  surface: Surface(
+    const Color.from(alpha: .047, red: .83, green: .89, blue: 1),
+    rough: rough,
     metal: 1,
   ),
 );
@@ -979,13 +983,20 @@ final _finderPane = Shape.outline(
 /// The housing of the direction finder, on its own little mount.
 final finderPod = Solid("finder pod", plane, (read) => _finder, space: around);
 
+/// How wide the needle is at [y], where its arms grow out of the foot of its
+/// hub as one casting.
+double _castAt(double y) {
+  final foot = sqrt(6 * log(1 + exp((8 * 8 - y * y) / 6)));
+  final arm = 1.65 + 3.3 * exp(-pow(max(y.abs() - 4.6, 0) / 3.9, 2));
+  return pow(pow(foot, 3) + pow(arm, 3), 1 / 3).toDouble();
+}
+
 /// How wide the arrow is on either side, from its tip to its tail.
 final _half = [
   (0.0, 44.5),
   (5.2, 31.5),
   (2.1, 32.0),
-  for (var y = 14.0; y >= -14; y -= .5)
-    (1.65 + 4.6 * exp(-pow(max(y.abs() - 4, 0) / 3.6, 2)), y),
+  for (var y = 15.0; y >= -15; y -= .25) (_castAt(y), y),
   (2.1, -26.0),
   (4.2, -30.0),
   (4.2, -38.5),
@@ -1016,85 +1027,201 @@ final _arrow = Path()
 /// faces flat, so that they catch the light as one.
 double _falls(double x, double y) => y > 32 ? 2.5 * x / 5.2 : 2.5;
 
+/// How high the needle is at [x], [y] where its ridge falls [falls] to there.
+/// Around the hub the metal runs up to it in a hollow curve, and below it lies
+/// out of the way of the shaft.
+double _castHigh(double x, double y, double falls) {
+  final away = sqrt(x * x + y * y);
+  final hollow = 2.1 * exp(-max(away - 7.2, 0) / .5) * falls / 2.5;
+  return 2.8 - falls + hollow - 2 * max(6 - away, 0);
+}
+
 final _needle = Shape.group([
   for (final left in const [-1.0, 0.0])
     Shape.skin(
       [
-        for (final side in steps(left, left + 1, 9))
+        for (final side in steps(left, left + 1, 25))
           [
             for (final (x, y) in _rows)
               (
                 side * x,
                 -max(y, -36 - 2.5 * side.abs()),
-                2.8 - _falls(x, y) * side.abs(),
+                _castHigh(side * x, y, _falls(x, y) * side.abs()),
               ),
           ],
       ],
       surface: _brass,
-      crease: 14,
+      crease: 32,
     ),
   Shape.turned(
-    const [
-      (5.0, -4),
-      (7.2, .6),
-      (7.3, 1),
-      (7.3, 2.7),
-      (7.2, 2.95),
-      (6.9, 3.15),
-      (5.8, 3.3),
-      (5.6, 3.05),
-      (5.4, 3.35),
-      (4.25, 3.5),
-      (3.85, 3.25),
-      (3.65, 2.8),
-      (3.65, -3.5),
-    ],
+    const [(5.0, -4), (7.1, .2), ..._hub, (3.65, -3.5)],
     surface: _brass,
-    sides: 128,
+    sides: 192,
     crease: 20,
   ),
-  _dash(4.3, 6.8, 3.42),
+  _lacquer(from: 4.05, to: 7.02, wide: .62, seed: 3, high: _onHub),
 ]);
 
-/// A line of red lacquer across what is screwed together: it breaks where
-/// something has turned.
-Shape _dash(double from, double to, double high) => Shape.outline(
-  Path()..addRRect(
-    RRect.fromLTRBR(-.55, -to, .55, -from, const Radius.circular(.3)),
-  ),
-  .12,
-  surface: const Surface(
-    Color(0xffd0301a),
-    rough: .3,
-    grain: Grain(size: .5, depth: .05, patches: .8, uneven: .12),
-  ),
-).at(Spot(0, 0, z: high));
+/// The upper side of the hub, from its edge to its bore.
+const _hub = [
+  (7.25, .9),
+  (7.25, 2.6),
+  (7.19, 2.8),
+  (7.02, 2.98),
+  (6.8, 3.08),
+  (5.85, 3.3),
+  (5.72, 3.24),
+  (5.62, 3.1),
+  (5.5, 3.1),
+  (5.42, 3.26),
+  (5.3, 3.36),
+  (4.3, 3.5),
+  (4.08, 3.46),
+  (3.9, 3.32),
+  (3.7, 3.05),
+  (3.65, 2.8),
+];
 
-/// The end of the shaft that the needle sits on, with a slot for a
-/// screwdriver.
+/// How high the hub is at [radius] from its middle.
+double _onHub(double radius) {
+  for (var i = 1; i < _hub.length; i++) {
+    final ((outer, low), (inner, high)) = (_hub[i - 1], _hub[i]);
+    if (radius > outer || radius < inner || outer == inner) continue;
+    return low + (high - low) * (outer - radius) / (outer - inner);
+  }
+  return _hub.last.$2;
+}
+
+/// A stroke of red lacquer across what is screwed together: it breaks where
+/// something has turned. A brush laid it on, so that its edge is uneven, and it
+/// runs [from] one radius [to] the other over what is [high] there.
+Shape _lacquer({
+  required double from,
+  required double to,
+  required double wide,
+  required int seed,
+  required double Function(double radius) high,
+}) {
+  double half(double along, double side) =>
+      wide *
+      pow(1 - pow(along.abs(), 5), 1 / 3) *
+      (1 +
+          .07 * sin(along * 3.1 + seed * side) +
+          .045 * sin(along * 8 + seed * 2.3 * side) +
+          .02 * sin(along * 19 + seed * 3.7 * side));
+  double end(double across) =>
+      1 -
+      .04 * (1 + sin(across * 2.6 + seed)) -
+      .03 * (1 + sin(across * 7.3 + seed * 1.7));
+  return Shape.skin(
+    [
+      for (final side in steps(-1, 1, 25))
+        [
+          for (final along in steps(-1, 1, 121))
+            if ((
+                  half(along, side.sign) * side,
+                  (from + to) / 2 -
+                      (to - from) /
+                          2 *
+                          along *
+                          end(half(along, side.sign) * side / wide),
+                )
+                case (final x, final y))
+              (
+                x,
+                -y,
+                high(sqrt(x * x + y * y).clamp(from, to)) +
+                    .08 *
+                        sqrt(1 - pow(side.abs(), 6)) *
+                        sqrt(1 - pow(along, 14)) -
+                    .01,
+              ),
+        ],
+    ],
+    surface: const Surface(
+      Color(0xffdc2410),
+      rough: .13,
+      grain: Grain(size: .5, depth: .02, patches: 1.1, uneven: .12),
+    ),
+    crease: 70,
+  );
+}
+
+/// The end of the shaft that the needle sits on: steel off a lathe, with a slot
+/// for a screwdriver.
 final _shaftEnd = Shape.group([
-  for (final side in const [1.0, -1.0])
-    Shape.outline(
-      Path()..addPolygon([
-        for (var turn = 9.0; turn <= 171; turn += 1.5)
-          Offset(cos(turn * pi / 180), sin(turn * pi / 180) * side) * 102,
-      ], true),
-      216,
+  for (final side in const [0.0, 180.0])
+    Shape.skin(
+      [
+        for (final radius in _turning)
+          [for (final along in steps(-1, 1, 91)) _onSlot(radius, along)],
+      ],
       surface: _steel,
-    ).at(const Spot(0, 0, z: -3, scale: 1 / 30)),
+      crease: 32,
+    ).at(Spot(0, 0, turn: side)),
   Shape.turned(
-    const [(3.3, -3), (3.3, 3.1), (0, 3.1)],
-    surface: _black,
+    const [(3.38, -3), (3.38, 2.3), (0, 2.3)],
+    surface: _slotted,
     sides: 128,
   ),
-  _dash(.75, 3.25, 4.15),
+  _lacquer(from: .78, to: 3.12, wide: .56, seed: 5, high: _underPaint),
 ]);
 
+/// How wide the slot is to either side of its middle.
+const _slot = .5;
+
+/// The radii of the end of the shaft, from its side over its bevel to the slot,
+/// close enough for the rings that the chisel left.
+final _turning = [
+  3.4001,
+  3.4,
+  3.39,
+  for (var radius = 3.38; radius > _slot + .09; radius -= .035) radius,
+  _slot + .09,
+  _slot,
+];
+
+/// How high the end of the shaft is at [radius] from its middle.
+double _onShaft(double radius, {bool hasRings = true}) {
+  final bevel = max(radius - 3.12, 0) * 1.1;
+  final ring =
+      .0045 * sin(radius * 2 * pi / .21) + .003 * sin(radius * 2 * pi / .137);
+  return 4.16 -
+      .012 * radius * radius -
+      bevel +
+      (bevel > 0 || !hasRings ? 0 : ring);
+}
+
+/// The same below the lacquer, which fills the rings.
+double _underPaint(double radius) => _onShaft(radius, hasRings: false);
+
+/// A point of the half of the shaft beside its slot, [along] the ring at
+/// [radius] from one end at the slot to the other. The last steps go over the
+/// edge of the slot and down into it.
+(double, double, double) _onSlot(double radius, double along) {
+  final inside = along.abs() > .93;
+  final wall = along.abs() > .965;
+  final edge = _slot + (inside ? 0 : .09);
+  final from = asin(min(edge / radius, 1));
+  final turn = pi / 2 + (pi / 2 - from) * (along / .93).clamp(-1, 1);
+  final high = radius > 3.4
+      ? -3.0
+      : _onShaft(radius, hasRings: along.abs() < .9);
+  return (
+    radius * cos(turn),
+    -max(radius * sin(turn), edge),
+    wall ? min(high, 1.8) : high - (inside ? .09 : 0),
+  );
+}
+
+/// The steel down in the slot, dark with oil.
+const _slotted = Surface(Color(0xff3c3f42), rough: .42, metal: 1);
+
 const _steel = Surface(
-  Color(0xffb4bac0),
-  rough: .36,
+  Color(0xffc3c6c8),
+  rough: .27,
   metal: 1,
-  grain: Grain(size: .2, depth: .015, patches: 1.5, uneven: .10),
+  grain: Grain(size: .2, depth: .012, patches: 2.2, uneven: .10),
 );
 
 /// The shadow of the needle, painted, for it is finer than the shadows of a
