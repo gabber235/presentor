@@ -1,10 +1,15 @@
 @TestOn("!windows")
 library;
 
+import "dart:async";
 import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/deck/hidden_app.dart";
+import "package:presentor_cli/src/deck/kept_app.dart";
+import "package:presentor_cli/src/deck/kept_home.dart";
+import "package:presentor_cli/src/deck/open_app.dart";
 import "package:presentor_timing/presentor_timing.dart";
 import "package:test/test.dart";
 
@@ -24,22 +29,22 @@ void main(List<String> arguments) async {
     print("cannot open display");
     exit(1);
   }
+  if (code.readAsStringSync() == "never compiled") {
+    print("main.dart:1:1: Error: wrong");
+    exit(1);
+  }
   tell({"event": "app.started", "params": {"appId": "one"}});
   await for (final line in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
     final asked = (jsonDecode(line) as List).single as Map;
     if (asked["method"] == "app.stop") break;
-    if (asked["method"] == "app.callServiceExtension") {
-      note("goes on");
-      tell({"id": asked["id"], "result": {}});
-      File(asked["params"]["params"]["until"]).writeAsStringSync("succeeded");
-      continue;
-    }
     final text = code.readAsStringSync();
     final isRight = text != "is wrong";
     if (!isRight) print("main.dart:1:1: Error: wrong");
     tell({"id": asked["id"], "result": {"code": isRight ? 0 : 1}});
     if (text.startsWith("writes ")) File(text.substring(7)).writeAsStringSync("succeeded");
+    if (text.startsWith("breaks ")) File(text.substring(7)).writeAsBytesSync([0xff]);
     if (text == "waits") note("waits");
+    if (text == "crashes") exit(1);
   }
   note("ended");
   exit(0);
@@ -100,27 +105,59 @@ void main() {
   Future<String> saidBy(Process process) async =>
       (await process.stdout.transform(utf8.decoder).join()).trim();
 
-  Future<Process> started(String code, {String? until, String version = ""}) =>
-      start([
-        "run",
-        jsonEncode({
-          "place": p.join(folder.path, "place"),
-          "launcher": folder.path,
-          ...{"program": "app", "assets": "assets", "name": "launcher"},
-        }),
-        code,
-        until ?? p.join(folder.path, "never"),
-        version,
-      ]);
+  Map<String, String> app() => {
+    "place": p.join(folder.path, "place"),
+    "launcher": folder.path,
+    ...{"program": "app", "assets": "assets", "name": "launcher"},
+  };
 
-  Future<String> run([String? code, String version = ""]) async {
+  List<KeptHome> homes() =>
+      KeptHome.allIn(Directory(p.join(folder.path, "place")));
+
+  Future<Process> started(
+    String code, {
+    String? until,
+    Map<String, String> sources = const {},
+  }) => start([
+    "run",
+    jsonEncode(app()),
+    code,
+    until ?? p.join(folder.path, "never"),
+    jsonEncode(sources),
+  ]);
+
+  /// Runs [code], in which `UNTIL` is the file that says how the run ended.
+  Future<String> run([
+    String code = "writes UNTIL",
+    Map<String, String> sources = const {},
+  ]) async {
     final until = p.join(folder.path, "until${runs++}");
     final process = await started(
-      code ?? "writes $until",
+      code.replaceFirst("UNTIL", until),
       until: until,
-      version: version,
+      sources: sources,
     );
-    return saidBy(process);
+    return saidBy(process).timeout(
+      30.seconds,
+      onTimeout: () {
+        process.kill();
+        return "still waits";
+      },
+    );
+  }
+
+  KeptHome home() =>
+      KeptHome.allIn(Directory(p.join(folder.path, "place"))).single;
+
+  /// What the keeper of [home] answers to [question] of a stranger or a command,
+  /// or null when it hangs up.
+  Future<Object?> answerOf(KeptHome home, Object question) async {
+    final line = await Socket.connect("127.0.0.1", home.door!.port);
+    addTearDown(line.destroy);
+    line.writeln(jsonEncode(question));
+    final lines = utf8.decoder.bind(line).transform(const LineSplitter());
+    final answers = StreamIterator(lines);
+    return await answers.moveNext() ? jsonDecode(answers.current) : null;
   }
 
   Future<String> close() async =>
@@ -134,7 +171,7 @@ void main() {
       ..createSync(recursive: true)
       ..writeAsStringSync(
         '#!/bin/sh\nexec "${Platform.resolvedExecutable}" '
-        '"$flutter.dill" "\$@"\n',
+        '"$flutter.dill" "\$@" ${p.join(folder.path, "log")}\n',
       );
     Process.runSync("chmod", ["+x", fake.path]);
   });
@@ -149,29 +186,164 @@ void main() {
     expect(log(), ["started"], reason: "One app should have drawn both");
   });
 
-  test("the app loads its code again only when that changed", () async {
-    for (final version in ["one", "one", "two"]) {
+  test(
+    "the app reads a file again that an older one took the place of",
+    () async {
+      final slide = File(p.join(folder.path, "slide.dart"));
+      Future<String> runWith(String text, DateTime at) {
+        slide
+          ..writeAsStringSync(text)
+          ..setLastModifiedSync(at);
+        return run("writes UNTIL", {slide.path: text});
+      }
+
+      final before = DateTime.now().subtract(1.hours);
+      await runWith("one", before);
+      await runWith("one", before);
+      expect(log(), ["started"], reason: "The file was the same");
+      await runWith("two", DateTime.now().add(1.minutes));
+      expect(log(), ["started"], reason: "Flutter sees a file that is newer");
       expect(
-        await run(null, version),
+        await runWith("one", before),
         startsWith("true"),
-        reason: "Every run should draw",
+        reason: "It should draw",
+      );
+      expect(log(), [
+        "started",
+        "ended",
+        "started",
+      ], reason: "Flutter does not see it, so it should read all code again");
+    },
+  );
+
+  test(
+    "an app that finds other programs than the command is not used",
+    () async {
+      await run();
+      path = "$path:${p.join(folder.path, "new tools")}";
+      expect(await run(), startsWith("true"), reason: "It should draw");
+      expect(
+        log(),
+        ["started", "ended", "started"],
+        reason: "The app that is open would not find what was installed since",
+      );
+    },
+  );
+
+  test("a run ends when the app says nothing that can be read", () async {
+    expect(
+      await run("breaks UNTIL"),
+      allOf(startsWith("false"), contains("Error: ")),
+      reason: "It should say that it failed, and not wait for ever",
+    );
+    expect(await run(), startsWith("true"), reason: "The next should draw");
+  });
+
+  test("a run with an app that crashes says so", () async {
+    await run();
+    expect(
+      await run("crashes"),
+      startsWith("false"),
+      reason: "It should not wait for an app that is gone",
+    );
+    expect(await run(), startsWith("true"), reason: "The next should draw");
+  });
+
+  test("an app that ended while nobody had it is not in the way", () async {
+    await run();
+    final apps = await Process.run("pkill", ["-f", p.join(folder.path, "log")]);
+    expect(apps.exitCode, 0, reason: "Setup: the app should be stopped");
+    final waited = Stopwatch()..start();
+    while (homes().isNotEmpty && waited.elapsed < 20.seconds) {
+      await Future<void>.delayed(50.ms);
+    }
+    expect(homes(), isEmpty, reason: "Nothing should be kept without its app");
+    expect(await run(), startsWith("true"), reason: "It should have a new one");
+  });
+
+  test("a new app is for the command that made it", () async {
+    final made = KeptHome.make(
+      BuiltApp.fromJson(app()),
+      code: "waits",
+      patience: 1.minutes,
+    );
+    await start(["app", KeptApp.command, made.folder.path]);
+    await logs(contains("started"), "Setup: it should be open");
+    expect(await run(), startsWith("true"), reason: "Another should draw");
+    expect(
+      log().where((line) => line == "started"),
+      hasLength(2),
+      reason: "It should have an app of its own",
+    );
+    expect(await close(), "1", reason: "The first should still be promised");
+    final (:key, :sign) = made.keys;
+    expect(await answerOf(made, {"key": key, "isMaker": true}), {
+      "sign": sign,
+      "isFree": true,
+    }, reason: "The one that made it should have it, however late");
+  });
+
+  test("an app that is about to take its lock has not ended", () {
+    final made = KeptHome.make(
+      BuiltApp.fromJson(app()),
+      code: "waits",
+      patience: 1.minutes,
+    );
+    addTearDown(made.remove);
+    final lock = File(p.join(made.folder.path, "lock"))..createSync();
+    expect(made.isLeft, isFalse, reason: "Its keeper has only just come");
+    made.openAt(1);
+    expect(lock.existsSync(), isTrue, reason: "Setup: the lock should be free");
+    expect(
+      made.isLeft,
+      isTrue,
+      reason: "An open door without a keeper is left",
+    );
+  });
+
+  test("who does not have the key cannot use, hold or end an app", () async {
+    await run();
+    final place = home();
+    for (final question in [
+      {"do": "close"},
+      {"key": "a guess", "isMaker": false},
+      "x" * 5000,
+    ]) {
+      expect(
+        await answerOf(place, question),
+        isNull,
+        reason: "A stranger should hear nothing",
       );
     }
-    expect(log(), ["started", "goes on"], reason: "Only the second had it");
-    expect(
-      await run("is wrong", "three"),
-      startsWith("false"),
-      reason: "Wrong code should not draw",
+    final silent = await Socket.connect("127.0.0.1", place.door!.port);
+    addTearDown(silent.destroy);
+    expect(await run(), startsWith("true"), reason: "The owner should draw");
+    expect(log(), ["started"], reason: "It should be the same app");
+  });
+
+  test("only its owner can read the key of an app", () async {
+    await run();
+    final said = jsonDecode(
+      File(p.join(home().folder.path, "app.json")).readAsStringSync(),
     );
+    final private = Directory((said as Map)["private"]! as String);
     expect(
-      await run(null, "two"),
-      startsWith("true"),
-      reason: "The code is right again",
+      private.statSync().modeString(),
+      "rwx------",
+      reason: "No other account should get into the folder",
     );
-    expect(log(), [
-      "started",
-      "goes on",
-    ], reason: "An app with wrong code should never go on with it");
+    await close();
+    expect(private.existsSync(), isFalse, reason: "It should leave nothing");
+  });
+
+  test("an app ends with its keeper", () async {
+    await run();
+    final killed = await Process.run("pkill", [
+      ...["-9", "-f", "deck ${KeptApp.command} ${home().folder.path}"],
+    ]);
+    expect(killed.exitCode, 0, reason: "Setup: the keeper should be stopped");
+    await logs(contains("ended"), "Nobody can reach it any more");
+    expect(await run(), startsWith("true"), reason: "The next should draw");
   });
 
   test("runs at once each have an app", () async {
@@ -216,6 +388,15 @@ void main() {
     expect(log(), ["started"], reason: "It should be the same app");
   });
 
+  test("code that is wrong from the start says what is wrong", () async {
+    expect(
+      await run("never compiled"),
+      allOf(startsWith("false"), contains("Error: wrong")),
+      reason: "Flutter does not start an app for it, but the card is there",
+    );
+    expect(log(), ["started"], reason: "Trying again would not help");
+  });
+
   test("an app that does not start is no card", () async {
     expect(
       await run("has no screen"),
@@ -227,5 +408,18 @@ void main() {
       contains("cannot open display"),
       reason: "The log should have what Flutter said",
     );
+  });
+
+  test("an app that does not answer is made to end", () async {
+    final app = OpenApp(
+      await Process.start("sh", [
+        "-c",
+        "trap '' TERM; while :; do sleep 1; done",
+      ]),
+      patience: 200.ms,
+    );
+    expect(await app.started, isFalse, reason: "It never said that it started");
+    expect(app.said, contains("did not answer"), reason: "It should say why");
+    await app.close().timeout(20.seconds);
   });
 }

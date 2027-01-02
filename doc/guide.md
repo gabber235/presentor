@@ -2629,7 +2629,8 @@ layout checks with `Inspect` and `canvas.inspectAs`, and tune values with
 `Knob`s, which `--try name=value` sets per run, as `--try <key>:<setting>=<value>`
 does for a stage or beat; one no slide reads is reported. Several processes
 share the work, by the cores of the computer, and give the same result as one
-would; `--jobs 1` takes the least memory. Tests get the same tools from
+would; `--jobs 1` takes the least memory. A run that draws ends with how long
+its steps took. Tests get the same tools from
 `package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`. The
 `presentor` skill describes the loop.
 
@@ -2639,18 +2640,25 @@ themselves on macOS, Windows and Linux:
 
 - **First run**: it builds an app from your launcher, which takes a few
   minutes. It builds it again only after a change to more than Dart code, such
-  as a picture, a model or a package.
+  as a picture, a model or a package. When that fails it names the file with
+  what Flutter said; run the command again once that is solved.
 - **No window**: the app never shows one and never comes to the front.
 - **Next runs**: the app stays open for five minutes after a run, so the next
-  picture of a changed slide needs no start. Another moment of the same code
-  comes fastest, as the app does not load that again. It takes a few gigabytes
-  of memory while it is open. `presentor app close` ends it at once.
+  one needs no start. Every run loads your code again, so nothing of an earlier
+  one is left. The app takes a few gigabytes of memory while it is open.
+  `presentor app close` ends the ones of this talks folder that are not
+  drawing.
+- **Only you**: other accounts of the same computer cannot use or end the app.
 - **`--jobs`**: a run with 3D takes one app unless you ask for more. Each
   takes its own memory.
 - **Linux without a desktop**, such as over ssh: install `weston`, which makes
   up a screen that nobody sees.
+- **A recording** (`--take`) that kept the code it was made with is drawn on the
+  processor, as there is no app of that code. Such a film can take hours.
 
-Without a graphics card it draws on the processor and says so. The light that
+Without a graphics card it draws on the processor and says so. On macOS and
+Windows it leaves the choice to the system, which may draw on the processor too
+when there is no card, and then it does not say so. The light that
 things throw on each other can be darker in places there. Golden tests always
 draw on the processor.
 

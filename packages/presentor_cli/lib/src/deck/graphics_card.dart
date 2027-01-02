@@ -19,9 +19,9 @@ class NoCard implements Exception {
 ///
 /// Flutter's engine draws on a card on every system. Only on Linux it also asks
 /// for a screen, though nothing shows there: the one of the desktop that runs,
-/// or else one that `weston` makes up for the time of the run.
+/// or else one that `weston` makes up for as long as the app is open.
 class GraphicsCard {
-  GraphicsCard._(this._ofScreen, [this._screen, this._folder]);
+  GraphicsCard._(this._ofScreen, [this._screen]);
 
   /// What the app needs to know of the screen and the card, as environment
   /// variables.
@@ -48,7 +48,6 @@ class GraphicsCard {
   }
 
   final Process? _screen;
-  final Directory? _folder;
 
   /// Finds the card. Give it back with [close].
   ///
@@ -58,27 +57,19 @@ class GraphicsCard {
     if (!_hasLinuxCard) {
       throw const NoCard("this computer shows none in /dev/dri");
     }
-    final environment = Platform.environment;
-    bool has(String name) => (environment[name] ?? "").isNotEmpty;
-    if (has("WAYLAND_DISPLAY") || has("DISPLAY")) {
-      return GraphicsCard._(const {});
-    }
-    if (_desktopScreen() case final screen?) {
-      return GraphicsCard._({
-        "XDG_RUNTIME_DIR": screen.parent.path,
-        "WAYLAND_DISPLAY": p.basename(screen.path),
-      });
-    }
-    return _madeUp();
+    final desktop = await desktopOf(Platform.environment);
+    return desktop == null ? _madeUp() : GraphicsCard._(desktop);
   }
 
   static bool get _hasLinuxCard {
-    final folder = Directory("/dev/dri");
-    if (!folder.existsSync()) return false;
-    return folder
-        .listSync()
-        .where((entry) => p.basename(entry.path).startsWith("renderD"))
-        .any((entry) => _opens(entry.path));
+    try {
+      return Directory("/dev/dri")
+          .listSync()
+          .where((entry) => p.basename(entry.path).startsWith("renderD"))
+          .any((entry) => _opens(entry.path));
+    } on FileSystemException {
+      return false;
+    }
   }
 
   static bool _opens(String path) {
@@ -90,27 +81,65 @@ class GraphicsCard {
     }
   }
 
-  /// The screen of a desktop of this user, for a shell that was not started
-  /// from it, such as one over ssh.
-  static FileSystemEntity? _desktopScreen() {
-    final own = Platform.environment["XDG_RUNTIME_DIR"];
-    final users = Directory("/run/user");
-    final folders = [
-      if (own != null && own.isNotEmpty) Directory(own),
-      if (users.existsSync()) ...users.listSync().whereType<Directory>(),
-    ];
-    final name = RegExp(r"^wayland-\d+$");
-    for (final folder in folders) {
-      try {
-        for (final entry in folder.listSync()) {
-          if (name.hasMatch(p.basename(entry.path))) return entry;
-        }
-      } on FileSystemException {
-        continue;
+  /// What an app needs on top of [environment], the variables of a shell on
+  /// Linux, to reach the desktop of the one who works there. Null when they have
+  /// no desktop on this computer that answers.
+  ///
+  /// A shell can name a desktop that is gone, or none while there is one, such
+  /// as one over ssh. A screen of another computer does not count, as its card is
+  /// not here.
+  static Future<Map<String, String>?> desktopOf(
+    Map<String, String> environment,
+  ) async {
+    final folder = environment["XDG_RUNTIME_DIR"] ?? "";
+    final named = environment["WAYLAND_DISPLAY"] ?? "";
+    if (named.isNotEmpty && await _answers(p.join(folder, named))) {
+      return const {};
+    }
+    final display = RegExp(
+      r"^(?:unix)?:(\d+)",
+    ).firstMatch(environment["DISPLAY"] ?? "");
+    if (display != null && await _answers("/tmp/.X11-unix/X${display[1]}")) {
+      return const {"GDK_BACKEND": "x11"};
+    }
+    if (folder.isEmpty) return null;
+    try {
+      for (final entry in Directory(folder).listSync()) {
+        final name = p.basename(entry.path);
+        if (!_desktopName.hasMatch(name)) continue;
+        if (await _answers(entry.path)) return {"WAYLAND_DISPLAY": name};
       }
+    } on FileSystemException {
+      return null;
     }
     return null;
   }
+
+  static final _desktopName = RegExp(r"^wayland-\d+$");
+
+  /// Whether a screen listens at [path].
+  static Future<bool> _answers(String path) async {
+    final address = InternetAddress(path, type: InternetAddressType.unix);
+    try {
+      (await Socket.connect(address, 0, timeout: 2.seconds)).destroy();
+      return true;
+    } on SocketException {
+      return false;
+    }
+  }
+
+  /// Runs a program until this process closes its input or ends in any way, and
+  /// then takes away the folder that it is given before the program.
+  static const _asLongAsWe = r"""
+folder=$1
+shift
+"$@" &
+screen=$!
+read -r _
+kill $screen
+wait $screen
+rm -rf "$folder"
+""";
 
   static Future<GraphicsCard> _madeUp() async {
     const name = "presentor";
@@ -123,8 +152,9 @@ class GraphicsCard {
         RegExp(r"\d+").firstMatch("${version.stdout}")?.group(0) ?? "",
       );
       process = await Process.start(
-        "weston",
+        "sh",
         [
+          ...["-c", _asLongAsWe, "sh", folder.path, "weston"],
           "--backend=headless-backend.so",
           if (major != null && major < 12) "--use-gl" else "--renderer=gl",
           ...["--socket=$name", "--no-config", "--idle-time=0"],
@@ -142,15 +172,11 @@ class GraphicsCard {
     process
       ..stdout.drain<void>().ignore()
       ..stderr.drain<void>().ignore();
-    final card = GraphicsCard._(
-      {
-        "XDG_RUNTIME_DIR": folder.path,
-        "WAYLAND_DISPLAY": name,
-        "GDK_BACKEND": "wayland",
-      },
-      process,
-      folder,
-    );
+    final card = GraphicsCard._({
+      "XDG_RUNTIME_DIR": folder.path,
+      "WAYLAND_DISPLAY": name,
+      "GDK_BACKEND": "wayland",
+    }, process);
     final screen = p.join(folder.path, name);
     final since = Stopwatch()..start();
     while (FileSystemEntity.typeSync(screen) == FileSystemEntityType.notFound) {
@@ -166,12 +192,14 @@ class GraphicsCard {
   /// Lets go of what [find] started.
   Future<void> close() async {
     final screen = _screen;
-    if (screen != null) {
-      screen.kill();
-      await screen.exitCode;
-    }
-    if (_folder case final folder? when folder.existsSync()) {
-      folder.deleteSync(recursive: true);
-    }
+    if (screen == null) return;
+    await screen.stdin.close().catchError((_) {});
+    await screen.exitCode.timeout(
+      10.seconds,
+      onTimeout: () {
+        screen.kill(ProcessSignal.sigkill);
+        return 0;
+      },
+    );
   }
 }

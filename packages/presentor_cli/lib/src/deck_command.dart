@@ -133,13 +133,7 @@ Future<void> runApp(List<String> arguments) async {
     case [KeptApp.command, final folder]:
       return KeptApp.keep(Directory(folder));
     case ["close"]:
-      final launcher = TalksFolder.find().launcher;
-      final busy = launcher == null ? 0 : await HiddenApp(launcher).close();
-      return stdout.writeln(
-        busy == 0
-            ? "No app is open any more."
-            : "Left $busy open that ${busy == 1 ? "is" : "are"} still drawing.",
-      );
+      return _closeApps();
   }
   if (arguments.isNotEmpty && !arguments.askForHelp) {
     throw CommandException.usage('Unknown argument "${arguments.first}".');
@@ -149,6 +143,25 @@ Future<void> runApp(List<String> arguments) async {
     "Ends the app that stays open for some minutes after 3D was drawn, so a "
     "next run starts sooner.\n",
   );
+}
+
+/// Ends the apps that wait for a next run with 3D.
+Future<void> _closeApps() async {
+  final launcher = TalksFolder.find().launcher;
+  final (:drawing, :stuck) = launcher == null
+      ? (drawing: 0, stuck: 0)
+      : await HiddenApp(launcher).close();
+  if (drawing > 0) {
+    stdout.writeln(
+      "Left $drawing open that ${drawing == 1 ? "is" : "are"} still drawing.",
+    );
+  }
+  if (stuck > 0) {
+    throw CommandException(
+      "$stuck ${stuck == 1 ? "app did" : "apps did"} not end when told to.",
+    );
+  }
+  if (drawing == 0) stdout.writeln("No app is open any more.");
 }
 
 /// The most pixels a picture of `presentor film --frames` is wide.

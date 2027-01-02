@@ -108,8 +108,6 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   final run = switch (arguments) {
-    // TODO: remove once KeptApp starts the keeper with the word app.
-    ["deck", KeptApp.command, ...] => runApp,
     [final name, ...] => _commands[name]?.$2 ?? _inner[name],
     _ => null,
   };

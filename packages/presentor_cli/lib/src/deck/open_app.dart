@@ -10,8 +10,10 @@ typedef HiddenRun = ({bool succeeded, String said});
 
 /// An app that runs, and the `flutter run --machine` that brings it new code.
 class OpenApp {
-  /// The app that [_flutter] runs.
-  OpenApp(this._flutter) {
+  /// The app that [_flutter] runs. It gets [patience], five minutes unless given,
+  /// to start and to take in new code.
+  OpenApp(this._flutter, {Duration? patience})
+    : _patience = patience ?? 5.minutes {
     for (final stream in [_flutter.stdout, _flutter.stderr]) {
       stream
           .transform(const Utf8Decoder(allowMalformed: true))
@@ -22,6 +24,7 @@ class OpenApp {
   }
 
   final Process _flutter;
+  final Duration _patience;
   final _said = <String>[];
   final _started = Completer<bool>();
   final _ended = Completer<void>();
@@ -29,60 +32,65 @@ class OpenApp {
   String? _app;
   var _asked = 0;
 
-  /// Whether it started. False when it ended before that.
-  Future<bool> get started => _started.future;
+  /// Whether it started. False when it ended before that or took too long.
+  Future<bool> get started => _inTime(_started.future);
 
-  /// What the app and Flutter said since it started or since the last [run].
+  /// What the app and Flutter said since it started or since the last [restart].
   String get said => _said.join("\n");
 
   /// Whether the app is gone.
   bool get hasEnded => _ended.isCompleted;
 
-  /// Starts the app over with its code as it is now, and waits until [isDone]
-  /// says how that ended. With [next] the code is still right, and the app gets
-  /// that for its next run ([FilmProgress.next]) where it can.
-  Future<HiddenRun> run(
-    bool? Function() isDone, {
-    Map<String, Object?>? next,
-  }) async {
-    final goesOn =
-        next != null &&
-        await _does("app.callServiceExtension", {
-          "methodName": FilmProgress.next,
-          "params": next,
-        });
-    if (!goesOn &&
-        !await _does("app.restart", {"fullRestart": true, "pause": false})) {
-      return (succeeded: false, said: said);
-    }
+  /// Completes when the app is gone.
+  Future<void> get ended => _ended.future;
+
+  /// Starts the app over with its code as it is now. False when that code is
+  /// wrong, or when the app is gone ([hasEnded]).
+  Future<bool> restart() async {
+    if (hasEnded) return false;
+    _said.clear();
+    final answer = _answer = Completer<bool>();
+    _ask("app.restart", const {"fullRestart": true, "pause": false});
+    return _inTime(answer.future);
+  }
+
+  /// Waits until [isDone] says how a run ended, or until the app is gone.
+  Future<HiddenRun> done(bool? Function() isDone) async {
     while (true) {
+      final isOver = hasEnded;
       if (isDone() case final succeeded?) {
         return (succeeded: succeeded, said: said);
       }
-      if (hasEnded) return (succeeded: false, said: said);
+      if (isOver) return (succeeded: false, said: said);
       await Future<void>.delayed(20.ms);
     }
   }
 
-  /// Ends the app and its `flutter run`.
+  /// Ends the app and its `flutter run`. When that does not listen it is made to.
   Future<void> close() async {
     if (_app != null && !hasEnded) _ask("app.stop", const {});
     await _flutter.stdin.close().catchError((_) {});
-    await _flutter.exitCode.timeout(
-      10.seconds,
-      onTimeout: () {
-        _flutter.kill();
-        return 0;
-      },
-    );
+    for (final signal in [ProcessSignal.sigterm, ProcessSignal.sigkill]) {
+      if (await _endsWithin(5.seconds)) return;
+      _flutter.kill(signal);
+    }
+    await _endsWithin(5.seconds);
   }
 
-  Future<bool> _does(String method, Map<String, Object?> params) async {
-    _said.clear();
-    final answer = _answer = Completer<bool>();
-    _ask(method, params);
-    return !hasEnded && await answer.future;
-  }
+  Future<bool> _endsWithin(Duration time) =>
+      _flutter.exitCode.then((_) => true).timeout(time, onTimeout: () => false);
+
+  /// What [answer] gives, or false when that takes longer than [_patience]. An
+  /// app that does not answer then is of no use any more.
+  Future<bool> _inTime(Future<bool> answer) => answer.timeout(
+    _patience,
+    onTimeout: () {
+      _said.add("The app did not answer for ${_patience.inSeconds} seconds.");
+      _flutter.kill();
+      _stop();
+      return false;
+    },
+  );
 
   void _stop() {
     if (!hasEnded) _ended.complete();
