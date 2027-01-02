@@ -26,10 +26,10 @@ Upgrade on a clean state: when the folder is a git repository, commit or set asi
    - write the result to the file itself and delete the `.presentor-new` file.
    An image (such as a launcher icon) cannot be merged: ask the presenter whether to keep the folder's own or take the new one, then delete the `.presentor-new` file.
    Never leave a `.presentor-new` file behind, and never throw away the presenter's changes without asking. Find any that remain with a search for files ending in `.presentor-new`.
-5. **Run `presentor doctor`** and apply each fix it prints until it reports no problem.
-6. **Check every talk.** List them with `presentor talks`. For each talk folder:
+5. **Run `presentor check`** and apply the fix of each problem with the folder until none is left. It looks at every talk too.
+6. **Check every talk.** List them with `presentor list`. For each talk folder:
    - `flutter analyze` and `flutter test` in the talk's folder;
-   - `presentor deck lint <talk>` from the talks folder, and read each finding.
+   - `presentor check <talk> --all` from the talks folder, and read each finding.
    Fix what the upgrade broke (renamed API, changed defaults) the way the notes and the `presentor` skill say. When golden images change, look at them before accepting them.
 7. **Report to the presenter** in plain words: the version it went from and to, what changed for them, what you merged or fixed, and anything they should look at themselves (such as a slide that now looks different). Commit the upgrade as one change when the folder is a git repository and the presenter wants that.
 

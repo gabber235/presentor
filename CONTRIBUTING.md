@@ -64,7 +64,7 @@ dart run packages/presentor_cli/bin/presentor.dart help
 | Path | What it is |
 | --- | --- |
 | `lib/`, `test/` | The `presentor` package |
-| `packages/presentor_cli/` | The `presentor` command: `create`, `talks`, `run`, `deck`, `rehearsals`, `studio`, `build`, `generate`, `setup`, `upgrade`, `doctor` |
+| `packages/presentor_cli/` | The `presentor` command: `create`, `add`, `run`, `list`, `check`, `shoot`, `film`, `build`, `studio`, `sounds`, `generate`, `setup`, `upgrade` |
 | `packages/presentor_launcher/` | The launcher: a picker with every talk, the presenter stage and handout export; `runLauncher(talks)` |
 | `packages/presentor_studio/` | A talk's studio file (`studio.db`): the SQLite store of its settings that the launcher, the deck tool and the command line read and write |
 | `packages/presentor_test/` | Golden tests, takes, frame inspection, lint and the Flutter side of `presentor list`, `check`, `shoot` and `film` |

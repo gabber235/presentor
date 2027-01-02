@@ -13,10 +13,10 @@ presentor run my_talk
 | --- | --- |
 | `create` | Makes a talks folder: a launcher app, a first talk, skills for coding agents |
 | `run`, `build` | Runs or builds the launcher, or one talk |
-| `talks`, `generate` | Lists the talks and writes the generated files |
-| `deck` | Renders, films, lints and probes slides headless |
-| `rehearsals` | Time per step of a talk's rehearsals |
-| `studio` | Shows and sets a talk's studio settings (`studio.db`) in batches, and merges them in git with conflicts kept in the file |
-| `setup`, `upgrade`, `doctor` | Keeps a folder, its skills and `AGENTS.md` current, and checks it |
+| `list` | The talks, or what is in one: its stages with their words, times and settings |
+| `check` | Everything that can be wrong with the folder and its talks, looking only at what changed |
+| `shoot`, `film` | Pictures or a film of a talk, without opening a window |
+| `studio` | Sets a talk's studio settings (`studio.db`) in batches, and merges them in git with conflicts kept in the file |
+| `generate`, `setup`, `upgrade` | Keeps a folder, its generated files, its skills and `AGENTS.md` current |
 
 `presentor help` lists every option. The [Presentor guide](https://github.com/gabber235/presentor/blob/main/doc/guide.md) explains talks folders in full.

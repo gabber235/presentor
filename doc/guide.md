@@ -52,7 +52,7 @@ The launcher rotates through the recordings and varies the pitch within
 hits do not advance the rotation. These settings apply to script cues
 only. A standalone build prepares the same versions for offline use.
 
-`presentor doctor` uses `LiveSounds.of` with the timeline of each talk.
+`presentor check` uses `LiveSounds.of` with the timeline of each talk.
 It suggests variation for three identical effects within four seconds,
 six within thirty seconds or a direct award cue for three or more players.
 Interactive paths outside that play can still need a rehearsal.
@@ -185,7 +185,7 @@ slides. It becomes `SlideColors.custom(from: ..., light: CustomPalette(...),
 dark: CustomPalette(...))`: keys left out keep the preset's, dark slides take
 slightly lighter light shapes, and the accents are the first four shapes
 shaded with `readableShade` until they reach WCAG AA on the paper and the
-cards. `presentor generate` and `presentor doctor` warn when a given colour
+cards. `presentor generate` and `presentor check` warn when a given colour
 leaves text below that.
 
 ```yaml
@@ -212,7 +212,7 @@ A talks folder is meant to be looked after by the presenter's coding agent
 - a Presentor part of `AGENTS.md` between `<!-- presentor:begin -->` and
   `<!-- presentor:end -->`: the commands, where talks live, the skills, and
   to run `presentor upgrade --check` at the start of a session and
-  `presentor doctor` when something is off. Text outside the markers is
+  `presentor check` when something is off. Text outside the markers is
   never touched;
 - `CLAUDE.md` and `GEMINI.md` with a line `@AGENTS.md`, or that line added
   to an existing one that does not mention `AGENTS.md` yet;
@@ -225,7 +225,7 @@ A talks folder is meant to be looked after by the presenter's coding agent
   the local git config of the LFS filter, and the pre-push hook that
   uploads the audio a push needs, in the folder's hooks folder. A pre-push
   hook of the folder's own is left as it is: setup sync and `presentor
-  doctor` name it and the line `git lfs pre-push "$@"` to add to it, since
+  check` name it and the line `git lfs pre-push "$@"` to add to it, since
   that line reads the refs git gives the hook on its input, as the own hook
   may too.
 
@@ -239,7 +239,8 @@ changed one alone with the new template next to it as
 presentor upgrade --check   # is there anything to upgrade?
 presentor upgrade           # bump, pub get, refresh managed files, skills,
                             # generate, dart fix, then notes for the agent
-presentor doctor            # check the folder; exits 1 on a problem
+presentor check             # check the folder and its talks; exits 1 on a
+                            # problem
 ```
 
 `presentor upgrade` sets hosted Presentor packages to the latest version on
@@ -607,9 +608,9 @@ speed**.
 
 The talk default comes from the code, including any override on the deck. If a
 saved value can't be loaded, for instance because you removed an option, the
-slide uses the setting's `fallback`. Studio and `presentor deck probe` explain
+slide uses the setting's `fallback`. Studio and `presentor list <talk> <where>` explain
 the problem. A bad field in a row can fall back on its own. If a slide reads an
-invalid value you supplied with `presentor deck shoot --knob name=value`, the
+invalid value you supplied with `presentor shoot <talk> --try name=value`, the
 command fails and tells you why.
 
 | Setting | What you can do in Studio |
@@ -809,8 +810,8 @@ A key without the rounds of its loops, such as `Launch/fall/bounce/drop`,
 sets the beat or mark in every round, also of a loop without an end; a key
 with a round, such as `Launch/fall/bounce#2/drop`, wins over it.
 `overrides.unreachedIn(play)` lists the cells no stage, beat or mark of a
-play reaches, such as a misspelled key, and the deck commands print a
-warning for each.
+play reaches, such as a misspelled key, and `presentor check` names
+each.
 
 The value is immutable, keeps a copy of the cells it is given and compares
 by them, so two plays with equal overrides share one play of the deck.
@@ -852,7 +853,7 @@ An agent works with it through `presentor studio`. Every write names the
 setting. The examples use keys of the starlink example talk:
 
 ```sh
-presentor studio show starlink            # every stage, beat and mark, with its
+presentor list starlink TcpSlide          # every stage, beat and mark of a slide, with its
                                           # start and hold, length or at, from code or studio
 presentor studio set starlink TcpSlide/drops hold=6s
                                           # the hold of a stage
@@ -861,7 +862,7 @@ presentor studio set starlink TcpSlide/drops speed=1.5x
 presentor studio set starlink TcpSlide/drops hold=6s BackOnThePlaneSlide/thanks hold=4s
                                           # many cells, one play checks them all
 presentor studio unset starlink TcpSlide/drops:hold    # back to the code
-presentor studio check starlink           # settings no play reaches and merge
+presentor check starlink                  # also settings no play reaches and merge
                                           # conflicts; exits 1 on any
 ```
 
@@ -873,14 +874,14 @@ loops, such as `Launch/fall/bounce/drop` for `Launch/fall/bounce#2/drop`,
 sets every round. An unknown key is refused with the nearest keys of the
 talk, a setting its kind does not take with the settings it does, and then
 nothing of the call is written. `unset` takes a key, for every setting of
-it, or `key:setting` for one. `show --json` gives the same timeline as JSON,
-with `holdFrom`, `lengthFrom`, `waitFrom` and `atFrom` per stage, beat and mark, and
-the settings no play reaches under `unreached`, by setting.
+it, or `key:setting` for one. `presentor list <talk> <where> --json` gives the same
+as JSON, with `holdFrom`, `lengthFrom`, `waitFrom` and `atFrom` per stage, beat
+and mark.
 
 The open launcher (`presentor run`) reads each talk's `studio.db` itself,
 in a background isolate, and plays a change, such as an agent's `set` or a
-git checkout, within a frame, from the stage it shows. `presentor deck`
-reads the file too. A built app or a web page gets its settings through
+git checkout, within a frame, from the stage it shows. `list`, `check`,
+`shoot` and `film` read the file too. A built app or a web page gets its settings through
 the `PRESENTOR_STUDIO` define. No Dart copy of the file is committed.
 
 `presentor build <talk> macos` builds a [standalone app](standalone.md) under
@@ -970,7 +971,7 @@ never changes what goes into the video.
 
 `presentor studio sound prune` keeps audio used by any version you can still
 choose. If Git removed a file, Studio tries to restore it from Git history. When
-a previous copy is available, `presentor studio check` prints the restore
+a previous copy is available, `presentor check` prints the restore
 command.
 
 The folder's sound library keeps sounds and group changes from both copies
@@ -981,7 +982,7 @@ library keeps the name already in use.
 
 Run `presentor setup sync` once in each clone. It registers a merge driver,
 clean filter, and diff for `studio.db` in `.gitattributes`, configures Git
-locally, and adds `studio.db-journal` to the ignore rules. `presentor doctor`
+locally, and adds `studio.db-journal` to the ignore rules. `presentor check`
 checks the setup.
 
 The driver brings both copies and their common base to the latest supported
@@ -1019,7 +1020,7 @@ though Git doesn't stop.
 
 **Choosing from the command line**
 
-`presentor studio show <talk>` lists the choices. The report explains which side
+`presentor check <talk>` lists the choices. The report explains which side
 Git calls `ours` and `theirs`. During a rebase, `ours` means the branch you're
 rebasing onto plus the commits already replayed. `theirs` means your commit
 being replayed. When the report shows a separate `now` line, that's the current
@@ -1050,8 +1051,7 @@ leaves the choice open.
   with their copy while Git has that side available. Review the other changes in
   the file before using it.
 
-`presentor studio check <talk>` fails while choices remain, and `presentor
-doctor` names the talk. After you review the result, run the printed `git add`
+`presentor check <talk>` fails while choices remain. After you review the result, run the printed `git add`
 command and finish the operation.
 
 | Git operation | Finish with |
@@ -1093,7 +1093,7 @@ replaces the first, and two branches that each voice one stage conflict on
 that voice. The voice leads: a stage holds until its voice ends (its offset
 and its cut length), unless the studio gives the stage a hold of its own,
 which wins. The hold is worked out where the studio file is read
-(`StudioLayer`), so the open launcher, `presentor deck`, takes and builds
+(`StudioLayer`), so the open launcher, the commands, takes and builds
 all use the same hold.
 
 A sound clip on a beat plays every time the beat plays; one on a beat of a
@@ -1104,8 +1104,8 @@ the key, kind and moment of every stage and beat as it starts
 (`Presentor.addCueListener`), at the tick it plays from, and tells nothing
 of what a jump plays again to show its stage. One function (`placeClips`)
 places each clip on the cues its key covers. The film mixes the clips of
-the deck's timeline (`StudioTimeline.filmed`), the ones `presentor deck
-timeline` lists and the launcher's studio plays, on the sample the
+the deck's timeline (`StudioTimeline.filmed`), the ones `presentor
+list` shows and the launcher's studio plays, on the sample the
 timeline gives them; the cues the film saw only check them, and the film
 fails when the two disagree by more than a frame. Music plays on: a music clip, tied to a
 stage or a beat, starts once, the first time its key starts (never again
@@ -1184,12 +1184,12 @@ picks belong to their beat cues and cannot be parents.
 Sounds only grow on a branch: a sound and its audio stay when no clip
 plays them any more, so a merge never loses a sound a clip plays.
 `presentor studio sound prune` removes the sounds no clip plays and their
-audio, on purpose, such as on the main branch; `check` and `presentor
-doctor` name them as a note, never a failure. When a prune on one branch
+audio, on purpose, such as on the main branch; `presentor
+check` names them as a note, never a failure. When a prune on one branch
 removed audio the other branch plays again, the merge keeps the sound and
-`check` prints the `git checkout` that brings its audio back. `presentor studio show` and `presentor deck
-timeline` list the clips of each stage and beat with their start, and a
-hold a voice gives as from `voice`; `check` fails on clips whose key no
+`check` prints the `git checkout` that brings its audio back. `presentor
+list <talk> <where>` shows the clips of each stage and beat with their start,
+and a hold a voice gives as from `voice`; `check` fails on clips whose key no
 play reaches.
 
 #### Automatic levels
@@ -1297,15 +1297,11 @@ level never lifts the sound's peak above -1 dBFS, so a quiet sound with a
 loud peak, or an important one, stays a little under. The studio and the
 film also limit their whole mix to -1 dBFS, so sounds that play together
 never clip. A kind with no group, or
-an empty one, stays silent: `presentor studio check` names the kinds a
-play hits that have no sounds, and `presentor doctor` plays every talk in
-one headless run (`presentor deck timeline` without a talk, the timeline
-of every talk, whose JSON carries each cue's kind under `kinds`) and names
-the kinds each play hits, those a kit package declares among them. A kind
-is its name across the folder, so doctor also warns when talks or beats
-give one kind more than one importance; each pick still plays at its own
-beat's. Doctor plays the talks only once it finds no other problem, and
-says the check waits until then. Loudness is measured as
+an empty one, stays silent. `presentor check` plays the talk and names the
+kinds it hits that have no sounds, those a kit package declares among them. A
+kind is its name across the folder, so without a talk `presentor check` also
+warns when talks or beats give one kind more than one importance; each pick
+still plays at its own beat's. Loudness is measured as
 ITU-R BS.1770 sums channels, a mono sound as both sides, since the studio
 and the film play it whole on each.
 
@@ -1396,10 +1392,10 @@ agent's `presentor studio set`. The slide at the playhead sits between the audio
 and the inspector. The timeline runs below it with a ruler and the tracks of the stages (the part a hold adds after the
 stage came to rest hatched), beats (each on a row of its own while beats in sight overlap), voice (with its waveform), sounds and
 music (with its waveform and the fade where the next piece takes over). The timeline is a
-`StudioTimeline.filmed`, the one timeline `presentor studio show` prints
+`StudioTimeline.filmed`, the one timeline `presentor list` prints
 and a film follows: stages without a hold are paced as the deck's
 `Autoplay` paces them, so every stage and clip is where the film puts it
-and where `show` says it is.
+and where `list` says it is.
 Drag a divider to resize a panel. Double click it to restore its default
 size. The top bar toggles the audio browser, timeline and inspector.
 Reopening a panel keeps its size and selection until you leave Studio.
@@ -1673,16 +1669,16 @@ A failed or cancelled Studio render leaves an existing movie in place.
 If you still have [choices to make](#choosing-a-version), **Export video** shows
 how many are left in the whole talk, even when you export a selection. Click the
 message to close the window and review the first choice, or export now with the
-current versions. `presentor deck film` prints the same message once to standard
+current versions. `presentor film` prints the same message once to standard
 error. Studio shows it in the window instead of printing it again. A recording
 uses its own settings, so you won't see the message when you export a recording
 or pass `--take`.
 
 ```sh
-presentor deck film launch --output launch.mp4
-presentor deck film launch --range 2s..12s --audio voice,sounds --output excerpt.mp4
-presentor deck film launch --audio none --output silent.mp4
-presentor deck film launch --take /path/to/recording --output performance.mp4
+presentor film launch --output launch.mp4
+presentor film launch 2s..12s --audio voice,sounds --output excerpt.mp4
+presentor film launch --audio none --output silent.mp4
+presentor film launch --take /path/to/recording --output performance.mp4
 ```
 
 For a [recorded performance](takes.md#exporting-a-film), use **Export film**
@@ -1700,7 +1696,7 @@ whole talk. Release to save it as one undoable change. Cancelling the
 gesture discards the preview.
 
 Every committed edit writes `studio.db` at once, as the `presentor studio` commands
-do, so `presentor studio show` sees it and the open launcher plays it:
+do, so `presentor list` sees it and the open launcher plays it:
 dragging the end of a stage sets its `hold`, and shorter than its motion
 also its `speed`, so all that moves in it plays faster and still ends with
 the stage; dragging it out again first slows it back to its own speed. With
@@ -1800,11 +1796,10 @@ red dot shows while it records, from the next step on, until Stop
 rehearsal; a pause leaves time out. Talks started with `presentor run` record into
 `rehearsals.json` in their folder: the time spent on each step, run after
 run, and the plan. Commit it with the talk. The presenter view shows the
-time usually spent on each step, and `presentor rehearsals <talk>` prints a table of
-every step with its plan, its usual time (the median of the latest five
-runs) and a hint: `trim` where it runs well over its plan, `room` where it
-runs well under. Use that table to decide what to cut and what to give more
-time.
+time usually spent on each step, and `presentor list <talk>` prints for every
+step its plan and its usual time (the median of the latest five runs).
+`presentor check <talk>` names the steps that run well over or under their
+plan. Use them to decide what to cut and what to give more time.
 
 ### Playing on its own
 
@@ -1945,7 +1940,7 @@ a mark changes: `totalOf(player)`, `markedOn(slide.id)`, `isMarked`, and
 sharing a rank. `Scoreboard()` is a ready made ranking: each player on a
 card with their face, name, a bar of their total and the total, gliding
 to their new place and counting to their new total when a mark changes.
-A still of a slide, such as a thumbnail or `presentor deck shoot`, shows
+A still of a slide, such as a thumbnail or `presentor shoot`, shows
 the deck's players with nobody marked.
 
 The marks are written to a file on every change, so a crash or a restart
@@ -2007,7 +2002,7 @@ when it cannot play, and `untilEnded(ref, atMost: ...)` waits for that.
 Give `atMost` the clip's length or a little more: the clip only plays in
 the live presentation, so the deck's play through, jumps and stills wait
 the whole `atMost`. Stills of the slide (thumbnails, the presenter view,
-golden tests and `presentor deck shoot`) never open the video: they show
+golden tests and `presentor shoot`) never open the video: they show
 the clip's `poster`, or a plain stand-in without one. Live, the poster
 stays under the video until its first frame is there. `VideoView(clip,
 secret: true)` makes the clip a secret: it plays on silently behind a
@@ -2067,15 +2062,15 @@ to allow previews to show it once the audience has seen it. Give the
 question and answer separate IDs so seeing one never unlocks the other.
 
 Stills draw the secrets hidden: thumbnails, the launcher, golden tests,
-`tester.take` and `presentor deck`. `presentor deck shoot <talk> --reveal`
-(any `deck` command takes it) draws them as they are, as does
+`tester.take` and the commands. `presentor shoot <talk> --reveal`
+(`list`, `check` and `film` take it too) draws them as they are, as does
 `deck.copyWith(secrets: false)` in a test. A deck without `secrets`
 shows every `Secret` as it is, and Shift + H does nothing there.
 
 A note that gives an answer away is secret too: `ref.say("It was Paris!",
 secret: true)`. The presenter view shows "A secret note" in its place while
 the secrets are hidden, and after a reveal until its step is reached.
-`presentor deck script` covers it as well, unless it is given `--reveal`.
+`presentor list` covers it as well, unless it is given `--reveal`.
 The timings and the other notes are the same hidden or not.
 
 ### Actors that stay between slides
@@ -2204,7 +2199,7 @@ time it lays out and each time it draws. What holds:
   an actor can leave, or walk to a slot of the new page, in the turn's
   `beside`. When two pages on stage show the same slot, the one on top
   counts.
-- **Layout checks see it.** `deck lint` and `take.frame()` report the actor
+- **Layout checks see it.** `presentor check` and `take.frame()` report the actor
   where it is drawn, in the order it is painted. The slot itself is not a
   named part.
 
@@ -2249,7 +2244,7 @@ yield anne.slideIn(byServers, 300.ms, offset: Edge.left.offset(16));
   must do that during a move is an actor itself.
 - **It is state free.** Who draws the actor follows from its place and the
   page's layout, so a jump and a step back draw what playing draws.
-  `take.frame()` and `deck lint` list the actor where it is painted, so
+  `take.frame()` and `presentor check` list the actor where it is painted, so
   `overlap` and `contrast` know that the table covers Anne.
 - When two pages on stage show the slot, the box of the page on top draws
   the actor, so it comes in with that page. An actor that should stay put
@@ -2402,8 +2397,8 @@ presenting it. `deck.buildSlide` lays the slide out on the deck's canvas, in
 its theme, and shows the deck at that slide and stage, as if next had been
 pressed from the start of the deck the moment every step came to rest. A
 `Playthrough(slides, hold: 1.seconds)` presses next a second after every rest
-instead, so clocks and loops run on while the presenter talks; the `deck`
-command plays with its `--hold`, so a film never jumps back at a press:
+instead, so clocks and loops run on while the presenter talks; `presentor
+shoot` plays with its `--after`, so no stage jumps back at a press:
 
 ```dart
 FittedBox(child: deck.buildSlide(context, 7, stage: 2));
@@ -2506,9 +2501,9 @@ choice is remembered per computer.
 A handout has one page per break point: every stage at rest, where the
 script waits for the presenter. The launcher's Export handout button saves
 it as a PDF and a PNG per page in `~/Downloads/<deck title> handout/`;
-`presentor deck handout <talk>` makes the same handout with the same code
-(`HandoutRenderer`) into `build/deck/<talk>/handout/`. Handouts are light
-unless `deck handout --theme dark` asks otherwise. A slide with live content
+`presentor build <talk> pdf` makes the same handout with the same code
+(`HandoutRenderer`) into `build/handout/<talk>/`. Handouts are light
+unless `--theme dark` asks otherwise. A slide with live content
 or one that fails to build gets a page that says so.
 
 A small "Made with Presentor" line (`PresentorCredit`) sits at the bottom
@@ -2559,8 +2554,8 @@ a graphics card.
 Each image is named after the slide's number and its `id`, such as
 `03_problem_gap_slide_2.png` for the id `ProblemGapSlide` or
 `03_goals_2.png` for the id `goals`; `skip:` takes slide ids. Every tool
-names a slide by its `id` in the same way: the deck commands, their
-`--slide` filter and warnings, and the slide a hot reload stays on.
+names a slide by its `id` in the same way: the commands, the
+places they take and print, and the slide a hot reload stays on.
 Rehearsals keep the time of each stage under its stage key, such as
 `Launch/liftoff`.
 
@@ -2582,38 +2577,65 @@ When a comparison fails, CI uploads the diff images as `golden-failures`.
 
 ### Looking at slides headless
 
-`presentor deck` renders a talk's slides without a window, through the animator's own
-clock, so the same moment always draws the same picture. It is made for
+Four commands look at a talk without a window, through the animator's own
+clock, so the same moment always draws the same picture. They are made for
 agents and for checking a scene before showing it:
 
 ```sh
-deck list starlink                         # slides and their stages
-deck shoot starlink --slide 7 --stage 2..4 --theme both
-deck shoot starlink --slide 7 --every 250ms --film
-deck shoot starlink --slide 7 --knob gap=4,8,12   # one column per value
-deck lint starlink --theme both            # covered, cut off, small, unreadable, crowded
-deck probe starlink --slide 7              # every named signal per stage, and the knobs
-deck script starlink                       # says, moves, animates, plan, rehearsed, threads
-deck handout starlink                      # the PDF handout, one page per break point
-deck timeline starlink                     # every stage, beat and mark with its times
-deck shoot --sketch burst.dart             # a draft scene outside any talk
+presentor list                                # the talks
+presentor list starlink                       # a line per stage: words, motion, plan, rehearsed time
+presentor list starlink 7                     # all of slide 7: notes, beats, settings, values that move
+presentor list starlink 7/3 --at 1.3s         # every value at a moment
+presentor check starlink                      # all that can be wrong, in what changed
+presentor check starlink --all                # the same, in the whole talk
+presentor shoot starlink 7/2..4 --theme both  # pictures of stages
+presentor shoot starlink 7/3 --every 250ms    # how it moves
+presentor shoot starlink 7 --try gap=4,8,12   # one column per value
+presentor shoot burst.dart                    # a draft scene outside any talk
+presentor film starlink 7                     # a film of it, with what is wrong in its motion
+presentor build starlink pdf                  # the handout, one page per break point
 ```
 
-Results go to `build/deck/<talk>/<command>/`. Slides and stages count from
-1. Each command rejects options it would ignore, and `deck help` lists what
-each takes. The secrets of a deck with secrets stay hidden unless
-`--reveal` is given. Name parts for the layout checks with `Inspect` and
-`canvas.inspectAs`, and tune values with `Knob`s, which `--knob name=value`
-sets per run; a knob no slide reads is reported. Several processes share a
-`shoot`, `lint`, `probe` or `film`, by the cores of the computer, and give
-the same result as one would; `--jobs 1` takes the least memory. Each run
-ends with how long its steps took. Tests get the same tools
-from `package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`.
-The `presentor` skill describes the loop.
+**Where** follows the talk and is the same for each of them:
+
+| Where | Means |
+| --- | --- |
+| `7`, `7,9`, `7..9` | slides, counted from 1 |
+| `7/2`, `7/2..4` | stages of a slide |
+| `TcpSlide/drops` | a stage or beat, by key |
+| `"head drop"` | the slide with that in its title |
+| `122.8s`, `96s..128s` | a moment or stretch of the whole talk, as the film plays it |
+| `burst.dart` in place of the talk | a file that declares `sketch` as a `Slide`, a `List<Slide>` or a `Deck` |
+
+**`presentor check`** looks at everything in one run: the folder and its
+versions, whether the talk builds, settings and sounds nothing plays, the
+layout at rest and in motion in both themes, the words against their plan, and
+every frame of the motion for flicker, jumps and pictures that stand still.
+
+- It **ends with exit code 1** on a *problem*. What is only worth a *look* does
+  not count as one.
+- It **looks only at what changed** since the last time: it remembers for each
+  stage what it is made of, such as the code it uses, its files, its settings
+  and what the slides before it leave behind. When it cannot tell, the stage
+  counts as changed. `--all` looks at everything.
+- A **problem found before** is told again until it is solved.
+- A picture shows each changed stage **as it was and as it is**.
+- It says **what it skipped** or could not do, and why.
+
+Results go to `build/<command>/<talk>/`. Each command rejects options it would
+ignore, and `presentor <command> help` lists what it takes. The secrets of a
+deck with secrets stay hidden unless `--reveal` is given. Name parts for the
+layout checks with `Inspect` and `canvas.inspectAs`, and tune values with
+`Knob`s, which `--try name=value` sets per run, as `--try <key>:<setting>=<value>`
+does for a stage or beat; one no slide reads is reported. Several processes
+share the work, by the cores of the computer, and give the same result as one
+would; `--jobs 1` takes the least memory. Tests get the same tools from
+`package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`. The
+`presentor` skill describes the loop.
 
 A talk with 3D is drawn on the computer's graphics card, which
-takes seconds where the processor takes minutes. `presentor deck` does so by
-itself on macOS, Windows and Linux:
+takes seconds where the processor takes minutes. The commands do so by
+themselves on macOS, Windows and Linux:
 
 - **First run**: it builds an app from your launcher, which takes a few
   minutes. It builds it again only after a change to more than Dart code, such
@@ -2621,7 +2643,7 @@ itself on macOS, Windows and Linux:
 - **No window**: the app never shows one and never comes to the front.
 - **Next runs**: the app stays open for five minutes after a run, so the next
   picture of a changed slide needs no start. It takes a few gigabytes of
-  memory while it is open. `presentor deck close` ends it at once.
+  memory while it is open. `presentor app close` ends it at once.
 - **`--jobs`**: a run with 3D takes one app unless you ask for more. Each
   takes its own memory.
 - **Linux without a desktop**, such as over ssh: install `weston`, which makes
@@ -2750,10 +2772,8 @@ so a waiting presentation draws nothing. A few more highlights:
 - `SignaledText(signal)`: show a string signal, keeping its line height while
   it is empty
 - `Knob.number("gap", 12)`, `Knob.duration("pour", 800.ms)`: a value a slide
-  is tuned with, read like any signal, that tools such as `deck --knob` set
+  is tuned with, read like any signal, that tools such as `presentor shoot --try` set
   from outside
-- `ref.plant("clock")` and `ref.payOff("clock")`: mark a callback, so
-  `deck script` finds threads that are set up and never paid off
 - `Inspect(name: "rail", child: ...)` and `canvas.inspectAs("packet 3")`: name
   a part or a painted shape for layout checks such as `frame.within("rail")`
 

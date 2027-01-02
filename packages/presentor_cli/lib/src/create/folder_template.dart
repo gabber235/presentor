@@ -66,7 +66,7 @@ class FolderTemplate {
 
   /// The Flutter releases this version of Presentor was checked with. A newer
   /// one may change how windows open, which Presentor reaches into Flutter
-  /// for. pub ignores such a limit in a package a talk depends on, so doctor
+  /// for. pub ignores such a limit in a package a talk depends on, so `presentor check`
   /// tells it.
   static const checkedFlutter = ">=3.50.0 <3.51.0";
 

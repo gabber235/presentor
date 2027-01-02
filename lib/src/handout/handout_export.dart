@@ -54,7 +54,7 @@ extension HandoutNames on Deck {
 /// file in [folder] is touched.
 ///
 /// This is the one way handouts are made: the launcher's export button and
-/// the `deck handout` command both show this widget.
+/// `presentor build <talk> pdf` both show this widget.
 class HandoutRenderer extends StatefulWidget {
   /// Creates a renderer of [deck] into [folder].
   const HandoutRenderer({

@@ -49,7 +49,7 @@ There is no account or subscription. Your presentations are plain files on your 
 
 ## Agents and platforms
 
-It works with Claude Code, Codex, Gemini, Cursor and other agents that read `AGENTS.md`. Setup gives your agent skills for planning a presentation, building slides, choosing a style and upgrading (`presentor upgrade --check`, `presentor doctor`).
+It works with Claude Code, Codex, Gemini, Cursor and other agents that read `AGENTS.md`. Setup gives your agent skills for planning a presentation, building slides, choosing a style and upgrading (`presentor upgrade --check`, `presentor check`).
 
 You can present from the desktop app on macOS, Windows or Linux, with the presenter view on a second screen and a clicker. You can also build a web version to present in a browser, or export a PDF handout.
 

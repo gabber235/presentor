@@ -58,9 +58,9 @@ Every colour is `"#RRGGBB"` in quotes; YAML reads an unquoted `#` as a comment. 
 
 **Taking colours from a brand.** Use hex values the presenter gives first. From a logo file, read the colours of its vector (SVG fills) or the largest flat areas of the image; from a website, its logo and its CSS colours (`--primary`, button and link colours). Put the strongest, deepest brand colour first, since white text sits on it. Leave near white and near black colours out of `shapes`; they belong in `paper` and `ink`, if anywhere.
 
-**Contrast.** Text must reach WCAG AA (4.5 to 1) on the paper and the cards. `presentor generate` and `presentor doctor` warn when the ink or muted text fails on its paper or cards, or when white text fails on the first shape. Fix each warning with a deeper or lighter shade; never leave one. In Dart, `context.slide.textOn(fill)` and `readable(color, on: fill)` keep text readable on a colour.
+**Contrast.** Text must reach WCAG AA (4.5 to 1) on the paper and the cards. `presentor generate` and `presentor check` warn when the ink or muted text fails on its paper or cards, or when white text fails on the first shape. Fix each warning with a deeper or lighter shade; never leave one. In Dart, `context.slide.textOn(fill)` and `readable(color, on: fill)` keep text readable on a colour.
 
-Show the result after each change: the launcher's **Style** shows the folder's own look first as **Your own**, picked, next to the presets; picking a preset there and saving asks before it replaces the own colours. Or shoot slides with `presentor deck shoot <talk> --slide 1 --theme both`.
+Show the result after each change: the launcher's **Style** shows the folder's own look first as **Your own**, picked, next to the presets; picking a preset there and saving asks before it replaces the own colours. Or shoot slides with `presentor shoot <talk> 1 --theme both`.
 
 **Folder or talk.** Put colours of their own in the folder's pubspec when every talk should have them, in one talk's pubspec when only that talk should. Use a theme in Dart (below) only for what colours cannot say, such as other fonts or text sizes.
 
@@ -77,7 +77,7 @@ final deck = Deck(
 
 A deck that passes its own `colors:` or `background:` instead no longer follows the folder; keep `talkColors` and `talkBackground` unless the presenter wants that talk fixed.
 
-**Let the presenter choose.** Never pick the look for them. Open the launcher with `presentor run` (add `-d macos`, `-d windows` or `-d linux` when Flutter asks for a device), and tell them to pick the talk and press **Style** under the preview. It shows the talk in every preset (and the folder's own colours, if any), light and dark, on the sky or the paper, and saves the pick into the root pubspec. On the web, or when the launcher was not started by `presentor run`, it shows the YAML to paste instead. Then run `presentor generate` and restart the launcher. When they cannot run it, shoot a slide in each option with `presentor deck shoot <talk> --slide 2 --theme both` and show the pictures.
+**Let the presenter choose.** Never pick the look for them. Open the launcher with `presentor run` (add `-d macos`, `-d windows` or `-d linux` when Flutter asks for a device), and tell them to pick the talk and press **Style** under the preview. It shows the talk in every preset (and the folder's own colours, if any), light and dark, on the sky or the paper, and saves the pick into the root pubspec. On the web, or when the launcher was not started by `presentor run`, it shows the YAML to paste instead. Then run `presentor generate` and restart the launcher. When they cannot run it, shoot a slide in each option with `presentor shoot <talk> 2 --theme both` and show the pictures.
 
 Light and dark both exist for every preset; the presenter switches with M or the dock button while presenting. Check both whenever colours change.
 
