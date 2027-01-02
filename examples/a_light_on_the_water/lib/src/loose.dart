@@ -9,7 +9,7 @@ const _dayPasses = Move(97.6, 8.6, Reaching());
 
 /// The eye goes up from the needle to the sea ahead, and back.
 const looksUp = Move(97.4, 6.4);
-const looksDown = Move(106.4, 5.2);
+const looksDown = Move(106.9, 6.2);
 
 /// From here on the needle looks for other stations, and then for Norfolk
 /// again.
