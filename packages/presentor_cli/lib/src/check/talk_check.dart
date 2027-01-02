@@ -264,7 +264,7 @@ class _Look {
         ?unkept,
         ?_changed,
         for (final picture in pictures)
-          "${_isFirst ? "Pictures" : "Before and after"}: "
+          "${_hasBefore ? "Before and after" : "Pictures"}: "
               "${p.relative(picture)}",
       ],
     );
@@ -345,16 +345,26 @@ class _Look {
     ].join(" ");
   }
 
+  bool get _hasBefore => _stages.any((stage) => stage["isNew"] != true);
+
   String? get _changed {
     if (_stages.isEmpty || _isFirst) return null;
+    final known = _stages.where((stage) => stage["isNew"] != true).toList();
+    final added = _stages.length - known.length;
     final different = [
-      for (final stage in _stages)
+      for (final stage in known)
         if (stage["isDifferent"] == true) stage,
     ].length;
-    return different == 0
-        ? "None of them looks or moves in another way than before."
-        : "${different.stages} ${different == 1 ? "looks or moves" : "look or move"} "
-              "in another way than before.";
+    return [
+      if (added > 0)
+        "${added.stages} ${added == 1 ? "was" : "were"} never looked at before.",
+      if (known.isNotEmpty && different == 0)
+        "None ${added > 0 ? "of the others" : "of them"} looks or moves in "
+            "another way than before.",
+      if (different > 0)
+        "${different.stages} ${different == 1 ? "looks or moves" : "look or move"} "
+            "in another way than before.",
+    ].join(" ");
   }
 }
 

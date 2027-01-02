@@ -61,7 +61,7 @@ class RunProgress {
     if (File(p.join(shared, FilmProgress.began)).existsSync()) {
       return "playing the talk";
     }
-    return "building the talk, which takes minutes the first time";
+    return "getting the talk ready, which takes minutes the first time";
   }
 
   String _ofFilm(FilmProgress film) => switch (film.step) {

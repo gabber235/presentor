@@ -104,6 +104,7 @@ extension DeckCheck on DeckSession {
             "slide": stage.asked.slide + 1,
             "why": ?reasons[stage.name],
             "isDifferent": different.contains(stage),
+            "isNew": stage.before == null,
             "seen": ?_stamped(seen[stage.name], stage, stamps)?.toJson(),
           },
       ],
