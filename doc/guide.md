@@ -1691,6 +1691,20 @@ in the take editor or pass its local folder with `--take`. With 3D that
 performance clock. Other exports use the talk clock. What comes before the range is played in full, so a
 part looks as it does in the whole film. The later it starts, the longer it takes
 before the first frame.
+
+Only 3D is left undrawn there, as nobody sees it. A widget of your own that takes
+a picture of 3D and shows it later, such as a freeze frame, needs it drawn. Put a
+`DrawingFor` around what it takes the picture of:
+
+```dart
+DrawingFor(
+  DrawnFor.of(context),
+  child: RepaintBoundary(key: frozen, child: drawing),
+)
+```
+
+That draws all of it from the start, so a film that starts late takes longer.
+
 A clip already playing at the start of the
 range continues from the corresponding point in its recording. The end
 is exclusive. Studio and the renderer use `StudioTimeline.filmFrames` to

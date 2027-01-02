@@ -1,7 +1,10 @@
 import "dart:io";
 import "dart:math";
 import "dart:typed_data";
+import "dart:ui" as ui;
 
+import "package:flutter/rendering.dart";
+import "package:flutter/scheduler.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
@@ -90,14 +93,66 @@ const _deck = Deck(
   designSize: Size(160, 90),
 );
 
+/// Shows [child], and from half a second on the picture it took of it then.
+class _Freeze extends StatefulWidget {
+  const _Freeze(this.child);
+
+  final Widget child;
+
+  @override
+  State<_Freeze> createState() => _FreezeState();
+}
+
+class _FreezeState extends State<_Freeze> {
+  final _frozen = GlobalKey();
+  ui.Image? _picture;
+  Duration? _since;
+
+  @override
+  void initState() {
+    super.initState();
+    _look();
+  }
+
+  void _look() => SchedulerBinding.instance.addPostFrameCallback((now) {
+    if (!mounted) return;
+    if (now - (_since ??= now) < 500.ms) return _look();
+    final boundary =
+        _frozen.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    setState(() => _picture = boundary.toImageSync());
+  });
+
+  @override
+  void dispose() {
+    _picture?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    textDirection: TextDirection.ltr,
+    children: [
+      DrawingFor(
+        DrawnFor.of(context),
+        child: RepaintBoundary(key: _frozen, child: widget.child),
+      ),
+      if (_picture != null) RawImage(image: _picture, fit: BoxFit.fill),
+    ],
+  );
+}
+
+Widget _freeze(BuildContext context, Widget child) => _Freeze(child);
+
 const _fps = 5;
 
-/// Films [_deck] into pictures of raw dots, by workers that take turns: each
+/// Films [deck] into pictures of raw dots, by workers that take turns: each
 /// draws the stretches of [shares] with its number, and the first joins them.
 Future<List<Uint8List>> _film(
   WidgetTester tester, {
   String? range,
   List<Set<int>> shares = const [{}],
+  Deck deck = _deck,
 }) async {
   final folder = Directory.systemTemp.createTempSync("film_with_depth");
   addTearDown(() => folder.deleteSync(recursive: true));
@@ -119,7 +174,7 @@ Future<List<Uint8List>> _film(
     final work = SharedWork(shared, worker);
     await DeckSession(
       tester,
-      _deck,
+      deck,
       request,
       Directory(request.out!),
       work,
@@ -219,5 +274,35 @@ void main() {
         reason: "Frame $index should be as in the film from the start",
       );
     }
+  }, timeout: const Timeout(Duration(minutes: 30)));
+
+  testWidgets("a film that starts later has a picture of 3D taken before", (
+    tester,
+  ) async {
+    const deck = Deck(
+      title: "Film",
+      slides: [_Moving()],
+      designSize: Size(160, 90),
+      builder: _freeze,
+    );
+    final whole = await _film(tester, range: "0s..2.2s", deck: deck);
+    final part = await _film(tester, range: "2s..2.2s", deck: deck);
+    final frozen = whole[2 * _fps];
+    const middle = (45 * 160 + 80) * 3;
+    expect(
+      frozen.sublist(middle, middle + 3),
+      isNot(frozen.sublist(0, 3)),
+      reason: "Setup: the picture should show the solids",
+    );
+    expect(
+      _apart(frozen, whole[2 * _fps - 1]),
+      0,
+      reason: "Setup: the picture should stand still",
+    );
+    expect(
+      _apart(part.first, frozen),
+      0,
+      reason: "It should be the same picture as in the whole film",
+    );
   }, timeout: const Timeout(Duration(minutes: 30)));
 }

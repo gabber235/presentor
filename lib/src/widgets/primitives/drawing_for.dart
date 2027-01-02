@@ -46,16 +46,27 @@ class DrawingFor extends InheritedWidget {
   /// What the pictures are for.
   final DrawnFor use;
 
-  /// How many dots the picture that is made gets for a pixel of the slide, or
-  /// null for as many as the screen has. What Flutter draws is as sharp as
-  /// that by itself. A drawing that makes a picture of its own looks here
-  /// ([scaleOf]).
+  /// How many dots the picture that is made gets for a pixel of the slide. Null
+  /// is what the [DrawingFor] around this one says, and without one as many as the
+  /// screen has. What Flutter draws is as sharp as that by itself. A drawing that
+  /// makes a picture of its own looks here ([scaleOf]).
   final double? scale;
 
   /// Whether the pictures are only passed now, on the way to the part of a film
   /// that is made. Nobody sees them. A drawing that has the graphics card make a
   /// picture of its own can leave that out as long as it lasts, and nothing
   /// else: what a slide can read from the drawing stays as it is without it.
+  ///
+  /// A widget that takes a picture of a drawing and shows it later, such as a
+  /// freeze frame, needs that drawing in full. It puts one of its own around it,
+  /// which does not pass anything unless it says so:
+  ///
+  /// ```dart
+  /// DrawingFor(
+  ///   DrawnFor.of(context),
+  ///   child: RepaintBoundary(key: frozen, child: drawing),
+  /// )
+  /// ```
   final ValueListenable<bool>? isPassing;
 
   /// The [isPassing] of the pictures at [context], or null.
@@ -63,8 +74,21 @@ class DrawingFor extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<DrawingFor>()?.isPassing;
 
   /// The [scale] of the pictures at [context], or null.
-  static double? scaleOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<DrawingFor>()?.scale;
+  static double? scaleOf(BuildContext context) {
+    var nearest = context.getElementForInheritedWidgetOfExactType<DrawingFor>();
+    while (nearest != null) {
+      final scale = (nearest.widget as DrawingFor).scale;
+      context.dependOnInheritedElement(nearest);
+      if (scale != null) return scale;
+      InheritedElement? around;
+      nearest.visitAncestorElements((parent) {
+        around = parent.getElementForInheritedWidgetOfExactType<DrawingFor>();
+        return false;
+      });
+      nearest = around;
+    }
+    return null;
+  }
 
   @override
   bool updateShouldNotify(DrawingFor oldWidget) =>
