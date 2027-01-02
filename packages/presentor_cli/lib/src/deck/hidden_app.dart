@@ -24,7 +24,8 @@ import "package:presentor_timing/presentor_timing.dart";
 /// The app is built without the code of a run. Flutter compiles that code and
 /// restarts the app with it, which takes seconds where a build takes many more.
 /// It is built again only when something else than Dart code changed
-/// ([_placeFor]). What a build writes itself ([_ofBuild]) counts as it is after
+/// ([_placeFor]). The packages are fetched before it, as the files of new ones
+/// count too. What a build writes itself ([_ofBuild]) counts as it is after
 /// it. Any other file that changed meanwhile asks for a new build.
 class HiddenApp {
   /// The app of [launcher].
@@ -65,8 +66,7 @@ class HiddenApp {
     if (!Directory(p.join(launcher.path, _system)).existsSync()) {
       throw NoCard("the launcher has no $_system folder to build an app from");
     }
-    final sources = _sources();
-    final before = [...sources, ..._ofBuild()];
+    final before = [..._sources(), ..._ofBuild()];
     if (_appIn(_placeFor(before)) case final app?) return app;
     await (await GraphicsCard.find()).close();
     stderr.writeln(
@@ -75,17 +75,11 @@ class HiddenApp {
     );
     final main = File(p.join(_home.path, "empty.dart"))
       ..writeAsStringSync("void main() {}\n");
-    final flutter = HostProgram.flutter();
-    final result = await flutter.found(
-      () => flutter.run([
-        ...["build", _system, "--debug", "--target", main.path],
-      ], folder: launcher.path),
-    );
-    if (result.exitCode != 0) {
-      final log = File(p.join(_home.path, "build.log"))
-        ..writeAsStringSync("${result.stdout}\n${result.stderr}");
-      throw NoCard("the app did not build, see ${log.path}");
-    }
+    await _flutter(["pub", "get"]);
+    final sources = _sources();
+    await _flutter([
+      ...["build", _system, "--debug", "--no-pub", "--target", main.path],
+    ]);
     final made = _made();
     for (final old in _home.listSync().whereType<Directory>()) {
       final left = await KeptApp.closeAll(old);
@@ -101,6 +95,20 @@ class HiddenApp {
     part.renameSync(place.path);
     _builtFrom.writeAsStringSync(after.join("\n"));
     return _appIn(place) ?? (throw NoCard("there is no app in ${made.path}"));
+  }
+
+  /// Runs Flutter with [arguments] for the launcher.
+  ///
+  /// Throws a [NoCard] when that fails.
+  Future<void> _flutter(List<String> arguments) async {
+    final flutter = HostProgram.flutter();
+    final result = await flutter.found(
+      () => flutter.run(arguments, folder: launcher.path),
+    );
+    if (result.exitCode == 0) return;
+    final log = File(p.join(_home.path, "build.log"))
+      ..writeAsStringSync("${result.stdout}\n${result.stderr}");
+    throw NoCard("the app did not build, see ${log.path}");
   }
 
   /// Makes the Mac app [bundle] one that only works in the background: it has no
@@ -231,9 +239,8 @@ class HiddenApp {
   static const _packages = "packages";
 
   /// The folders of the packages whose files can change.
-  late final List<String> _local = [
-    ...localPackages(_packageConfig.parent.parent.path),
-  ];
+  Iterable<String> get _local =>
+      localPackages(_packageConfig.parent.parent.path);
 
   /// A line for every file that goes into the app, besides the Dart code that a
   /// restart brings and what a build writes ([_ofBuild]).

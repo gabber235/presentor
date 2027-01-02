@@ -135,7 +135,7 @@ Iterable<String> localPackages(String workspace) {
   final config = _Sources._resolved(root, _config);
   return _Sources._localPackages(
     root,
-    (config["packages"]! as List).cast<Map<String, Object?>>(),
+    (config["packages"] as List? ?? const []).cast<Map<String, Object?>>(),
   ).values.map((package) => package.root);
 }
 

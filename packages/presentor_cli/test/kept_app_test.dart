@@ -213,6 +213,20 @@ void main() {
     },
   );
 
+  test(
+    "an app that finds other programs than the command is not used",
+    () async {
+      await run();
+      path = "$path:${p.join(folder.path, "new tools")}";
+      expect(await run(), startsWith("true"), reason: "It should draw");
+      expect(
+        log(),
+        ["started", "ended", "started"],
+        reason: "The app that is open would not find what was installed since",
+      );
+    },
+  );
+
   test("a run ends when the app says nothing that can be read", () async {
     expect(
       await run("breaks UNTIL"),
