@@ -72,7 +72,7 @@ extension DeckCheck on DeckSession {
       playthrough: play,
     );
     var most = 0;
-    for (final stage in stagesOf(take)) {
+    for (final stage in stagesOf(take.script)) {
       await take.seek(stage: stage, time: take.script[stage].duration);
       final words = take
           .frame()
