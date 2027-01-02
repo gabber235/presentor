@@ -48,6 +48,9 @@ abstract class _Bar extends Slide {
   double widthOf(WidgetRef ref);
 
   @override
+  bool get hasFooter => false;
+
+  @override
   Iterable<Script> script(AnimationRef ref) sync* {
     yield ref.stage("show", (ref) sync* {
       yield wait(100.ms);
@@ -103,6 +106,35 @@ class _ReadsNothing extends _Bar {
   double widthOf(WidgetRef ref) => _unseen;
 }
 
+class _New extends _Bar {
+  const _New();
+
+  @override
+  String get id => "New";
+
+  @override
+  double widthOf(WidgetRef ref) => 15;
+}
+
+final _luck = Signal.constant(10.0, debugLabel: "luck");
+
+class _Lucky extends _Bar {
+  const _Lucky();
+
+  @override
+  String get id => "Lucky";
+
+  @override
+  double widthOf(WidgetRef ref) => ref.watch(_luck);
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("draw", (ref) sync* {
+      yield _luck(10 + 100 * random.nextDouble(), 100.ms);
+    });
+  }
+}
+
 /// The code as the command line hands it over, by file.
 const _code = {
   "deck.dart":
@@ -133,6 +165,8 @@ void main() {
     Map<String, String> code = _code,
     Map<String, String> shared = const {"my_talk/assets/a.png": "1"},
     Overrides overrides = Overrides.none,
+    bool inserted = false,
+    bool lucky = false,
   }) async {
     Playthrough.forgetShared();
     final out = Directory("${folder.path}/out");
@@ -162,9 +196,11 @@ void main() {
           overrides: overrides,
           slides: [
             _First(left),
+            if (inserted) const _New(),
             const _ReadsLevel(),
             const _ReadsRoute(),
             const _ReadsNothing(),
+            if (lucky) const _Lucky(),
           ],
         ),
       },
@@ -221,6 +257,30 @@ void main() {
       (await check(tester, shared: const {})).keys,
       all,
       reason: "A file that is gone is a change too",
+    );
+  });
+
+  testWidgets("a new slide leaves the others as they were", (tester) async {
+    await check(tester, lucky: true);
+    final now = await check(
+      tester,
+      code: {
+        ..._code,
+        "deck.dart": _code["deck.dart"]!.replaceFirst(
+          "_ReadsLevel()",
+          "_New(), _ReadsLevel()",
+        ),
+        "slides.dart": "${_code["slides.dart"]} class _New {}",
+      },
+      inserted: true,
+      lucky: true,
+    );
+    expect(
+      now.keys,
+      ["New/show", "ReadsLevel/show", "Lucky/draw"],
+      reason:
+          "Only what is new, the slide whose page before it is another, and "
+          "the one whose chances go by its number",
     );
   });
 

@@ -6,10 +6,15 @@ import "package:presentor_cli/src/check/code_file.dart";
 /// turn, of the code that builds the slides, such as the deck with its theme,
 /// and of every slide that names it, since that may build it in another way.
 /// What cannot be told belongs to every slide.
+///
+/// Which slides a deck lists is of no slide's making: one that is added or moved
+/// leaves the code of the others as it was. What it changes for them, such as
+/// the page before or a number on the page, is seen in where they start from and
+/// how they look.
 class SlideCode {
-  /// The code in [files], by name, of a talk whose slides have the classes
-  /// [slides].
-  SlideCode(this.files, Iterable<String> slides) {
+  /// The code in [files], by name, of the talk called [deck] in it, whose slides
+  /// have the classes [slides].
+  SlideCode(this.files, Iterable<String> slides, {String? deck}) {
     for (final MapEntry(key: name, value: file) in files.entries) {
       for (final declaration in file.declarations) {
         final part = _Part(name, declaration);
@@ -26,7 +31,12 @@ class SlideCode {
       ];
       if (found.length == 1) _slides[slide] = found.single;
     }
+    final decks = _byName[deck] ?? const <_Part>[];
+    if (decks.length == 1) _deck = decks.single;
   }
+
+  /// What makes the deck, or null when that cannot be told.
+  _Part? _deck;
 
   /// Every file by its name.
   final Map<String, CodeFile> files;
@@ -110,14 +120,20 @@ class SlideCode {
     return users;
   }();
 
-  /// What every slide can be made of.
+  /// What every slide can be made of: what builds them, and not what only names
+  /// one without being in the talk, such as a draft of it.
   late final Set<_Part> _everywhere = () {
     final slides = _slides.values.toSet();
-    return {
+    final unclear = {
       for (final part in _parts)
         if (files[part.file]!.uses == null) part,
-      ..._madeOf(_above(slides).difference(slides), aside: slides),
     };
+    final above = _above(slides).difference(slides);
+    final builders = switch (_deck) {
+      final deck? when unclear.isEmpty => above.intersection(_madeOf([deck])),
+      _ => above,
+    };
+    return {...unclear, ..._madeOf(builders, aside: slides)};
   }();
 
   /// What stands for each declaration the slide of the class [slide] can be
@@ -126,11 +142,24 @@ class SlideCode {
     final own = _slides[slide];
     if (own == null) return null;
     final builders = _above([own]).intersection(_slides.values.toSet());
+    final parts = _madeOf(builders);
     return [
-      for (final part in {..._madeOf(builders), ..._everywhere})
-        "${part.file} ${part.declaration.digest}",
+      for (final part in parts) _stampOf(part, part.declaration.digest),
+      for (final part in _everywhere.difference(parts))
+        _stampOf(part, part.declaration.digestWithout(_listed)),
     ]..sort();
   }
+
+  late final _listed = _slides.keys.toSet();
+
+  /// [digest] of [part] with where it is, and the files it imports that give it
+  /// more than they declare themselves.
+  String _stampOf(_Part part, String digest) => [
+    part.file,
+    digest,
+    for (final name in files[part.file]!.imports)
+      if (files[name]?.hasExports ?? true) name,
+  ].join(" ");
 }
 
 /// A declaration in a file of the talk.

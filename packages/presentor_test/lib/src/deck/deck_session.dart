@@ -227,6 +227,9 @@ class DeckSession {
     pacing: pacing,
   );
 
+  /// The deck to be played through once more as [play] is.
+  Playthrough playAgain() => _paced(play.pacing);
+
   /// The deck played through with the value of [varied] at [index].
   Playthrough playWith(TriedSetting varied, int index) =>
       _paced(play.pacing, Overrides({varied.cell: varied.values[index]}));

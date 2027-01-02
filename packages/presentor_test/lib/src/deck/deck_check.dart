@@ -440,11 +440,11 @@ extension DeckCheck on DeckSession {
     required void Function() onFrame,
   }) async {
     final reads = <String>{};
-    Signals.debugOnRead = (signal) => reads.add(signal.nameInStamps);
+    startNotingReads(item.stage.asked.slide, into: reads);
     try {
       return await _seeReading(item, pictures, reads, onFrame: onFrame);
     } finally {
-      Signals.debugOnRead = null;
+      stopNotingReads();
     }
   }
 

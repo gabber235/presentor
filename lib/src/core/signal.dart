@@ -1323,9 +1323,13 @@ class Signals {
   ];
 
   /// The current value of every signal that has one, for debugging tools
-  /// such as the [DebugHud].
+  /// such as the [DebugHud]. Nothing counts as read by it ([debugOnRead]).
   Map<Signal, Object?> get debugValues => {
-    for (final signal in _signals.keys) signal: _shown(signal),
+    for (final MapEntry(key: signal, value: data) in _signals.entries)
+      signal: switch (_topLayer(signal)) {
+        final layer? => layer._value,
+        null => data.value,
+      },
   };
 
   /// A copy of the values these signals have underneath the bindings that lie

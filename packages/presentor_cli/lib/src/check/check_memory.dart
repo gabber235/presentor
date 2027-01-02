@@ -103,7 +103,7 @@ class CheckMemory {
   static const _file = "memory.json";
 
   /// Counts up when what is remembered, or how it is looked at, changes.
-  static const _form = 2;
+  static const _form = 3;
 
   /// The folder of the results.
   final Directory folder;

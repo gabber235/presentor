@@ -296,6 +296,114 @@ extension Adds on Side { Side operator +(Side other) => this; }
       }, reason: "Nobody knows who uses it");
     });
 
+    test("no list of the slides beside it", () {
+      const names = {"slides.dart": "slides.dart", "new.dart": "new.dart"};
+      CodeFile deck(String source) => CodeFile.read(
+        source,
+        digest: source,
+        uses: {
+          for (final name in names.values)
+            if (source.contains(name)) name,
+        },
+        names: names,
+      );
+      const before =
+          'import "slides.dart";\n'
+          "final deck = Deck(slides: [First(), Second(2), End()], look: 1);";
+      List<String>? made(String slide, String source, {String more = ""}) =>
+          SlideCode(
+            {
+              "deck.dart": deck(source),
+              "slides.dart": _read(
+                "class First {}\nclass Second {}\nclass End {}",
+              ),
+              "new.dart": _read("${more}class New { final a = 1; }"),
+            },
+            ["First", "Second", if (source.contains("New(")) "New"],
+          ).of(slide);
+
+      const added =
+          'import "slides.dart";\nimport "new.dart";\n'
+          "final deck = Deck(slides: [New(), First(), Second(2), End()], "
+          "look: 1);";
+      for (final slide in ["First", "Second"]) {
+        final was = made(slide, before);
+        expect(
+          made(slide, added),
+          was,
+          reason: "$slide is the same beside a new slide",
+        );
+        for (final (what, source) in [
+          ("the look", before.replaceFirst("look: 1", "look: 2")),
+          ("what a slide is given", before.replaceFirst("(2)", "(3)")),
+          ("what is no slide", before.replaceFirst("End()", "Other()")),
+          (
+            "a slide that is given something",
+            before.replaceFirst("First()", "First(1)"),
+          ),
+          (
+            "where a value stands",
+            before.replaceFirst("First(), Second(2)", "Second(2), First()"),
+          ),
+        ]) {
+          expect(
+            made(slide, source),
+            isNot(was),
+            reason: "$slide may show $what",
+          );
+        }
+        expect(
+          made(slide, added, more: 'export "package:other/other.dart";\n'),
+          isNot(was),
+          reason: "$slide may now use what the new file exports",
+        );
+      }
+    });
+
+    test("nothing that names it and is not in the talk", () {
+      List<String>? made({required String draft, String? deck}) => SlideCode(
+        {
+          "deck.dart": _read(
+            "final deck = [First(), Second()];",
+            uses: {"first.dart", "second.dart"},
+          ),
+          "first.dart": _read("class First {}"),
+          "second.dart": _read("class Second {}\nfinal sketch = $draft;"),
+        },
+        const ["First", "Second"],
+        deck: deck,
+      ).of("First");
+
+      const one = "Second()";
+      const other = "[Second(), 2]";
+      expect(
+        made(draft: one, deck: "deck"),
+        made(draft: other, deck: "deck"),
+        reason: "The deck does not show the draft",
+      );
+      expect(
+        made(draft: one),
+        isNot(made(draft: other)),
+        reason: "Without the name of the deck it may be the draft",
+      );
+    });
+
+    test("the list of slides it shows itself", () {
+      final talk = _Talk({
+        "deck.dart": ({"slides.dart"}, "final deck = [First(), Second()];"),
+        "slides.dart": (
+          const {},
+          "class First {}\n"
+              "class Second { final all = [First(), Second()]; }",
+        ),
+      });
+      expect(
+        talk.changedBy("slides.dart", "[First(), Second()]", "[Second()]"),
+        {"First", "Second"},
+        reason: "It shows one fewer, and builds the other",
+      );
+    });
+
     test("a part of its file", () {
       final talk = _Talk({
         "deck.dart": ({"slides.dart"}, "final deck = [First(), Second()];"),

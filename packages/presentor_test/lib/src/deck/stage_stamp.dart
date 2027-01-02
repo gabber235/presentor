@@ -28,6 +28,7 @@ class StageStamps {
             "$key": CodeFile.fromJson(value as Map<String, Object?>),
         },
         [for (final slide in session.deck.slides) _classOf(slide)],
+        deck: inputs["deck"] as String?,
       );
 
   /// Shows the talk.
@@ -60,7 +61,10 @@ class StageStamps {
   /// The stamp of [stage] of [slide], which [reads] the signals of these names.
   /// Without them it may show anything, so all there is counts as its own.
   Map<String, String> of(int slide, int stage, {required Set<String>? reads}) {
-    final start = _start(slide, reads);
+    final start = _start(
+      slide,
+      reads == null ? null : {...reads, ..._scripts[slide]},
+    );
     return {
       "code": reads == null ? _everyFile : _codeOf(slide),
       "shared": _shared,
@@ -91,11 +95,28 @@ class StageStamps {
       ..._timesOf(stage),
   ]);
 
+  /// What the script of each slide reads, by slide.
+  late final List<Set<String>> _scripts = () {
+    final play = session.playAgain();
+    final scripts = <Set<String>>[];
+    for (var slide = 0; slide < session.deck.slides.length; slide++) {
+      final reads = <String>{};
+      startNotingReads(slide, into: reads);
+      try {
+        play.steps(slide);
+      } finally {
+        stopNotingReads();
+      }
+      scripts.add(reads);
+    }
+    return scripts;
+  }();
+
   final _wholes = <int, String>{};
 
   /// What stands for all that decides what [slide] leaves behind.
   String _whole(int slide) => _wholes[slide] ??= () {
-    final start = _start(slide, null);
+    final start = _start(slide, _scripts[slide]);
     return _digest([
       _codeOf(slide),
       _settings(slide, session.play.stageCount(slide), null),
@@ -117,10 +138,16 @@ class StageStamps {
     final defaults = Signals(overrides: session.play.overrides);
     for (final MapEntry(key: signal, value: data)
         in session.play.worldAt(slide).entries) {
-      final name = signal.nameInStamps;
+      final name = signal.nameOn(slide);
       if (reads != null && !reads.contains(name)) continue;
       if (data.value case Cast(:final actors)) {
-        values.add("$name=${[for (final actor in actors) actor.name]}");
+        // The number of a page says which slide it is, and moves on when a slide
+        // is put before it.
+        final others = actors.where((actor) => actor is! SlidePage);
+        values.add(
+          "$name=${[for (final actor in others) actor.name]} "
+          "${actors.length - others.length}",
+        );
         for (final actor in actors) {
           if (actor is SlidePage) {
             pages.add(actor.index);
@@ -141,6 +168,8 @@ class StageStamps {
         from.add(_makerOf(signal, slide, (data) => data._rule));
       }
     }
+    // The random choices of a slide go by its number.
+    if (reads?.contains(_chance) ?? true) values.add("$_chance=$slide");
     return (values: values..sort(), from: from.toList()..sort(), pages: pages);
   }
 
@@ -180,10 +209,36 @@ class StageStamps {
       "${md5.convert(utf8.encode(parts.join("\n")))}";
 }
 
+/// What stands for random choices among the names of signals.
+const _chance = "chance";
+
+/// Writes the name of every signal that is read from now on, for [slide], [into]
+/// this set, until [stopNotingReads].
+void startNotingReads(int slide, {required Set<String> into}) {
+  Signals.debugOnRead = (signal) => into.add(signal.nameOn(slide));
+  debugOnRandom = () => into.add(_chance);
+}
+
+/// Ends what [startNotingReads] began.
+void stopNotingReads() {
+  Signals.debugOnRead = null;
+  debugOnRandom = null;
+}
+
 /// The name of a signal in what `presentor check` remembers.
 extension SignalInStamps on Signal {
-  /// What a stamp calls this signal by. Signals of one name count as one.
-  String get nameInStamps => debugLabel ?? "a signal without a name";
+  /// What a stamp of [slide] calls this signal by. Signals of one name count as
+  /// one. That of a page says how far the page is from the slide, as its number
+  /// moves on when a slide is put before it.
+  String nameOn(int slide) {
+    final name = debugLabel ?? "a signal without a name";
+    return name.replaceFirstMapped(
+      _ofPage,
+      (found) => "page ${int.parse(found[1]!) - 1 - slide}",
+    );
+  }
+
+  static final _ofPage = RegExp(r"^slide (\d+)(?=_|$)");
 }
 
 extension on SignalData {

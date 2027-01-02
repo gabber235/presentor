@@ -19,6 +19,7 @@ import "package:presentor_timing/presentor_timing.dart";
 /// as different.
 class TalkInputs {
   const TalkInputs._({
+    required this.deck,
     required this.code,
     required this.shared,
     required this.settings,
@@ -79,6 +80,7 @@ class TalkInputs {
     }
     final library = File(folder.libraryFile);
     return TalkInputs._(
+      deck: talk.deck,
       code: code,
       shared: shared,
       read: read,
@@ -107,10 +109,18 @@ class TalkInputs {
     final digest = "${md5.convert(bytes)}";
     if (target == null) return (digest: digest, code: null, stat: stat);
     final source = utf8.decode(bytes, allowMalformed: true);
-    final uses = directiveUris(source)?.map(target).nonNulls.toSet();
+    final uris = directiveUris(source);
+    final names = {
+      for (final uri in uris ?? const <String>[]) uri: ?target(uri),
+    };
     return (
       digest: digest,
-      code: CodeFile.read(source, digest: digest, uses: uses),
+      code: CodeFile.read(
+        source,
+        digest: digest,
+        uses: uris == null ? null : names.values.toSet(),
+        names: names,
+      ),
       stat: stat,
     );
   }
@@ -128,6 +138,9 @@ class TalkInputs {
     "presentor_timing",
     "presentor_studio",
   };
+
+  /// The name of the talk's `Deck` in its code.
+  final String deck;
 
   /// Every Dart file, by its package and its place in it.
   final Map<String, CodeFile> code;
@@ -150,6 +163,7 @@ class TalkInputs {
 
   /// The inputs as JSON, for the side that knows the slides.
   Map<String, Object?> toJson() => {
+    "deck": deck,
     "code": {for (final file in code.entries) file.key: file.value.toJson()},
     "shared": shared,
   };
