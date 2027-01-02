@@ -232,6 +232,52 @@ jobs:
         run: dart test test/file_lock_test.dart
         working-directory: packages/presentor_timing
 
+  # `presentor deck` with 3D in a new talks folder: on the graphics card of the
+  # Mac and the one Windows makes up, and without a card on Linux.
+  deck-3d:
+    name: 3D pictures (${{ matrix.platform }})
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-latest
+            tools: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          - platform: macos
+            os: macos-latest
+            tools: brew install ffmpeg
+            card: card
+          - platform: windows
+            os: windows-latest
+            tools: choco install ffmpeg --no-progress -y
+            card: card
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter-pinned
+      - run: ${{ matrix.tools }}
+      - run: flutter pub get --enforce-lockfile
+      - name: Draw pictures and a film
+        timeout-minutes: 25
+        run: dart run tool/check_deck_3d.dart build/deck_check ${{ matrix.card }}
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deck-3d-${{ matrix.platform }}
+          path: |
+            build/deck_check/*.png
+            build/deck_check/*.mp4
+            build/deck_check/talks/build/deck/**/*.log
+            build/deck_check/talks/launcher/build/deck_app/*.log
+          if-no-files-found: ignore
+
   desktop:
     name: talk app (${{ matrix.platform }})
     needs: plan
