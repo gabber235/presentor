@@ -58,7 +58,7 @@ extension DeckCheck on DeckSession {
       for (final stage in stages)
         if (reasons[stage.name] != null) stage,
     ];
-    final seen = await _lookAt(looked, stamps, pictures);
+    final seen = await _lookAt(looked, pictures);
     if (seen == null) return null;
 
     final words = await stageWords();
@@ -88,7 +88,7 @@ extension DeckCheck on DeckSession {
             "slide": stage.asked.slide + 1,
             "why": ?reasons[stage.name],
             "isDifferent": different.contains(stage),
-            "seen": ?seen[stage.name]?.toJson(),
+            "seen": ?_stamped(seen[stage.name], stage, stamps)?.toJson(),
           },
       ],
       "names": [for (final stage in _all) stage.name],
@@ -102,6 +102,16 @@ extension DeckCheck on DeckSession {
       "timeline": timelineJson(),
     });
   }
+
+  /// [seen] with what stands for all that [stage] is made of.
+  SeenStage? _stamped(
+    SeenStage? seen,
+    _CheckedStage stage,
+    StageStamps? stamps,
+  ) => seen?._stampedWith(
+    stamps?.of(stage.asked.slide, stage.asked.stage, reads: seen.reads) ??
+        const {},
+  );
 
   static File? _picture(Directory pictures, String? name) {
     if (name == null) return null;
@@ -202,7 +212,7 @@ extension DeckCheck on DeckSession {
     final now = stamps.of(
       stage.asked.slide,
       stage.asked.stage,
-      isDeep: before.isDeep,
+      reads: before.reads,
     );
     for (final MapEntry(:key, value: words) in StageStamps.words.entries) {
       if (before.stamp[key] == now[key]) continue;
@@ -264,7 +274,6 @@ extension DeckCheck on DeckSession {
   /// seen of each, or null when another worker leads.
   Future<Map<String, SeenStage>?> _lookAt(
     List<_CheckedStage> stages,
-    StageStamps? stamps,
     Directory pictures,
   ) async {
     final items = [
@@ -297,7 +306,6 @@ extension DeckCheck on DeckSession {
       var ahead = 0;
       final result = await _see(
         item,
-        stamps,
         pictures,
         onFrame: () {
           ahead++;
@@ -333,8 +341,22 @@ extension DeckCheck on DeckSession {
   /// the first theme every frame of its motion.
   Future<SeenStage> _see(
     _Item item,
-    StageStamps? stamps,
     Directory pictures, {
+    required void Function() onFrame,
+  }) async {
+    final reads = <String>{};
+    Signals.debugOnRead = (signal) => reads.add(signal.nameInStamps);
+    try {
+      return await _seeReading(item, pictures, reads, onFrame: onFrame);
+    } finally {
+      Signals.debugOnRead = null;
+    }
+  }
+
+  Future<SeenStage> _seeReading(
+    _Item item,
+    Directory pictures,
+    Set<String> reads, {
     required void Function() onFrame,
   }) async {
     final _Item(:stage, :theme) = item;
@@ -414,13 +436,14 @@ extension DeckCheck on DeckSession {
     if (!file.existsSync()) file.replaceWithBytes(png);
     began.stop();
     return SeenStage(
-      stamp: stamps?.of(slide, index, isDeep: isDeep) ?? const {},
+      stamp: const {},
       at: DateTime.now(),
       looks: {theme.name: look},
       pictures: {theme.name: name},
       findings: findings,
       motion: motion,
       undrawn: undrawn,
+      reads: isDeep ? null : reads,
       isDeep: isDeep,
     );
   }
@@ -541,6 +564,18 @@ class _Digest {
 }
 
 extension on SeenStage {
+  SeenStage _stampedWith(Map<String, String> stamp) => SeenStage(
+    stamp: stamp,
+    at: at,
+    looks: looks,
+    pictures: pictures,
+    findings: findings,
+    motion: motion,
+    undrawn: undrawn,
+    reads: reads,
+    isDeep: isDeep,
+  );
+
   /// This with what [other] saw in another theme. What both found is told once.
   SeenStage _with(SeenStage other) {
     String textOf(CheckFinding finding) =>
@@ -560,6 +595,10 @@ extension on SeenStage {
       ],
       motion: motion ?? other.motion,
       undrawn: undrawn ?? other.undrawn,
+      reads: switch ((reads, other.reads)) {
+        (final mine?, final theirs?) => {...mine, ...theirs},
+        _ => null,
+      },
       isDeep: isDeep || other.isDeep,
     );
   }

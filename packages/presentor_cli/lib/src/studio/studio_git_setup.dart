@@ -185,13 +185,13 @@ List<GitRequirement> _sync(
     if (requirement.byHandIn(root) == null) requirement..writeIn(root),
 ];
 
-/// One thing a talks folder's git checkout needs, which doctor checks
+/// One thing a talks folder's git checkout needs, which `presentor check` checks
 /// ([metIn]) and `presentor setup sync` writes ([writeIn]), or which the
 /// presenter does by hand ([byHandIn]).
 sealed class GitRequirement {
   const GitRequirement();
 
-  /// What it is, as doctor names it when it is missing, such as
+  /// What it is, as `presentor check` names it when it is missing, such as
   /// `.gitignore: studio.db-journal`.
   String get line;
 
@@ -325,7 +325,7 @@ class LfsPushHook extends GitRequirement {
     return "The pre-push hook ${hook.path} is the folder's own: add the line "
         "$run to it, so that it gets the refs git gives the hook on its "
         "input (git lfs update --manual shows it), then run presentor "
-        "doctor again.";
+        "check again.";
   }
 
   @override

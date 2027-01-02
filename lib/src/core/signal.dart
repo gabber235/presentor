@@ -560,6 +560,11 @@ class Signals {
   /// of its code.
   Signals({Overrides overrides = Overrides.none}) : _overrides = overrides;
 
+  /// Called with every signal whose value is asked for, in any [Signals], for
+  /// a tool that tells what a slide depends on. A signal that is only written
+  /// counts too.
+  static void Function(Signal signal)? debugOnRead;
+
   /// The values from outside the code the deck plays these signals with:
   /// its knobs and the times of its stages, beats and marks, by key.
   Overrides get overrides => _overrides;
@@ -644,6 +649,7 @@ class Signals {
   /// This is the signal's own value, without the bindings that lie over it;
   /// [read] gives the value it shows.
   SignalData<T> signalData<T>(Signal<T> signal) {
+    debugOnRead?.call(signal);
     final known = _signals[signal];
     if (known != null) return _typed(signal, known);
 
@@ -1072,8 +1078,9 @@ class Signals {
   T read<T>(Signal<T> signal) {
     if (_change != null) _refresh(signal);
     final layer = _topLayer(signal);
-    if (layer != null) return layer._value as T;
-    return signalData(signal).value;
+    if (layer == null) return signalData(signal).value;
+    debugOnRead?.call(signal);
+    return layer._value as T;
   }
 
   /// Whether what [signal] shows is worked out from [other] at this moment,

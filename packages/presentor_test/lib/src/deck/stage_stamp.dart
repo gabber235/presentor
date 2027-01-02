@@ -2,6 +2,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:crypto/crypto.dart";
+import "package:flutter/painting.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_test/src/deck/deck_session.dart";
@@ -48,12 +49,6 @@ class StageStamps {
     for (final file in shared.entries) "${file.key} ${file.value}",
   ]);
 
-  late final _knobs = [
-    for (final MapEntry(key: cell, :value)
-        in session.deck.playedOverrides.cells.entries)
-      if (cell.setting == StudioSetting.knob) "${cell.key}=$value",
-  ]..sort();
-
   /// The parts of a stamp, each with how a report says that it changed.
   static const words = {
     "code": "its code",
@@ -62,43 +57,110 @@ class StageStamps {
     "start": "what the slides before it leave behind",
   };
 
-  /// The stamp of [stage] of [slide]. One that [isDeep] shows what no stamp
-  /// stands for, so all code counts as its own.
-  Map<String, String> of(int slide, int stage, {required bool isDeep}) {
-    final files = isDeep
-        ? null
-        : _code.of(_classOf(session.deck.slides[slide]));
-    final start = _start(slide);
+  /// The stamp of [stage] of [slide], which [reads] the signals of these names.
+  /// Without them it may show anything, so all there is counts as its own.
+  Map<String, String> of(int slide, int stage, {required Set<String>? reads}) {
+    final start = _start(slide, reads);
     return {
-      "code": files == null || start.isOpaque
-          ? _everyFile
-          : _digest([
-              for (final file in files.toList()..sort())
-                "$file ${_code.files[file]!.digest}",
-            ]),
+      "code": reads == null ? _everyFile : _codeOf(slide),
       "shared": _shared,
-      "settings": _digest([
-        ..._knobs,
-        for (final stage in session.filmed.slides[slide].stages.take(stage + 1))
-          ..._timesOf(stage),
+      "settings": _settings(slide, stage, reads),
+      "start": _digest([
+        ...start.values,
+        for (final earlier in start.from) _whole(earlier),
+        // The page before turns away in the first stage and is gone after it.
+        if (stage == 0)
+          for (final page in start.pages) _codeOf(page),
       ]),
-      "start": start.digest,
     };
   }
 
-  final _starts = <int, ({String digest, bool isOpaque})>{};
+  String _codeOf(int slide) =>
+      switch (_code.of(_classOf(session.deck.slides[slide]))) {
+        null => _everyFile,
+        final parts => _digest(parts),
+      };
 
-  /// What [slide] starts from: every value the slides before it leave.
-  ({String digest, bool isOpaque}) _start(int slide) => _starts[slide] ??= () {
-    final values = [
-      for (final data in session.play.worldAt(slide).values)
-        "${data.debugLabel}=${data.value}",
-    ]..sort();
-    return (digest: _digest(values), isOpaque: values.any(_opaque.hasMatch));
+  String _settings(int slide, int stage, Set<String>? reads) => _digest([
+    for (final MapEntry(key: cell, :value)
+        in session.deck.playedOverrides.cells.entries)
+      if (cell.setting == StudioSetting.knob &&
+          (reads == null || reads.contains(cell.key)))
+        "${cell.key}=$value",
+    for (final stage in session.filmed.slides[slide].stages.take(stage + 1))
+      ..._timesOf(stage),
+  ]);
+
+  final _wholes = <int, String>{};
+
+  /// What stands for all that decides what [slide] leaves behind.
+  String _whole(int slide) => _wholes[slide] ??= () {
+    final start = _start(slide, null);
+    return _digest([
+      _codeOf(slide),
+      _settings(slide, session.play.stageCount(slide), null),
+      ...start.values,
+      for (final earlier in start.from) _whole(earlier),
+    ]);
   }();
 
-  /// A value whose text says nothing of what it holds.
-  static final _opaque = RegExp("Instance of '|Closure");
+  /// What [slide] starts from of the signals it [reads], or of all without
+  /// them: the values that can be written down, the earlier slides that decide
+  /// what the others hold, and the slides whose pages are still on stage.
+  ({List<String> values, List<int> from, List<int> pages}) _start(
+    int slide,
+    Set<String>? reads,
+  ) {
+    final values = <String>[];
+    final from = <int>{};
+    final pages = <int>[];
+    final defaults = Signals(overrides: session.play.overrides);
+    for (final MapEntry(key: signal, value: data)
+        in session.play.worldAt(slide).entries) {
+      final name = signal.nameInStamps;
+      if (reads != null && !reads.contains(name)) continue;
+      if (data.value case Cast(:final actors)) {
+        values.add("$name=${[for (final actor in actors) actor.name]}");
+        for (final actor in actors) {
+          if (actor is SlidePage) {
+            pages.add(actor.index);
+            continue;
+          }
+          bool isThere(SignalData data) => (data.value as Cast).contains(actor);
+          from.add(_makerOf(signal, slide, isThere));
+        }
+        continue;
+      }
+      final text = _inWords(data.value);
+      values.add("$name=${text ?? data.value.runtimeType}");
+      final atFirst = defaults.initialData(signal);
+      if (text == null && !identical(data.value, atFirst.value)) {
+        from.add(_makerOf(signal, slide, (data) => data.value));
+      }
+      if (data is ReactiveSignalData && !identical(data._rule, atFirst._rule)) {
+        from.add(_makerOf(signal, slide, (data) => data._rule));
+      }
+    }
+    return (values: values..sort(), from: from.toList()..sort(), pages: pages);
+  }
+
+  /// The last slide before [slide] that gave [signal] the [part] it starts with.
+  int _makerOf(
+    Signal signal,
+    int slide,
+    Object? Function(SignalData data) part,
+  ) {
+    Object? at(int slide) => switch (session.play.worldAt(slide)[signal]) {
+      null => null,
+      final data => part(data),
+    };
+    final now = at(slide);
+    var earlier = slide - 1;
+    while (earlier > 0 && identical(at(earlier), now)) {
+      earlier--;
+    }
+    return earlier;
+  }
 
   static Iterable<String> _timesOf(TimelineStage stage) => [
     "${stage.key} ${stage.length} ${stage.rests} ${stage.speed}",
@@ -116,4 +178,45 @@ class StageStamps {
 
   static String _digest(Iterable<String> parts) =>
       "${md5.convert(utf8.encode(parts.join("\n")))}";
+}
+
+/// The name of a signal in what `presentor check` remembers.
+extension SignalInStamps on Signal {
+  /// What a stamp calls this signal by. Signals of one name count as one.
+  String get nameInStamps => debugLabel ?? "a signal without a name";
+}
+
+extension on SignalData {
+  /// What works its value out, or null when nothing does.
+  Object? get _rule => switch (this) {
+    ConstantSignalData() => null,
+    DerivedSignalData(:final derive) => derive,
+    ComputedSignalData(:final compute) => compute,
+  };
+}
+
+/// All of [value] in words, or null when words may leave something out.
+String? _inWords(Object? value) => switch (value) {
+  null => "null",
+  num() => "${value.runtimeType} $value",
+  bool() => "$value",
+  String() => jsonEncode(value),
+  Duration() => "${value.inMicroseconds} us",
+  Enum() => "${value.runtimeType}.${value.name}",
+  Offset() => "Offset ${value.dx} ${value.dy}",
+  Size() => "Size ${value.width} ${value.height}",
+  Rect() => "Rect ${value.left} ${value.top} ${value.right} ${value.bottom}",
+  Alignment() => "Alignment ${value.x} ${value.y}",
+  Color() when value.runtimeType == Color =>
+    "Color ${value.a} ${value.r} ${value.g} ${value.b} ${value.colorSpace}",
+  Map() => _listInWords([
+    for (final MapEntry(:key, :value) in value.entries) ...[key, value],
+  ]),
+  List() || Set() => _listInWords(value as Iterable),
+  _ => null,
+};
+
+String? _listInWords(Iterable<Object?> values) {
+  final texts = [for (final value in values) _inWords(value)];
+  return texts.contains(null) ? null : "$texts";
 }

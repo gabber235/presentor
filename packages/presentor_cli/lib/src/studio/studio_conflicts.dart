@@ -214,18 +214,6 @@ extension StudioConflictCommands on StudioConflict {
     ];
     return "${_presentor(rest)} && ${pin(side[sound.columnName])}";
   }
-
-  /// This conflict, its [commands] and what the file with [rows] holds there
-  /// now as JSON.
-  Map<String, Object?> toJsonWith(ConflictCommands commands, StudioRows rows) =>
-      {
-        ...toJson(),
-        "now": heldIn(rows),
-        "label": label,
-        "takeTheirs": commands.takeTheirs ?? commands.replaceFile,
-        "keepOurs": commands.keepOurs,
-        if (more.isNotEmpty) "takeMore": commands.takeMore,
-      };
 }
 
 String _presentor(List<String> words) =>
@@ -398,7 +386,8 @@ extension StudioConflictReport on List<PrintedConflict> {
     out
       ..writeln(
         "Choose in Studio or run the command for the version you want. "
-        "`${_presentor(["check", talk])}` fails while choices remain.",
+        "`${shellCommand(["presentor", "check", talk])}` fails while choices "
+        "remain.",
       )
       ..writeln("Review the file before you finish the Git operation.")
       ..writeln(

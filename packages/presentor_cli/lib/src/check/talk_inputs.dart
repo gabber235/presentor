@@ -3,7 +3,7 @@ import "dart:io";
 
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
-import "package:presentor_cli/src/check/slide_code.dart";
+import "package:presentor_cli/src/check/code_file.dart";
 import "package:presentor_cli/src/dart_directives.dart";
 import "package:presentor_cli/src/studio/studio_files.dart";
 import "package:presentor_cli/src/talks_folder.dart";

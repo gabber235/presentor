@@ -129,17 +129,17 @@ extension StudioFindings on StudioFolder {
               "${shellCommand(["presentor", "studio", "unset", id, ...lost])}",
         ),
       if (conflicts.isNotEmpty)
-        problem("settings: a merge left choices to make:", [
-          conflicts
-              .reportIn(
-                id,
-                p.relative(talk.studioFile),
-                GitMeeting.of(talk.package.path),
-                rows: store.rows,
-              )
-              .trimRight()
-              .replaceAll("\n", "\n  "),
-        ]),
+        CheckFinding(
+          CheckLevel.problem,
+          place: id,
+          message: "settings: a merge left choices to make:",
+          commands: conflicts.reportIn(
+            id,
+            p.relative(talk.studioFile),
+            GitMeeting.of(talk.package.path),
+            rows: store.rows,
+          ),
+        ),
       if (unplayed.isNotEmpty)
         CheckFinding(
           CheckLevel.look,

@@ -73,6 +73,16 @@ Map<String, Object?> _settingRow(StudioSetting setting, String key, int value) {
 }
 
 /// What a play of the talk reaches, as a headless run reports it.
+/// What looking at the talk reports when nothing is wrong but its studio file.
+const _checked = {
+  "names": <Object?>[],
+  "places": <String, Object?>{},
+  "stages": <Object?>[],
+  "words": <Object?>[],
+  "sheets": <Object?>[],
+  "timeline": {..._timeline, "namedSounds": <Object?>[]},
+};
+
 const _timeline = {
   "slides": [
     {
@@ -295,32 +305,42 @@ void main() {
         final open = _kinds[kind]!.open;
         final now = open.heldIn(rowsIn(folder));
         final shown = await presentor.paste(
-          "presentor studio show my_talk --json",
+          "presentor check my_talk",
           folder: folder,
-          report: _timeline,
+          report: _checked,
         );
-        expect(shown.exitCode, 0, reason: "${shown.stderr}");
-        final json =
-            ((jsonDecode(shown.stdout as String) as Map)["conflicts"] as List)
-                    .single
-                as Map;
-        final text = await presentor.paste(
-          "presentor studio show my_talk",
-          folder: folder,
-          report: _timeline,
+        expect(
+          shown.exitCode,
+          1,
+          reason: "a choice that is left is a problem\n${shown.stderr}",
         );
-        final lines = LineSplitter.split(text.stdout as String).toList();
-        final labelled = {
-          for (final (at, line) in lines.indexed)
-            if (line.startsWith("    ") && at > 0) lines[at - 1].trim(): line,
-        };
+        final said = shown.stdout as String;
+        String? commandOf(String label) {
+          final start = "\n  $label\n    ";
+          final at = said.indexOf(start);
+          if (at < 0) return null;
+          final after = said.substring(at + start.length);
+          final end = after.indexOf(RegExp("\n(?:  (?:Use|Replace|Keep) |\n)"));
+          final next = after.substring(0, end);
+          return next.startsWith(RegExp("presentor|git")) ? next : null;
+        }
+
+        final keep = commandOf("Keep current version");
         final commands = <(String, String?, Object?)>[
-          ("theirs", json["takeTheirs"] as String?, open.theirs),
-          ("ours", json["keepOurs"] as String?, open.ours),
-          for (final (at, take) in [...?(json["takeMore"] as List?)].indexed)
-            ("version ${at + 3}", take as String?, open.more[at]),
-          if (labelled["Keep current version"] case final keep?)
-            ("the current version", keep.trim(), now),
+          (
+            "theirs",
+            commandOf("Use theirs") ??
+                commandOf("Replace the entire file with theirs"),
+            open.theirs,
+          ),
+          (
+            "ours",
+            said.contains("\n  Use ours\n") ? commandOf("Use ours") : keep,
+            open.ours,
+          ),
+          for (final (at, side) in open.more.indexed)
+            ("version ${at + 3}", commandOf("Use ${open.show(side)}"), side),
+          if (keep != null) ("the current version", keep, now),
         ];
         await Future.wait([
           for (final (at, (version, command, side)) in commands.indexed)

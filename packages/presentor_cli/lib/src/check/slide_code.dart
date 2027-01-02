@@ -1,137 +1,39 @@
-/// A Dart file a talk can be made of.
-class CodeFile {
-  /// A file that [uses] others, or null where that cannot be told, and that
-  /// declares [names] for them.
-  const CodeFile({
-    required this.digest,
-    required this.uses,
-    required this.types,
-    required this.names,
-    required this.words,
-    required this.isPart,
-  });
+import "package:presentor_cli/src/check/code_file.dart";
 
-  /// Reads the file with the text [source], which has the [digest] and [uses]
-  /// other files.
-  factory CodeFile.read(
-    String source, {
-    required String digest,
-    required Set<String>? uses,
-  }) {
-    final types = <String>{};
-    final names = <String>{};
-    for (final line in source.split("\n")) {
-      if (line.isEmpty || !_declares.hasMatch(line)) continue;
-      if (_type.firstMatch(line) case final match?) {
-        types.add(match[1]!);
-        continue;
-      }
-      if (_extension.firstMatch(line) case final match?) {
-        final name = match[1]!;
-        if (name != "on" && !name.startsWith("_")) names.add(anything);
-        continue;
-      }
-      names.addAll(_named(line));
-    }
-    return CodeFile(
-      digest: digest,
-      uses: uses,
-      types: types,
-      names: names,
-      words: {
-        for (final word in _word.allMatches(source.replaceAll(_comment, "")))
-          word[0]!,
-      },
-      isPart: _partOf.hasMatch(source),
-    );
-  }
-
-  /// Reads what [toJson] wrote.
-  factory CodeFile.fromJson(Map<String, Object?> json) {
-    Set<String> read(String key) => (json[key]! as List).cast<String>().toSet();
-    return CodeFile(
-      digest: json["digest"]! as String,
-      uses: json["uses"] == null ? null : read("uses"),
-      types: read("types"),
-      names: read("names"),
-      words: read("words"),
-      isPart: json["isPart"]! as bool,
-    );
-  }
-
-  static final _declares = RegExp(r"^(?!import\b|export\b|part\b|library\b)\w");
-  static final _type = RegExp(
-    "^(?:(?:abstract|base|final|sealed|interface|mixin) )*"
-    r"(?:class|enum|mixin|typedef|extension type(?: const)?) (\w+)",
-  );
-  static final _extension = RegExp(r"^extension (\w+)");
-  static final _word = RegExp(r"\w+");
-  static final _comment = RegExp("//.*");
-  static final _partOf = RegExp(r"^part of\b", multiLine: true);
-  static final _end = RegExp("[=;({]");
-  static final _generics = RegExp(r"<[^>]*>\s*$");
-
-  /// The name a line that starts a declaration gives, or every word of it where
-  /// the line ends before that.
-  static Iterable<String> _named(String line) {
-    final end = line.indexOf(_end);
-    if (end < 0) return [for (final word in _word.allMatches(line)) word[0]!];
-    final before = line
-        .substring(0, end)
-        .trimRight()
-        .replaceFirst(_generics, "");
-    final words = _word.allMatches(before);
-    return words.isEmpty ? const [] : [words.last[0]!];
-  }
-
-  /// A name that may be any: that of a file with an extension others can use,
-  /// whose members they call without naming it.
-  static const anything = "*";
-
-  /// What stands for the text of the file.
-  final String digest;
-
-  /// The files it imports, exports or has as parts, or null where that cannot
-  /// be told.
-  final Set<String>? uses;
-
-  /// The classes and other types it declares.
-  final Set<String> types;
-
-  /// The functions, values and extensions it declares.
-  final Set<String> names;
-
-  /// Every word in it outside comments.
-  final Set<String> words;
-
-  /// Whether it is a part of another file.
-  final bool isPart;
-
-  /// The file as JSON.
-  Map<String, Object?> toJson() => {
-    "digest": digest,
-    "uses": uses?.toList(),
-    "types": types.toList(),
-    "names": names.toList(),
-    "words": words.toList(),
-    "isPart": isPart,
-  };
-}
-
-/// Which files of a talk each of its slides can be made of.
+/// Which code of a talk each of its slides can be made of.
 ///
-/// A slide can be made of every file its own file reaches, of every file that
-/// reaches it, since that may build it in another way, and of everything else
-/// those use, such as the theme of the deck. What cannot be told belongs to
-/// every slide.
+/// A slide can be made of everything its class names, and what that names in
+/// turn, of the code that builds the slides, such as the deck with its theme,
+/// and of every slide that names it, since that may build it in another way.
+/// What cannot be told belongs to every slide.
 class SlideCode {
-  /// The code of a talk whose slides have the classes [slides].
-  SlideCode(this.files, Iterable<String> slides) : _slides = slides.toSet();
+  /// The code in [files], by name, of a talk whose slides have the classes
+  /// [slides].
+  SlideCode(this.files, Iterable<String> slides) {
+    for (final MapEntry(key: name, value: file) in files.entries) {
+      for (final declaration in file.declarations) {
+        final part = _Part(name, declaration);
+        _parts.add(part);
+        for (final called in declaration.names) {
+          (_byName[called] ??= []).add(part);
+        }
+      }
+    }
+    for (final slide in slides) {
+      final found = [
+        for (final part in _byName[slide] ?? const <_Part>[])
+          if (part.declaration.type == slide) part,
+      ];
+      if (found.length == 1) _slides[slide] = found.single;
+    }
+  }
 
   /// Every file by its name.
   final Map<String, CodeFile> files;
 
-  final Set<String> _slides;
+  final _parts = <_Part>[];
+  final _byName = <String, List<_Part>>{};
+  final _slides = <String, _Part>{};
 
   late final Map<String, Set<String>> _uses = () {
     final uses = {
@@ -152,7 +54,7 @@ class SlideCode {
   final _reached = <String, Set<String>>{};
 
   /// Every file [name] reaches, itself included.
-  Set<String> reachedFrom(String name) => _reached[name] ??= () {
+  Set<String> _reachedFrom(String name) => _reached[name] ??= () {
     final found = <String>{};
     final open = [name];
     while (open.isNotEmpty) {
@@ -162,58 +64,79 @@ class SlideCode {
     return found;
   }();
 
-  /// The one file that declares the class [slide], or null when none or several
-  /// do.
-  String? fileOf(String slide) {
-    final found = [
-      for (final file in files.entries)
-        if (file.value.types.contains(slide)) file.key,
-    ];
-    return found.length == 1 ? found.single : null;
-  }
+  final _named = <_Part, Set<_Part>>{};
 
-  late final Set<String> _slideFiles = {
-    for (final slide in _slides) ?fileOf(slide),
-  };
-
-  /// The files that can build a slide: those that reach one and hold none.
-  late final Set<String> _builders = {
-    for (final name in files.keys)
-      if (!_slideFiles.contains(name) &&
-          reachedFrom(name).any(_slideFiles.contains))
-        name,
-  };
-
-  /// The files every slide can be made of.
-  late final Set<String> _everywhere = {
-    for (final file in files.entries)
-      if (file.value.uses == null) file.key,
-    for (final builder in _builders) ...[
-      builder,
-      for (final used in _uses[builder]!)
-        if (!_builders.contains(used) && !_slideFiles.contains(used))
-          ...reachedFrom(used),
-      for (final slide in _slideFiles)
-        if (_lends(files[slide]!, files[builder]!)) ...reachedFrom(slide),
-    ],
-  };
-
-  /// Whether [builder] can take more from [slide] than its slides.
-  bool _lends(CodeFile slide, CodeFile builder) =>
-      slide.names.contains(CodeFile.anything) ||
-      slide.names.any(builder.words.contains) ||
-      slide.types.difference(_slides).any(builder.words.contains);
-
-  /// The files the slide of the class [slide] can be made of, or null when that
-  /// cannot be told.
-  Set<String>? of(String slide) {
-    final own = fileOf(slide);
-    if (own == null) return null;
+  /// What [part] can name.
+  Set<_Part> _namedBy(_Part part) => _named[part] ??= () {
+    final reached = _reachedFrom(part.file);
     return {
-      ...reachedFrom(own),
-      ..._everywhere,
-      for (final name in files.keys)
-        if (reachedFrom(name).contains(own)) name,
+      for (final word in {...part.declaration.words, Declaration.anything})
+        for (final other in _byName[word] ?? const <_Part>[])
+          if (other != part && reached.contains(other.file)) other,
     };
+  }();
+
+  /// [parts] and all they can name, and what that can name in turn, without
+  /// [aside].
+  Set<_Part> _madeOf(Iterable<_Part> parts, {Set<_Part> aside = const {}}) {
+    final found = <_Part>{};
+    final open = [...parts];
+    while (open.isNotEmpty) {
+      final next = open.removeLast();
+      if (aside.contains(next) || !found.add(next)) continue;
+      open.addAll(_namedBy(next));
+    }
+    return found;
   }
+
+  /// What can name [parts], directly or through others, themselves included.
+  Set<_Part> _above(Iterable<_Part> parts) {
+    final found = <_Part>{};
+    final open = [...parts];
+    while (open.isNotEmpty) {
+      final next = open.removeLast();
+      if (found.add(next)) open.addAll(_users[next] ?? const []);
+    }
+    return found;
+  }
+
+  late final Map<_Part, Set<_Part>> _users = () {
+    final users = <_Part, Set<_Part>>{};
+    for (final part in _parts) {
+      for (final used in _namedBy(part)) {
+        (users[used] ??= {}).add(part);
+      }
+    }
+    return users;
+  }();
+
+  /// What every slide can be made of.
+  late final Set<_Part> _everywhere = () {
+    final slides = _slides.values.toSet();
+    return {
+      for (final part in _parts)
+        if (files[part.file]!.uses == null) part,
+      ..._madeOf(_above(slides).difference(slides), aside: slides),
+    };
+  }();
+
+  /// What stands for each declaration the slide of the class [slide] can be
+  /// made of, or null when that cannot be told.
+  List<String>? of(String slide) {
+    final own = _slides[slide];
+    if (own == null) return null;
+    final builders = _above([own]).intersection(_slides.values.toSet());
+    return [
+      for (final part in {..._madeOf(builders), ..._everywhere})
+        "${part.file} ${part.declaration.digest}",
+    ]..sort();
+  }
+}
+
+/// A declaration in a file of the talk.
+class _Part {
+  const _Part(this.file, this.declaration);
+
+  final String file;
+  final Declaration declaration;
 }

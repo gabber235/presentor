@@ -271,6 +271,7 @@ class _Look {
   String _checked(Duration took, {required bool hasProblems}) {
     final seconds = (took.inMilliseconds / 1000).ceil();
     final end = hasProblems ? "." : ": no problems.";
+    if (names.isEmpty) return "It has no slides to look at$end";
     if (seen.isEmpty) {
       return "Nothing changed since ${memory!.at!.short}, so none of "
           "${names.length.stages} was looked at, in $seconds s$end";

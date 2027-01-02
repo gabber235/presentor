@@ -24,6 +24,7 @@ class CheckFinding {
     this.theme,
     this.time,
     this.fix,
+    this.commands,
   });
 
   /// Reads what [toJson] wrote.
@@ -35,6 +36,7 @@ class CheckFinding {
     theme: json["theme"] as String?,
     time: json["time"] as String?,
     fix: json["fix"] as String?,
+    commands: json["commands"] as String?,
   );
 
   /// How bad it is.
@@ -58,6 +60,10 @@ class CheckFinding {
   /// What to do about it, or null when the message says it all.
   final String? fix;
 
+  /// What there is to choose from with the command for each, or null. It is
+  /// printed as it is, since a text in a command can go over several lines.
+  final String? commands;
+
   /// This finding on a stage that is called [place] by now.
   CheckFinding movedTo(String place) => CheckFinding(
     level,
@@ -67,6 +73,7 @@ class CheckFinding {
     theme: theme,
     time: time,
     fix: fix,
+    commands: commands,
   );
 
   /// The finding as people read it. What was found before says [since] when.
@@ -82,6 +89,7 @@ class CheckFinding {
     if (fix case final fix?)
       for (final (index, line) in fix.split("\n").indexed)
         "         ${index == 0 ? "fix: " : "     "}$line",
+    if (commands case final commands?) ...["", commands.trimRight()],
   ].join("\n");
 
   /// The finding as JSON.
@@ -93,5 +101,6 @@ class CheckFinding {
     "theme": ?theme,
     "time": ?time,
     "fix": ?fix,
+    "commands": ?commands,
   };
 }

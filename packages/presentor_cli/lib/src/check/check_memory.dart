@@ -16,6 +16,7 @@ class SeenStage {
     required this.findings,
     this.motion,
     this.undrawn,
+    this.reads,
     this.isDeep = false,
   });
 
@@ -34,6 +35,7 @@ class SeenStage {
       final int seconds => Duration(seconds: seconds),
       _ => null,
     },
+    reads: (json["reads"] as List?)?.cast<String>().toSet(),
     isDeep: json["isDeep"] as bool? ?? false,
   );
 
@@ -59,6 +61,9 @@ class SeenStage {
   /// it: 3D without a graphics card.
   final Duration? undrawn;
 
+  /// The names of the signals it reads, or null when that cannot be told.
+  final Set<String>? reads;
+
   /// Whether it holds what gets ready by itself, such as 3D, whose look and
   /// motion nothing here stands for.
   final bool isDeep;
@@ -72,6 +77,7 @@ class SeenStage {
     "findings": [for (final finding in findings) finding.toJson()],
     "motion": ?motion,
     "undrawnSeconds": ?undrawn?.inSeconds,
+    "reads": ?reads?.toList(),
     if (isDeep) "isDeep": true,
   };
 }
@@ -97,7 +103,7 @@ class CheckMemory {
   static const _file = "memory.json";
 
   /// Counts up when what is remembered, or how it is looked at, changes.
-  static const _form = 1;
+  static const _form = 2;
 
   /// The folder of the results.
   final Directory folder;

@@ -671,7 +671,7 @@ void main() {
           RowEdit.cell(StudioSetting.hold.on("Intro/title"), 3.ms),
         ]).settlingIn(held.rows),
       );
-      expect(problems(), isEmpty, reason: "a settled conflict should be gone");
+      expect(choices(), isEmpty, reason: "a settled conflict should be gone");
     });
 
     test("warns about hard to read custom colours", () {

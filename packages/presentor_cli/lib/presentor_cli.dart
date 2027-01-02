@@ -6,6 +6,7 @@ library;
 
 export "src/check/check_finding.dart";
 export "src/check/check_memory.dart";
+export "src/check/code_file.dart";
 export "src/check/slide_code.dart";
 export "src/check/talk_inputs.dart";
 export "src/deck/deck_place.dart";
