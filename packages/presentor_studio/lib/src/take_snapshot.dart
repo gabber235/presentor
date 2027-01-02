@@ -119,6 +119,15 @@ String sourceStamp(String workspace, {required String talk}) {
   return sha256.convert(utf8.encode(said.join("\n"))).toString();
 }
 
+/// The files that go into an app from the package at [root]: its code, what its
+/// pubspec names, and what its build hook reads. What a build makes from these
+/// files does not count.
+Iterable<File> packageSources(String root) => _LocalPackage(
+  root,
+  base: root,
+  place: ".",
+)._sources.values.where((file) => !p.split(file.path).contains(_built));
+
 const _manifest = "snapshot.json";
 const _config = ".dart_tool/package_config.json";
 const _graph = ".dart_tool/package_graph.json";

@@ -1,7 +1,8 @@
 /// Makes a talks folder and draws a small slide with 3D there with `presentor
-/// deck`, as an agent does on this computer. It says what is wrong: a picture that is empty or differs the
-/// second time, a film without sound, an app that shows a window or comes to
-/// the front, or one that stays when it has to end.
+/// deck`, as an agent does on this computer. It says what is wrong: a picture
+/// that is empty or differs the second time, a second build, a film without
+/// sound, an app that shows a window or comes to the front, or one that stays
+/// when it has to end.
 ///
 ///     dart run tool/check_deck_3d.dart <folder for the pictures> [card]
 ///
@@ -85,7 +86,12 @@ Future<void> main(List<String> arguments) async {
   }
 
   Future<List<int>> picture(String name) async {
-    await deck(["shoot", "--sketch", sketch.path, "--at", "0.5"]);
+    final said = await deck([
+      ...["shoot", "--sketch", sketch.path, "--at", "0.5"],
+    ]);
+    if (name == "second" && said.contains("Building the app")) {
+      problems.add("The second picture built the app again.");
+    }
     final made = Directory("${talks.path}/build/deck/sketch/shoot");
     if (!made.existsSync()) return const [];
     final file = made
