@@ -1,6 +1,7 @@
 import "dart:convert";
 import "dart:io";
 
+import "package:path/path.dart" as p;
 import "package:presentor_cli/src/deck/graphics_card.dart";
 import "package:presentor_cli/src/deck/hidden_app.dart";
 import "package:presentor_cli/src/deck/kept_app.dart";
@@ -15,10 +16,13 @@ import "package:presentor_timing/presentor_timing.dart";
 Future<void> main(List<String> arguments) async {
   switch (arguments) {
     case ["deck", KeptApp.command, final folder]:
-      await KeptApp.keep(
-        Directory(folder),
-        find: ({onDesktop = true}) async => _AnyCard(isOfDesktop: onDesktop),
-        patience: 2.seconds,
+      await IOOverrides.runWithIOOverrides(
+        () => KeptApp.keep(
+          Directory(folder),
+          find: ({onDesktop = true}) async => _AnyCard(isOfDesktop: onDesktop),
+          patience: 2.seconds,
+        ),
+        _OldFiles(),
       );
     case ["run", final app, final code, final start, final end]:
       final built = BuiltApp.fromJson(jsonDecode(app) as Map<String, Object?>);
@@ -57,4 +61,18 @@ class _AnyCard implements GraphicsCard {
 
   @override
   Future<void> close() async {}
+}
+
+/// A disk on which a file whose text starts with `is dated` is as old as this
+/// program.
+final class _OldFiles extends IOOverrides {
+  @override
+  FileStat statSync(String path) {
+    final stat = super.statSync(path);
+    final isDated =
+        stat.type == FileSystemEntityType.file &&
+        p.basename(path) == "main.dart" &&
+        File(path).readAsStringSync().startsWith("is dated");
+    return isDated ? super.statSync(Platform.resolvedExecutable) : stat;
+  }
 }

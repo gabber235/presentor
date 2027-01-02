@@ -92,7 +92,9 @@ class HiddenApp {
     final made = _made();
     for (final old in _places) {
       final left = await KeptApp.closeAll(old);
-      if (left.drawing + left.stuck == 0) old._deleteIfFree();
+      if (left.drawing + left.stuck == 0 && KeptHome.clear(old)) {
+        old._deleteIfFree();
+      }
     }
     final after = [...read, ..._ofBuild()];
     final place = _placeFor(after);
@@ -283,17 +285,22 @@ class HiddenApp {
         ...folder._files.map((file) => file._line),
   ];
 
-  File get _packageConfig {
-    for (
-      var folder = launcher.path;
-      folder != p.dirname(folder);
-      folder = p.dirname(folder)
-    ) {
-      final config = File(p.join(folder, ".dart_tool", "package_config.json"));
-      if (config.existsSync()) return config;
-    }
-    throw const NoCard("the packages are not there yet; run pub get");
+  File get _packageConfig =>
+      _packageConfigOf(launcher.path) ??
+      (throw const NoCard("the packages are not there yet; run pub get"));
+}
+
+/// The list of the packages that the package in [launcher] uses.
+File? _packageConfigOf(String launcher) {
+  for (
+    var folder = launcher;
+    folder != p.dirname(folder);
+    folder = p.dirname(folder)
+  ) {
+    final config = File(p.join(folder, ".dart_tool", "package_config.json"));
+    if (config.existsSync()) return config;
   }
+  return null;
 }
 
 extension on File {
@@ -350,6 +357,15 @@ class BuiltApp {
   final String _program;
   final String _assets;
   final String _name;
+
+  /// Where pub put the packages that it downloaded for it, or null when its list
+  /// of packages does not say.
+  Directory? get cache => switch (jsonDecode(
+    _packageConfigOf(_launcher)?.readAsStringSync() ?? "{}",
+  )) {
+    {"pubCache": final String cache} => Directory.fromUri(Uri.parse(cache)),
+    _ => null,
+  };
 
   /// It as JSON, as [BuiltApp.fromJson] reads it.
   Map<String, Object?> toJson() => {

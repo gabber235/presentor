@@ -201,10 +201,11 @@ class KeptApp {
     final waited = Stopwatch()..start();
     await _ask({"do": "close"}, within: 10.seconds);
     leave();
-    while (_home.folder.existsSync()) {
+    while (_home.isThere) {
       if (waited.elapsed > 30.seconds) return false;
       await Future<void>.delayed(20.ms);
     }
+    _home.remove();
     return true;
   }
 
@@ -342,12 +343,13 @@ class _Keeper {
     }
   }
 
-  /// Starts the app once more, with nothing of what it was.
-  Future<void> _startAgain() => _starting = () async {
+  /// Starts the app once more for [code], with nothing of what it was.
+  Future<void> _startAgain(String code) => _starting = () async {
     if (_isOver.isCompleted) return;
     await _letGo();
     _code = null;
     await _start();
+    _home.code.writeAsStringSync(code);
   }();
 
   /// Talks with who comes in over [line], when that has the key. Who has not
@@ -437,14 +439,14 @@ class _Keeper {
     required File start,
     required File end,
   }) async {
+    _home.code.writeAsStringSync(code);
     if (_code case final known? when !((await known)?.isFollowed ?? false)) {
-      await _startAgain();
+      await _startAgain(code);
     }
-    final isFirst = _code == null;
-    var begun = await _begins(code, start);
-    if (!isFirst && begun == _Begun.not) {
-      await _startAgain();
-      begun = await _begins(code, start);
+    var begun = await _begins(start);
+    if (begun == _Begun.not && _noCard == null) {
+      await _startAgain(code);
+      begun = await _begins(start);
     }
     if (_noCard case final reason?) {
       return (succeeded: false, said: "Error: There is no app: $reason.");
@@ -465,10 +467,9 @@ class _Keeper {
     );
   }
 
-  /// Starts [code] in the app, which makes the file [start] then.
-  Future<_Begun> _begins(String code, File start) async {
+  /// Starts the code of the home in the app, which makes the file [start] then.
+  Future<_Begun> _begins(File start) async {
     final app = _app!;
-    _home.code.writeAsStringSync(code);
     final since = DateTime.now();
     if (!await app.restart()) {
       return app.hasEnded ? _Begun.not : _Begun.isWrong;
@@ -479,16 +480,20 @@ class _Keeper {
       if (app.hasEnded || waited.elapsed > _patience) return _Begun.not;
       await Future<void>.delayed(20.ms);
     }
-    _code = _codeOf(app, since: since);
+    _code = _codeOf(app, since: since, cache: _home.app.cache);
     return _Begun.runs;
   }
 }
 
-Future<RunningCode?> _codeOf(OpenApp app, {required DateTime since}) async {
+Future<RunningCode?> _codeOf(
+  OpenApp app, {
+  required DateTime since,
+  required Directory? cache,
+}) async {
   final service = app.service;
   if (service == null) return null;
   try {
-    return await RunningCode.of(service, since: since);
+    return await RunningCode.of(service, since: since, cache: cache);
   } on Object {
     return null;
   }

@@ -3,6 +3,7 @@ import "dart:io";
 import "dart:math";
 
 import "package:path/path.dart" as p;
+import "package:presentor_cli/src/deck/graphics_card.dart";
 import "package:presentor_cli/src/deck/hidden_app.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
@@ -21,9 +22,15 @@ class KeptHome {
   KeptHome(this.folder);
 
   /// Makes a home for an app of [built]. Nothing of it is left when that fails.
+  ///
+  /// Throws a [NoCard] when a link is in its place.
   factory KeptHome.make(BuiltApp built, {required Duration patience}) {
+    final all = _allIn(built.place);
+    if (FileSystemEntity.isLinkSync(all.path)) {
+      throw NoCard("${all.path} is a link, so the app cannot be kept there");
+    }
     final name = "$pid-${DateTime.now().microsecondsSinceEpoch}";
-    final home = KeptHome(Directory(p.join(built.place.path, _all, name)));
+    final home = KeptHome(Directory(p.join(all.path, name)));
     Directory? private;
     try {
       home.folder.createSync(recursive: true);
@@ -44,27 +51,46 @@ class KeptHome {
       );
       return home;
     } on Object {
-      private?._forget();
+      private?._forget(const [_port, _keys]);
       home.remove();
       rethrow;
     }
   }
 
-  /// The homes of the apps that run from [place].
+  /// The homes of the apps that run from [place], by the names that [make] gives
+  /// them. Whatever else is between them is not ours, and neither is what is
+  /// behind a link.
   static List<KeptHome> allIn(Directory place) {
-    final folder = Directory(p.join(place.path, _all));
-    if (!folder.existsSync()) return const [];
+    final folder = _allIn(place);
+    if (FileSystemEntity.isLinkSync(folder.path) || !folder.existsSync()) {
+      return const [];
+    }
     return [
       for (final home
           in folder.listSync(followLinks: false).whereType<Directory>())
-        KeptHome(home),
+        if (_name.hasMatch(p.basename(home.path))) KeptHome(home),
     ];
   }
+
+  /// Takes the folder for the homes out of [place]. False when something is
+  /// still in it, or when it is not ours.
+  static bool clear(Directory place) {
+    final folder = _allIn(place);
+    final type = FileSystemEntity.typeSync(folder.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return true;
+    return type == FileSystemEntityType.directory && folder._deleteIfEmpty();
+  }
+
+  static Directory _allIn(Directory place) =>
+      Directory(p.join(place.path, _all));
 
   /// Whether [folder], in the place of an app, is the one with the homes.
   static bool isAll(Directory folder) => p.basename(folder.path) == _all;
 
+  static final _name = RegExp(r"^\d+-\d{16,}$");
   static const _all = "open";
+  static const _code = "main.dart";
+  static const _life = "lock";
   static const _settings = "app.json";
   static const _keys = "keys.json";
   static const _port = "port";
@@ -80,9 +106,9 @@ class KeptHome {
   final Directory folder;
 
   /// The Dart file that the app runs.
-  File get code => File(p.join(folder.path, "main.dart"));
+  File get code => File(p.join(folder.path, _code));
 
-  File get _lock => File(p.join(folder.path, "lock"));
+  File get _lock => File(p.join(folder.path, _life));
 
   File get _about => File(p.join(folder.path, _settings));
 
@@ -147,14 +173,11 @@ class KeptHome {
     }
   }
 
-  /// Takes the home away, and its private folder.
+  /// Takes away what the home and its private folder hold of ours, and then each
+  /// of them when nothing else is in it.
   void remove() {
-    _private?._forget();
-    try {
-      folder.deleteSync(recursive: true);
-    } on FileSystemException {
-      return;
-    }
+    _private?._forget(const [_port, _keys]);
+    folder._forget(const [_code, _life, _settings]);
   }
 
   /// Where the home is, however one came there. It stays what it was once the
@@ -201,10 +224,10 @@ extension on Directory {
     p.join(path, _partOf(name)),
   )..writeAsStringSync(text)).renameSync(p.join(path, name));
 
-  /// Removes what a private folder holds, and then the folder when nothing else
-  /// is in it.
-  void _forget() {
-    for (final name in [KeptHome._port, KeptHome._keys]) {
+  /// Removes the files [names] in it, and then the folder when nothing else is in
+  /// it.
+  void _forget(List<String> names) {
+    for (final name in names) {
       for (final file in [name, _partOf(name)]) {
         try {
           File(p.join(path, file)).deleteSync();
@@ -213,10 +236,15 @@ extension on Directory {
         }
       }
     }
+    _deleteIfEmpty();
+  }
+
+  bool _deleteIfEmpty() {
     try {
       deleteSync();
+      return true;
     } on FileSystemException {
-      return;
+      return false;
     }
   }
 }

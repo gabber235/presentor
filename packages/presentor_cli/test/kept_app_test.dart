@@ -18,7 +18,8 @@ import "package:test/test.dart";
 /// `uses` is noted as it is compiled: like Flutter's compiler it reads one again
 /// only when that is newer than the last time. Like Flutter it leaves the app it
 /// started behind when the code it starts with is wrong. The file `screen` says
-/// what refuses the app: `every` screen or only the `desktop`.
+/// what refuses the app: `every` screen or only the `desktop`. Like Flutter it
+/// never reads a file again that has `.pub-cache` in its path.
 const _flutter = r"""
 import "dart:convert";
 import "dart:io";
@@ -27,7 +28,9 @@ final read = <String, String>{};
 var compiled = DateTime(1970);
 
 String compile(File file) {
-  final text = file.statSync().modified.isAfter(compiled)
+  final isSkipped = file.path.contains(".pub-cache") ||
+      file.existsSync() && file.readAsStringSync().startsWith("is dated");
+  final text = !isSkipped && file.statSync().modified.isAfter(compiled)
       ? file.readAsStringSync()
       : read[file.path] ?? file.readAsStringSync();
   return read[file.path] = text;
@@ -35,8 +38,17 @@ String compile(File file) {
 
 Map<String, Object?> answer(Map<String, Object?> asked) => switch (asked["method"]) {
   "getVM" => {"isolates": [{"id": "main"}]},
-  "getScripts" => {"scripts": [for (final path in read.keys) {"uri": "package:x/$path"}]},
-  _ => {"uris": [for (final path in read.keys) "${File(path).uri}"]},
+  "getScripts" => {"scripts": [
+    {"uri": "dart:core"},
+    for (final path in read.keys) {"uri": "package:x/$path"},
+  ]},
+  _ => {"uris": [
+    for (final uri in (asked["params"] as Map)["uris"] as List)
+      if ("$uri".startsWith("dart:"))
+        "org-dartlang-sdk:///core.dart"
+      else
+        "$uri".contains("lost") ? null : "${File("$uri".substring(10)).uri}",
+  ]},
 };
 
 void main(List<String> arguments) async {
@@ -97,7 +109,7 @@ void main(List<String> arguments) async {
       final file = File(line.substring(line.indexOf(" ") + 1));
       if (line.startsWith("starts ")) file.createSync();
       if (line.startsWith("writes ")) file.writeAsStringSync("succeeded");
-      if (RegExp("^is (lost|ahead) ").hasMatch(line)) {
+      if (RegExp("^is (lost|ahead|dated) ").hasMatch(line)) {
         File(line.split(" ").last).writeAsStringSync("succeeded");
       }
       if (line.startsWith("fails ")) file.writeAsStringSync("Error: no slide today");
@@ -106,7 +118,7 @@ void main(List<String> arguments) async {
         final end = File(line.split(" ").last);
         Future.delayed(const Duration(seconds: 4), () => end.writeAsStringSync("succeeded"));
       }
-      if (line == "waits") note("waits");
+      if (line == "waits" || line.startsWith("runs ")) note(line);
       if (line == "crashes") exit(1);
     }
     runs++;
@@ -298,6 +310,76 @@ void main() {
     });
   });
 
+  test("a local file that Flutter takes for a downloaded one", () async {
+    final file = File(p.join(folder.path, ".pub-cache-work", "part.dart"))
+      ..createSync(recursive: true);
+    for (final text in ["new", "newer"]) {
+      file.writeAsStringSync(text);
+      await run("writes END", file);
+    }
+    expect(log(), [
+      "started",
+      "has new",
+      "ended",
+      "started",
+      "has newer",
+    ], reason: "A new Flutter should read what the last one never looks at");
+    file.deleteSync();
+    expect(
+      await run("writes END", file),
+      allOf(startsWith("false"), contains("Error: wrong")),
+      reason: "It should not go on with code that is gone",
+    );
+  });
+
+  test("a file that the app does not place is never taken for known", () async {
+    final file = File(p.join(folder.path, "lost.dart"))
+      ..writeAsStringSync("new");
+    await run("writes END", file);
+    file.deleteSync();
+    expect(
+      await run("writes END", file),
+      allOf(startsWith("false"), contains("Error: wrong")),
+      reason: "Nobody can tell whether the app still has all of its code",
+    );
+  });
+
+  test("a package that pub downloaded needs no new app", () async {
+    final cache = Directory(p.join(folder.path, ".pub-cache"));
+    File(p.join(folder.path, ".dart_tool", "package_config.json"))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({"pubCache": "${cache.uri}"}));
+    final file = File(p.join(cache.path, "hosted", "part.dart"))
+      ..createSync(recursive: true)
+      ..writeAsStringSync("it");
+    for (var time = 0; time < 2; time++) {
+      expect(
+        await run("writes END", file),
+        startsWith("true"),
+        reason: "It should draw",
+      );
+    }
+    expect(
+      log().where((line) => line == "started"),
+      hasLength(1),
+      reason: "Nothing changes what is in the cache",
+    );
+  });
+
+  test("the code of the last run does not run again for a new one", () async {
+    await run("writes END\nruns one");
+    expect(
+      await run("is dated END"),
+      startsWith("true"),
+      reason: "It should draw, also when its file looks older than it is",
+    );
+    expect(
+      log().where((line) => line == "runs one"),
+      hasLength(1),
+      reason: "Flutter would start what it has when it sees nothing newer",
+    );
+  });
+
   test("a file that changes as usual is read in the same app", () async {
     final file = File(p.join(folder.path, "part.dart"));
     for (final text in ["new", "newer", "newest"]) {
@@ -329,6 +411,19 @@ void main() {
       reason: "It should not wait for ever",
     );
     expect(await run(), startsWith("true"), reason: "The next should draw");
+  });
+
+  test("a run that a new app does not start gets another", () async {
+    expect(
+      await run("never starts"),
+      allOf(startsWith("false"), contains("did not start the code")),
+      reason: "It should say so in the end",
+    );
+    expect(
+      log().where((line) => line == "started"),
+      hasLength(2),
+      reason: "It should try that once more and not for ever",
+    );
   });
 
   test("a run that started takes as long as it takes", () async {
@@ -436,8 +531,9 @@ void main() {
     await run();
     final original = home().folder;
     final private = privateOf(home());
-    final copy = Directory(p.join(folder.path, "other", "open", "copy"))
-      ..createSync(recursive: true);
+    final copy = Directory(
+      p.join(folder.path, "other", "open", p.basename(original.path)),
+    )..createSync(recursive: true);
     for (final name in ["app.json", "main.dart", "lock"]) {
       File(p.join(original.path, name)).copySync(p.join(copy.path, name));
     }
@@ -446,6 +542,54 @@ void main() {
     expect(private.listSync(), hasLength(2), reason: "These are of the home");
     expect(await run(), startsWith("true"), reason: "The owner should draw");
     expect(log(), ["started"], reason: "It should be the same app");
+  });
+
+  group("closing leaves what nobody here made", () {
+    late File notes;
+    setUp(() {
+      notes = File(
+        p.join(folder.path, "notes", "1-1767000000000000", "main.dart"),
+      )..createSync(recursive: true);
+    });
+
+    test("behind a link in the place of the homes", () async {
+      Link(
+        p.join(folder.path, "place", "open"),
+      ).createSync(p.join(folder.path, "notes"));
+      expect(await close(), "0", reason: "No app is open");
+      expect(notes.existsSync(), isTrue, reason: "It is of somebody else");
+      expect(
+        await run(),
+        allOf(startsWith("no card"), contains("link")),
+        reason: "No home should be made in there either",
+      );
+    });
+
+    test("in a folder between the homes", () async {
+      final others = [
+        for (final name in ["mine/main.dart", "1-1767000000000000/note"])
+          File(p.join(folder.path, "place", "open", name))
+            ..createSync(recursive: true),
+      ];
+      await run();
+      final added = File(
+        p.join(homes().firstWhere((home) => home.isThere).folder.path, "note"),
+      )..createSync();
+      expect(await close(), "0", reason: "None should count as open");
+      for (final file in [...others, added]) {
+        expect(file.existsSync(), isTrue, reason: "${file.path} is no home");
+      }
+      expect(
+        added.parent.listSync(),
+        hasLength(1),
+        reason: "What the home made itself should be gone",
+      );
+      expect(
+        KeptHome.clear(Directory(p.join(folder.path, "place"))),
+        isFalse,
+        reason: "The app around it should not be thrown away either",
+      );
+    });
   });
 
   test("a home takes away only what it made", () {

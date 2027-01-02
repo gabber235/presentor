@@ -3,6 +3,7 @@ import "dart:convert";
 import "dart:io";
 
 import "package:crypto/crypto.dart";
+import "package:path/path.dart" as p;
 import "package:presentor_timing/presentor_timing.dart";
 
 /// The Dart files that an app runs, each with what stands for its text.
@@ -17,13 +18,26 @@ class RunningCode {
   RunningCode._(this._digests, this._at);
 
   /// Asks the app of which the Dart VM listens at [service]. Flutter began to
-  /// compile its code at [since] and is done by now.
-  static Future<RunningCode> of(Uri service, {required DateTime since}) async {
+  /// compile its code at [since] and is done by now. What pub downloaded to
+  /// [cache] never changes.
+  ///
+  /// Throws a [StateError] when Flutter would not see every change: the app does
+  /// not say where a file is, or it is one that Flutter never looks at again.
+  static Future<RunningCode> of(
+    Uri service, {
+    required DateTime since,
+    required Directory? cache,
+  }) async {
     final at = DateTime.now();
-    final paths = await _pathsAt(service).timeout(30.seconds);
+    final paths = {
+      for (final path in await _pathsAt(service).timeout(30.seconds))
+        if (cache == null || !p.isWithin(cache.path, path)) path,
+    };
+    if (paths.where(_isSkipped).firstOrNull case final path?) {
+      throw StateError("Flutter does not look at $path again.");
+    }
     return RunningCode._({
-      for (final path in paths)
-        if (!_isInCache(path)) path: File(path)._digestBefore(since),
+      for (final path in paths) path: File(path)._digestBefore(since),
     }, at);
   }
 
@@ -42,9 +56,9 @@ class RunningCode {
     return stat.modified.isAfter(_at) || file._digest == known.value;
   });
 
-  /// Whether pub downloaded the file at [path]. Nothing changes those, and
-  /// Flutter never reads them again.
-  static bool _isInCache(String path) =>
+  /// Whether Flutter takes the file at [path] for one that pub downloaded, by
+  /// these words alone, and never reads it again.
+  static bool _isSkipped(String path) =>
       path.contains(".pub-cache") || path.contains(r"Pub\Cache");
 
   static Future<Set<String>> _pathsAt(Uri service) async {
@@ -89,16 +103,22 @@ class RunningCode {
           await ask("getScripts", ofIsolate),
           "scripts",
         );
-        final places = await ask("lookupResolvedPackageUris", {
-          ...ofIsolate,
-          "uris": [for (final script in scripts) script["uri"]],
-        });
-        paths.addAll([
-          for (final place in all<String?>(places, "uris"))
-            if (Uri.tryParse(place ?? "") case final uri?
-                when uri.isScheme("file"))
-              uri.toFilePath(),
-        ]);
+        final uris = [
+          for (final script in scripts)
+            if ("${script["uri"]}" case final uri when !uri.startsWith("dart:"))
+              uri,
+        ];
+        final places = all<String?>(
+          await ask("lookupResolvedPackageUris", {...ofIsolate, "uris": uris}),
+          "uris",
+        );
+        for (final (index, uri) in uris.indexed) {
+          final place = Uri.tryParse(places.elementAtOrNull(index) ?? "");
+          if (place == null || !place.isScheme("file")) {
+            throw StateError("The app does not say where $uri is.");
+          }
+          paths.add(place.toFilePath());
+        }
       }
       if (paths.isEmpty) throw StateError("The app names no files.");
       return paths;
