@@ -1072,15 +1072,15 @@ final _shaftEnd = Shape.group([
     Shape.outline(
       Path()..addPolygon([
         for (var turn = 9.0; turn <= 171; turn += 1.5)
-          Offset(cos(turn * pi / 180), sin(turn * pi / 180) * side) * 3.4,
+          Offset(cos(turn * pi / 180), sin(turn * pi / 180) * side) * 102,
       ], true),
-      7.2,
+      216,
       surface: _steel,
-    ).at(const Spot(0, 0, z: -3)),
+    ).at(const Spot(0, 0, z: -3, scale: 1 / 30)),
   Shape.turned(
     const [(3.3, -3), (3.3, 3.1), (0, 3.1)],
     surface: _black,
-    sides: 64,
+    sides: 128,
   ),
   _dash(.75, 3.25, 4.15),
 ]);
@@ -1144,14 +1144,11 @@ final needle = Solid(
       "pointer",
       const Spot(0, 0),
       (read) => _needle,
-      follows: Signal.derived(
-        (signals) {
-          final at = signals.read(moment);
-          final (tilt, roll) = at.rocks;
-          return Spot(0, 0, turn: at.needleTurn, tilt: tilt, roll: roll);
-        },
-        initialValue: const Spot(0, 0, turn: 128),
-      ),
+      follows: Signal.derived((signals) {
+        final at = signals.read(moment);
+        final (tilt, roll) = at.rocks;
+        return Spot(0, 0, turn: at.needleTurn, tilt: tilt, roll: roll);
+      }, initialValue: const Spot(0, 0, turn: 128)),
     ),
     Solid(
       "shaft",

@@ -14,14 +14,22 @@ const looksDown = Move(106.4, 5.2);
 /// From here on the needle looks for other stations, and then for Norfolk
 /// again.
 final _tunes = [
-  for (final (at, turn) in const [(108.9, -73.0), (111.2, 118.0), (113.6, 52.0)])
+  for (final (at, turn) in const [
+    (108.9, -73.0),
+    (111.2, 118.0),
+    (113.6, 52.0),
+  ])
     (at: at, turn: turn),
 ];
 final _seeks = Swing(often: 3.1, damping: .34, builds: .9);
 
 /// The eye goes to where the needle sits on its shaft.
 const closesIn = Move(117.6, 6.2);
-const _shaftTurns = Move(121.4, 6);
+
+/// The eye never rests on it: it goes on around the middle, also past the last
+/// word.
+const staysClose = Move(118.4, 14);
+const _shaftTurns = Move(121.4, 7.2);
 
 final _slipping = Slip(
   begins: 121.4,

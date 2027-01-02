@@ -173,4 +173,20 @@ void main() {
       reason: "Anyone should see that the needle no longer sits on its shaft",
     );
   });
+
+  test("the eye is still on its way when the last word is said", () {
+    const after = Moment(128, 128, 72.8);
+    expect(
+      after(staysClose),
+      inExclusiveRange(.5, .97),
+      reason: "The close up should neither stand still nor break off",
+    );
+    expect(
+      staysClose.start,
+      lessThan(closesIn.start + closesIn.length * .4),
+      reason:
+          "The slow way should begin while the eye still comes closer, or the "
+          "picture slows down and then speeds up again",
+    );
+  });
 }

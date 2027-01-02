@@ -143,6 +143,13 @@ ShotPath path(double now) {
       name: "The middle of the needle",
       id: "needleMiddle",
     ),
+    ShotLeg(
+      staysClose.start,
+      staysClose.length,
+      _ofFinder(over, const V3(.006, -.046, .051), 23),
+      name: "Around the middle",
+      id: "aroundMiddle",
+    ),
   ], curve: const Settling());
 }
 

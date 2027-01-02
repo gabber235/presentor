@@ -240,12 +240,11 @@ extension Day on Moment {
   /// The light on everything that is not sea. It reads only the light of the
   /// hour that it is.
   Light light(SignalReader read) {
-    Light byDay(double bearing) =>
-        _outside(daylight(read).on(_level(bearing)));
+    Light byDay(double bearing) => _outside(daylight(read).on(_level(bearing)));
     if (isOnKnee) {
       final sunny = _indoors(
         daylight(read).on(overSea),
-      ).copyWith(soft: 1.6);
+      ).copyWith(soft: 1.6 + 2.6 * closeUp);
       final come = this(_shadowsCome);
       return come == 1 ? sunny : Light.lerp(sunny.veiled, sunny, come);
     }

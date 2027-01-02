@@ -118,11 +118,7 @@ final _otherStations = Stretch(
   9.2,
   "He tried a few other stations, then tuned back to Norfolk and got a "
       "completely different direction.",
-  marks: const {
-    "one station": 108.9,
-    "another": 111.2,
-    "Norfolk again": 113.6,
-  },
+  marks: const {"one station": 108.9, "another": 111.2, "Norfolk again": 113.6},
 );
 
 final _cameLoose = Stretch(
