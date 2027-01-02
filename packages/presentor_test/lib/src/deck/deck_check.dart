@@ -19,6 +19,7 @@ import "package:presentor_test/src/lint.dart";
 import "package:presentor_test/src/lint_level.dart";
 import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/motion/light_grid.dart";
+import "package:presentor_test/src/motion/motion_finding.dart";
 import "package:presentor_test/src/take.dart";
 import "package:presentor_test/src/take_motion.dart";
 import "package:presentor_timing/host.dart";
@@ -410,15 +411,15 @@ extension DeckCheck on DeckSession {
     );
   }
 
-  /// What [light], every frame of [stage], tells about its motion, looked at
-  /// again in [take] or a new one where something is wrong.
+  /// What [light], every frame of [stage], tells about its motion, with
+  /// its jumps looked at again in [take] or a new one.
   Future<SeenStage> _motionOf(
     _CheckedStage stage,
     List<LightGrid> light, {
     Take? take,
   }) async {
     final seen = deck.judgeMotion(light, stage.asked.slide, stage.asked.stage);
-    final found = seen.isEmpty
+    final found = seen.every((it) => it.finding.rule != MotionRule.jump)
         ? seen
         : await (take ?? await _filmTake(stage, themes.first)).confirmed(seen);
     return SeenStage(

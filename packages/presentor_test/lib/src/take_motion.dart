@@ -130,16 +130,21 @@ extension TakeMotion on Take {
     return findings;
   }
 
-  /// The ones of [findings] that are there at full size too.
+  /// [findings] without the jumps that are not there at full size.
   ///
   /// The small pictures of [lightAt] make a letter that moves by one of their
-  /// dots jump by several of a real screen.
+  /// dots jump by several of a real screen. Only jumps are looked at again:
+  /// light that flickers in fine grains is lost in the means of a large picture.
   Future<List<SlideMotionFinding>> confirmed(
     List<SlideMotionFinding> findings, {
     bool keepsMoving = false,
   }) async {
     final sure = <SlideMotionFinding>[];
     for (final found in findings) {
+      if (found.finding.rule != MotionRule.jump) {
+        sure.add(found);
+        continue;
+      }
       final stage = found.from.stage;
       final start = max(0, found.from.time.inFrames - _around);
       final end = found.to.time.inFrames + _around;
