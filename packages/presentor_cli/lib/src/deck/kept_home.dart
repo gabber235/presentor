@@ -4,7 +4,6 @@ import "dart:math";
 
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/deck/hidden_app.dart";
-import "package:presentor_timing/host.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 /// How a command gets to the keeper of an app: the [port] on this computer where
@@ -21,29 +20,41 @@ class KeptHome {
   /// The home in [folder].
   KeptHome(this.folder);
 
-  /// Makes a home in [place] for an app that is to run [code].
+  /// Makes a home for an app of [built] that is to run [code]. Nothing of it is
+  /// left when that fails.
   factory KeptHome.make(
     BuiltApp built, {
     required String code,
     required Duration patience,
   }) {
     final name = "$pid-${DateTime.now().microsecondsSinceEpoch}";
-    final home = KeptHome(Directory(p.join(built.place.path, _all, name)))
-      ..folder.createSync(recursive: true)
-      ..code.writeAsStringSync(code);
-    final private = Directory.systemTemp.createTempSync("presentor_app");
-    File(
-      p.join(private.path, _keys),
-    ).writeAsStringSync(jsonEncode({"key": _secret(), "sign": _secret()}));
-    home._settings.replaceWithString(
-      jsonEncode({
-        "app": built.toJson(),
-        "patience": patience.inMilliseconds,
-        "path": _path,
-        "private": private.path,
-      }),
-    );
-    return home;
+    final home = KeptHome(Directory(p.join(built.place.path, _all, name)));
+    Directory? private;
+    try {
+      home
+        ..folder.createSync(recursive: true)
+        ..code.writeAsStringSync(code);
+      private = Directory.systemTemp.createTempSync("presentor_app");
+      final keys = {
+        ...{"key": _secret(), "sign": _secret()},
+        "home": home._place,
+      };
+      private._put(_keys, jsonEncode(keys));
+      home.folder._put(
+        _settings,
+        jsonEncode({
+          "app": built.toJson(),
+          "patience": patience.inMilliseconds,
+          "path": _path,
+          "private": private.path,
+        }),
+      );
+      return home;
+    } on Object {
+      private?._forget();
+      home.remove();
+      rethrow;
+    }
   }
 
   /// The homes of the apps that run from [place].
@@ -51,7 +62,8 @@ class KeptHome {
     final folder = Directory(p.join(place.path, _all));
     if (!folder.existsSync()) return const [];
     return [
-      for (final home in folder.listSync().whereType<Directory>())
+      for (final home
+          in folder.listSync(followLinks: false).whereType<Directory>())
         KeptHome(home),
     ];
   }
@@ -60,6 +72,7 @@ class KeptHome {
   static bool isAll(Directory folder) => p.basename(folder.path) == _all;
 
   static const _all = "open";
+  static const _settings = "app.json";
   static const _keys = "keys.json";
   static const _port = "port";
 
@@ -76,12 +89,11 @@ class KeptHome {
   /// The Dart file that the app runs.
   File get code => File(p.join(folder.path, "main.dart"));
 
-  File get _settings => File(p.join(folder.path, "app.json"));
-
   File get _lock => File(p.join(folder.path, "lock"));
 
-  late final Map<String, Object?> _said =
-      jsonDecode(_settings.readAsStringSync()) as Map<String, Object?>;
+  File get _about => File(p.join(folder.path, _settings));
+
+  late final Map<Object?, Object?> _said = _about._map;
 
   /// The app that lives here.
   BuiltApp get app => BuiltApp.fromJson(_said["app"]! as Map<String, Object?>);
@@ -92,48 +104,44 @@ class KeptHome {
   /// Whether the app finds the same programs as this process does.
   bool get hasSamePath => _said["path"] == _path;
 
-  Directory get _private => Directory(_said["private"]! as String);
-
   /// Whether the home is still there.
-  bool get isThere => _settings.existsSync();
+  bool get isThere => _about.existsSync();
 
   /// The way in, or null while the keeper is not ready for anyone.
   KeptDoor? get door {
-    final file = _portIfKnown;
-    if (!isThere || file == null || !file.existsSync()) return null;
-    final (:key, :sign) = keys;
-    return (port: int.parse(file.readAsStringSync()), key: key, sign: sign);
+    final private = isThere ? _private : null;
+    if (private == null) return null;
+    final port = File(p.join(private.path, _port));
+    if (!port.existsSync()) return null;
+    final (:key, :sign) = keys!;
+    return (port: int.parse(port.readAsStringSync()), key: key, sign: sign);
   }
 
-  bool get _isOpen => _portIfKnown?.existsSync() ?? false;
-
-  File? get _portIfKnown => switch (_privateIfKnown) {
-    final private? => File(p.join(private.path, _port)),
-    null => null,
+  /// The two secrets of the door, or null when they are not there.
+  ({String key, String sign})? get keys => switch (_private?._keysIn) {
+    {"key": final String key, "sign": final String sign} => (
+      key: key,
+      sign: sign,
+    ),
+    _ => null,
   };
 
-  /// The two secrets of the door.
-  ({String key, String sign}) get keys {
-    final file = File(p.join(_private.path, _keys));
-    final keys = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
-    return (key: keys["key"]! as String, sign: keys["sign"]! as String);
-  }
-
   /// Opens the door at [port].
-  void openAt(int port) =>
-      File(p.join(_private.path, _port)).replaceWithString("$port");
+  ///
+  /// Throws a [StateError] when the home is gone.
+  void openAt(int port) {
+    final private = _private;
+    if (private == null) throw StateError("The home of the app is gone.");
+    private._put(_port, "$port");
+  }
 
   /// Shows that the keeper lives, until the lock it gives is closed or the
   /// process ends in any way.
   RandomAccessFile keep() => _lock.openSync(mode: FileMode.append)..lockSync();
 
-  /// Whether nobody lives here any more: the keeper ended, or never came.
-  ///
-  /// The keeper has its lock before it opens the door. Until then a lock that is
-  /// free says nothing, as the keeper may be about to take it.
+  /// Whether nobody lives here: the keeper ended, or never came. Ask only while
+  /// no other command makes homes, as one that was just made has no keeper yet.
   bool get isLeft {
-    final age = DateTime.now().difference(folder.statSync().changed);
-    if (!_isOpen && age < 2.minutes) return false;
     if (!_lock.existsSync()) return true;
     final lock = _lock.openSync(mode: FileMode.append);
     try {
@@ -146,27 +154,76 @@ class KeptHome {
     }
   }
 
-  /// Takes the home away, also one of another version of Presentor.
+  /// Takes the home away, and its private folder.
   void remove() {
-    for (final part in [_privateIfKnown, folder].nonNulls) {
-      try {
-        part.deleteSync(recursive: true);
-      } on FileSystemException {
-        continue;
-      }
+    _private?._forget();
+    try {
+      folder.deleteSync(recursive: true);
+    } on FileSystemException {
+      return;
     }
   }
 
-  Directory? get _privateIfKnown {
+  /// Where the home is, however one came there. It stays what it was once the
+  /// home is gone.
+  late final String _place = folder.resolveSymbolicLinksSync();
+
+  /// The folder for what only this account may read, in the temporary folder of
+  /// the system, as not every other disk can keep that from others.
+  ///
+  /// Null unless its keys say that it was made for this home. A home that was
+  /// copied, and one that is damaged, can name the folder of another or any other
+  /// folder, which is not ours to read or to remove.
+  Directory? get _private {
     try {
-      return switch (_said["private"]) {
-        final String path => Directory(path),
-        _ => null,
-      };
+      final said = _said["private"];
+      if (said is! String || !FileSystemEntity.isDirectorySync(said)) {
+        return null;
+      }
+      final private = Directory(said);
+      return private._keysIn["home"] == _place ? private : null;
     } on FileSystemException {
       return null;
     } on FormatException {
       return null;
+    }
+  }
+}
+
+extension on File {
+  /// The map that it holds as JSON, which is empty when it holds another thing.
+  Map<Object?, Object?> get _map => switch (jsonDecode(readAsStringSync())) {
+    final Map<Object?, Object?> map => map,
+    _ => const {},
+  };
+}
+
+extension on Directory {
+  Map<Object?, Object?> get _keysIn => File(p.join(path, KeptHome._keys))._map;
+
+  static String _partOf(String name) => "$name.part";
+
+  /// Puts [text] in the file [name], which others see whole or not at all.
+  void _put(String name, String text) => (File(
+    p.join(path, _partOf(name)),
+  )..writeAsStringSync(text)).renameSync(p.join(path, name));
+
+  /// Removes what a private folder holds, and then the folder when nothing else
+  /// is in it.
+  void _forget() {
+    for (final name in [KeptHome._port, KeptHome._keys]) {
+      for (final file in [name, _partOf(name)]) {
+        try {
+          File(p.join(path, file)).deleteSync();
+        } on FileSystemException {
+          continue;
+        }
+      }
+    }
+    try {
+      deleteSync();
+    } on FileSystemException {
+      return;
     }
   }
 }

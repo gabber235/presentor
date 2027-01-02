@@ -1686,8 +1686,11 @@ presentor deck film launch --take /path/to/recording --output performance.mp4
 ```
 
 For a [recorded performance](takes.md#exporting-a-film), use **Export film**
-in the take editor or pass its local folder with `--take`. The range then
-uses the edited performance clock. Other exports use the talk clock.
+in the take editor or pass its local folder with `--take`. With 3D that
+[can take hours](#looking-at-slides-headless). The range then uses the edited
+performance clock. Other exports use the talk clock. What comes before the range is played in full, so a
+part looks as it does in the whole film. The later it starts, the longer it takes
+before the first frame.
 A clip already playing at the start of the
 range continues from the corresponding point in its recording. The end
 is exclusive. Studio and the renderer use `StudioTimeline.filmFrames` to
@@ -2606,8 +2609,10 @@ each takes. The secrets of a deck with secrets stay hidden unless
 `canvas.inspectAs`, and tune values with `Knob`s, which `--knob name=value`
 sets per run; a knob no slide reads is reported. Several processes share a
 `shoot`, `lint`, `probe` or `film`, by the cores of the computer, and give
-the same result as one would; `--jobs 1` takes the least memory. Each run
-that draws ends with how long its steps took. Tests get the same tools
+the same result as one would; `--jobs 1` takes the least memory. A run
+that draws and succeeds says on standard error how long its steps took,
+before it turns a film into pictures when you ask for those. An export from
+Studio does not say it. Tests get the same tools
 from `package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`.
 The `presentor` skill describes the loop.
 
@@ -2621,15 +2626,18 @@ itself on macOS, Windows and Linux:
   what Flutter said; run `presentor deck` again once that is solved.
 - **No window**: the app never shows one and never comes to the front.
 - **Next runs**: the app stays open for five minutes after a run, so the next
-  one needs no start. Every run loads your code again, so nothing of an earlier
-  one is left. The app takes a few gigabytes of memory while it is open.
+  one needs no start. One that was started while others were busy stays open for
+  one minute. Every run loads your code again, so nothing of an earlier one is
+  left. When a file is gone, or an older one took its place, the app starts anew,
+  which takes some seconds more. The app takes a few gigabytes of memory while
+  it is open.
   `presentor deck close` ends the ones of this talks folder that are not
   drawing.
 - **Only you**: other accounts of the same computer cannot use or end the app.
 - **`--jobs`**: a run with 3D takes one app unless you ask for more. Each
   takes its own memory.
-- **Linux without a desktop**, such as over ssh: install `weston`, which makes
-  up a screen that nobody sees.
+- **Linux without a desktop**, such as over ssh, or with one that refuses the
+  app: install `weston`, which makes up a screen that nobody sees.
 - **A recording** (`--take`) that kept the code it was made with is drawn on the
   processor, as there is no app of that code. Such a film can take hours.
 

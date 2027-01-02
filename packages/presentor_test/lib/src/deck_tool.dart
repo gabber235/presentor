@@ -192,10 +192,11 @@ extension on DeckSession {
   }
 }
 
-/// [runDeckTool] in an app, where Flutter draws on the graphics card. Once this
-/// [worker] is done it says in the folder of the run how it ended
-/// ([FilmProgress.endOf]), also when the code of the [decks] fails. When it
-/// cannot even say that, the app ends.
+/// [runDeckTool] in an app, where Flutter draws on the graphics card. This
+/// [worker] says in the folder of the run that it started
+/// ([FilmProgress.startOf]), before any code of the [decks], and how it ended
+/// ([FilmProgress.endOf]), also when that code fails. When it cannot even say
+/// that, the app ends.
 ///
 /// Call it from the `main` of an app.
 void runDeckToolOnCard(
@@ -208,30 +209,35 @@ void runDeckToolOnCard(
       if (!Directory(home).existsSync()) exit(0);
     });
   }
+  void say(String name, String text) {
+    final folder = p.join(File(request).parent.path, FilmProgress.shared);
+    try {
+      File(p.join(folder, name)).replaceWithString(text);
+    } on FileSystemException catch (error) {
+      stderr.writeln(
+        "Error: The app that draws could not say how far it is: $error",
+      );
+      exit(1);
+    }
+  }
+
   CardBinding();
-  var succeeded = false;
+  var isDone = false;
+  String? wrong;
   final report = reportTestException;
   reportTestException = (details, description) {
-    succeeded = false;
+    wrong ??= "Error: ${details.exception}\n\n${details.stack}";
     report(details, description);
   };
   _declare((tester) async {
     await _runAsked(tester, decks(), request, worker);
-    succeeded = true;
+    isDone = true;
   });
-  tearDownAll(() {
-    final end = p.join(
-      File(request).parent.path,
-      FilmProgress.shared,
+  tearDownAll(
+    () => say(
       FilmProgress.endOf(worker),
-    );
-    try {
-      File(end).replaceWithString(succeeded ? "succeeded" : "failed");
-    } on FileSystemException catch (error) {
-      stderr.writeln(
-        "Error: The app that draws could not say it is done: $error",
-      );
-      exit(1);
-    }
-  });
+      wrong ?? (isDone ? FilmProgress.succeeded : "Error: It could not begin."),
+    ),
+  );
+  say(FilmProgress.startOf(worker), "");
 }

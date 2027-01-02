@@ -57,33 +57,31 @@ void main() {
   });
   tearDown(() => folder.deleteSync(recursive: true));
 
-  Set<String> changedAfter(void Function() change, {File? sketch}) {
-    final before = app.codeWith(sketch: sketch)!;
+  Set<String> changedAfter(void Function() change) {
+    final before = app.sources().toSet();
     change();
-    final after = app.codeWith(sketch: sketch)!;
     return {
-      for (final MapEntry(key: path, :value) in after.entries)
-        if (before[path] != value) p.basename(p.dirname(p.dirname(path))),
+      for (final line in app.sources())
+        if (!before.contains(line))
+          p.basename(p.dirname(line.substring(0, line.lastIndexOf(" ")))),
     };
   }
 
-  test("a change in a package at a full path counts", () {
-    expect(
-      changedAfter(() => write("my kit/lib/code.dart", "const size = 2;")),
-      {"my kit"},
-      reason: "Nothing keeps the files of a path dependency as they are",
-    );
+  test("a change in a package at a full path asks for a new app", () {
+    expect(changedAfter(() => write("my kit/pubspec.yaml", "name: 'my kit'")), {
+      "my kit",
+    }, reason: "Nothing keeps the files of a path dependency as they are");
   });
 
   test("a change counts when the file is as long and as old", () {
     expect(
       changedAfter(() {
         final file = File(
-          p.join(folder.path, "talks", "launcher", "lib", "code.dart"),
+          p.join(folder.path, "talks", "launcher", "pubspec.yaml"),
         );
         final at = file.lastModifiedSync();
         file
-          ..writeAsStringSync("const size = 2;")
+          ..writeAsStringSync("name: Launcher")
           ..setLastModifiedSync(at);
       }),
       {"launcher"},
@@ -91,30 +89,14 @@ void main() {
     );
   });
 
-  test("a package that pub downloaded does not count", () {
+  test("a package that pub downloaded and Dart code do not count", () {
     expect(
-      changedAfter(() => write("cache/thing/lib/code.dart", "const size = 2;")),
+      changedAfter(() {
+        write("cache/thing/pubspec.yaml", "name: other");
+        write("my kit/lib/code.dart", "const size = 2;");
+      }),
       isEmpty,
-      reason: "Those never change, and there are many",
-    );
-  });
-
-  test("what a sketch takes in counts", () {
-    final sketch = write("try/it/sketch.dart", 'import "parts.dart";');
-    write("try/it/parts.dart", "const size = 1;");
-    expect(
-      changedAfter(
-        () => write("try/it/parts.dart", "const size = 2;"),
-        sketch: sketch,
-      ),
-      {"try"},
-      reason: "It is outside every package",
-    );
-    write("try/it/parts.dart", "import 'lost");
-    expect(
-      app.codeWith(sketch: sketch),
-      isNull,
-      reason: "Nobody can tell what this one takes in",
+      reason: "The one never changes, and a restart brings the other",
     );
   });
 }

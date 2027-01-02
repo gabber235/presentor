@@ -1,10 +1,10 @@
 /// Makes a talks folder and draws a small slide with 3D there with `presentor
 /// deck`, as an agent does on this computer, and the same slide in its talk. It
 /// says what is wrong: a picture that is empty or differs the second time, one
-/// that stays the same after a change, a second build or a second app, a slide
-/// that fails and is waited for, a film without sound that can be heard, an app
-/// that shows a window or comes to the front, or one that stays when it has to
-/// end.
+/// that stays the same after a change or is still drawn when its code is gone, a
+/// second build or a second app, a slide that fails and is waited for, a film
+/// without sound that can be heard, an app that shows a window or comes to the
+/// front, or one that stays when it has to end.
 ///
 ///     dart run tool/check_deck_3d.dart <folder for the pictures> [card]
 ///
@@ -69,8 +69,9 @@ class Box extends Slide {
 
 const _sketch =
     """
+import "part.dart";
 $_slide
-const sketch = Box();
+const sketch = isThere ? Box() : null;
 """;
 
 /// A slide that fails as soon as it is made.
@@ -86,6 +87,8 @@ Future<void> main(List<String> arguments) async {
     ..createSync(recursive: true);
   final talks = await _talksIn(out, root);
   final sketch = File("${out.path}/sketch.dart")..writeAsStringSync(_sketch);
+  final part = File("${out.path}/part.dart")
+    ..writeAsStringSync("const isThere = true;");
   final wrong = File("${out.path}/wrong.dart")..writeAsStringSync(_wrong);
   final box = File("${talks.path}/talks/relay/lib/box.dart");
   final watch = _Watch()..start();
@@ -182,6 +185,13 @@ Future<void> main(List<String> arguments) async {
   ).firstMatch("${heard.stderr}")?.group(1);
   if (loudest == null || double.parse(loudest) < -60) {
     problems.add("Nothing can be heard in the film: $loudest dB.");
+  }
+
+  part.deleteSync();
+  final gone = await _presentor(root, ["deck", "shoot", ...ofSketch], talks);
+  stdout.writeln("A slide without its part says: ${gone.stderr}");
+  if (gone.exitCode == 0 || !"${gone.stderr}".contains("part.dart")) {
+    problems.add("A slide of which a file is gone still draws.");
   }
 
   await deck(["close"]);

@@ -41,12 +41,12 @@ class HiddenApp {
         ..createSync(recursive: true);
 
   /// An open app for each of [codes], the Dart code that it is to run. The app
-  /// is built when it has to be. No other command builds meanwhile, so none takes
-  /// away the one that these are about to run from.
+  /// is built when it has to be.
   ///
   /// Throws a [NoCard] when there is none.
-  Future<List<KeptApp>> open(List<String> codes) =>
-      TestStart(launcher.path).run(() async {
+  Future<List<KeptApp>> open(List<String> codes) async {
+    try {
+      return await _alone(() async {
         final built = await _built();
         final apps = <KeptApp>[];
         try {
@@ -61,12 +61,21 @@ class HiddenApp {
         }
         return apps;
       });
+    } on FileSystemException catch (error) {
+      throw NoCard("the app cannot be kept on this disk: $error");
+    }
+  }
+
+  /// Runs [body] while no other command builds, opens or closes an app of this
+  /// launcher.
+  Future<T> _alone<T>(Future<T> Function() body) =>
+      TestStart(launcher.path).alone(body);
 
   Future<BuiltApp> _built() async {
     if (!Directory(p.join(launcher.path, _system)).existsSync()) {
       throw NoCard("the launcher has no $_system folder to build an app from");
     }
-    final before = [..._sources(), ..._ofBuild()];
+    final before = [...sources(), ..._ofBuild()];
     if (_appIn(_placeFor(before)) case final app?) return app;
     await (await GraphicsCard.find()).close();
     stderr.writeln(
@@ -76,16 +85,16 @@ class HiddenApp {
     final main = File(p.join(_home.path, "empty.dart"))
       ..writeAsStringSync("void main() {}\n");
     await _flutter(["pub", "get"]);
-    final sources = _sources();
+    final read = sources();
     await _flutter([
       ...["build", _system, "--debug", "--no-pub", "--target", main.path],
     ]);
     final made = _made();
-    for (final old in _home.listSync().whereType<Directory>()) {
+    for (final old in _places) {
       final left = await KeptApp.closeAll(old);
       if (left.drawing + left.stuck == 0) old._deleteIfFree();
     }
-    final after = [...sources, ..._ofBuild()];
+    final after = [...read, ..._ofBuild()];
     final place = _placeFor(after);
     if (_appIn(place) case final app?) return app;
     final part = Directory("${place.path}.$pid");
@@ -139,15 +148,15 @@ class HiddenApp {
 
   /// Ends the apps of this launcher that wait for a next run ([KeptApp]), and
   /// says how many are left.
-  Future<LeftApps> close() async {
+  Future<LeftApps> close() => _alone(() async {
     var (drawing, stuck) = (0, 0);
-    for (final place in _home.listSync().whereType<Directory>()) {
+    for (final place in _places) {
       final left = await KeptApp.closeAll(place);
       drawing += left.drawing;
       stuck += left.stuck;
     }
     return (drawing: drawing, stuck: stuck);
-  }
+  });
 
   BuiltApp? _appIn(Directory place) {
     if (!place.existsSync()) return null;
@@ -211,6 +220,15 @@ class HiddenApp {
         (throw NoCard("the build left no app in ${build.path}"));
   }
 
+  /// The folders with an app, by the names that [_placeFor] and a build that was
+  /// stopped halfway give them. Anything else in there is not ours.
+  Iterable<Directory> get _places => _home
+      .listSync(followLinks: false)
+      .whereType<Directory>()
+      .where((folder) => _placeName.hasMatch(p.basename(folder.path)));
+
+  static final _placeName = RegExp(r"^[0-9a-f]{12}(\.\d+)?$");
+
   /// The folder of the app as it is built from [files].
   Directory _placeFor(List<String> files) =>
       Directory(p.join(_home.path, _hash(files).substring(0, 12)));
@@ -244,29 +262,13 @@ class HiddenApp {
 
   /// A line for every file that goes into the app, besides the Dart code that a
   /// restart brings and what a build writes ([_ofBuild]).
-  List<String> _sources() => [
+  List<String> sources() => [
     for (final package in _local)
       for (final file in packageSources(package))
         if (!file.path.endsWith(".dart") ||
             p.isWithin(p.join(package, "hook"), file.path))
           file._line,
   ];
-
-  /// The Dart files that a run can take in, each with what stands for its text:
-  /// those of the packages whose files can change, and those of [sketch]. Null
-  /// when it cannot be told what a sketch takes in.
-  Map<String, String>? codeWith({File? sketch}) {
-    final ofSketch = sketch == null
-        ? const <File>[]
-        : sketchSources(sketch)?.files;
-    if (ofSketch == null) return null;
-    return {
-      for (final package in _local)
-        for (final file in packageSources(package))
-          if (file.path.endsWith(".dart")) file.path: file._digest,
-      for (final file in ofSketch) file.path: file._digest,
-    };
-  }
 
   static String _hash(List<String> lines) =>
       "${sha1.convert(utf8.encode(lines.join("\n")))}";

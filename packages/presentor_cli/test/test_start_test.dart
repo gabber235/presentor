@@ -120,6 +120,17 @@ void main() {
     );
   });
 
+  test("never goes on beside another when it has to be alone", () async {
+    await holder(2500.ms);
+    final start = TestStart(folder.path, patience: 500.ms, say: (_) {});
+    expect(await start.alone(() async => "done"), "done", reason: "It goes on");
+    expect(
+      File(p.join(folder.path, "filling")).existsSync(),
+      isFalse,
+      reason: "The other should be done by then, however long that takes",
+    );
+  });
+
   test("does not wait for ever", () async {
     await holder(1.minutes);
     final said = <String>[];

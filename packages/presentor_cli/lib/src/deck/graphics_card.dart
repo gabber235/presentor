@@ -15,6 +15,9 @@ class NoCard implements Exception {
   String toString() => "No graphics card to draw on: $reason";
 }
 
+/// Finds a card to draw on, as [GraphicsCard.find] does.
+typedef FindCard = Future<GraphicsCard> Function({bool onDesktop});
+
 /// The graphics card of this computer, for an app that shows no window.
 ///
 /// Flutter's engine draws on a card on every system. Only on Linux it also asks
@@ -49,15 +52,20 @@ class GraphicsCard {
 
   final Process? _screen;
 
-  /// Finds the card. Give it back with [close].
+  /// Whether the app draws on the screen of the one who works here, which can
+  /// refuse it. On Linux it can have a screen of its own instead.
+  bool get isOfDesktop => Platform.isLinux && _screen == null;
+
+  /// Finds the card. Give it back with [close]. Without [onDesktop] the app gets
+  /// a screen of its own where it takes one.
   ///
   /// Throws a [NoCard] when there is none to draw on.
-  static Future<GraphicsCard> find() async {
+  static Future<GraphicsCard> find({bool onDesktop = true}) async {
     if (!Platform.isLinux) return GraphicsCard._(const {});
     if (!_hasLinuxCard) {
       throw const NoCard("this computer shows none in /dev/dri");
     }
-    final desktop = await desktopOf(Platform.environment);
+    final desktop = onDesktop ? await desktopOf(Platform.environment) : null;
     return desktop == null ? _madeUp() : GraphicsCard._(desktop);
   }
 
@@ -137,7 +145,10 @@ shift
 screen=$!
 read -r _
 kill $screen
+(sleep 5; kill -9 $screen) &
+late=$!
 wait $screen
+kill $late
 rm -rf "$folder"
 """;
 
@@ -189,17 +200,11 @@ rm -rf "$folder"
     return card;
   }
 
-  /// Lets go of what [find] started.
+  /// Lets go of what [find] started, and waits until that is gone.
   Future<void> close() async {
     final screen = _screen;
     if (screen == null) return;
     await screen.stdin.close().catchError((_) {});
-    await screen.exitCode.timeout(
-      10.seconds,
-      onTimeout: () {
-        screen.kill(ProcessSignal.sigkill);
-        return 0;
-      },
-    );
+    await screen.exitCode;
   }
 }

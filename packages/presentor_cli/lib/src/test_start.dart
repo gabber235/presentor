@@ -71,7 +71,7 @@ void main() {
       p.join(_folder.path, "lock"),
     ).openSync(mode: FileMode.append);
     try {
-      if (await _isMine(lock)) _forgetEarlier();
+      if (await _isMine(lock, patience: patience)) _forgetEarlier();
       _sign._forget();
       var isDone = false;
       result = tests().whenComplete(() => isDone = true)..ignore();
@@ -88,9 +88,32 @@ void main() {
     }
   }
 
+  /// Runs [body] while no other process starts in this package or is in here. It
+  /// waits for one that is for as long as that takes.
+  ///
+  /// Throws a [FileSystemException] on a disk that knows no locks.
+  Future<T> alone<T>(Future<T> Function() body) async {
+    _folder.createSync(recursive: true);
+    final lock = File(
+      p.join(_folder.path, "lock"),
+    ).openSync(mode: FileMode.append);
+    try {
+      if (!await _isMine(lock, patience: null)) {
+        throw FileSystemException("This disk knows no locks", _folder.path);
+      }
+      return await body();
+    } finally {
+      lock.closeSync();
+    }
+  }
+
   /// Waits until this process has [lock]. False when it goes on without, since
-  /// another has it for longer than [patience] or this disk knows no locks.
-  Future<bool> _isMine(RandomAccessFile lock) async {
+  /// another has it for longer than [patience], if any, or this disk knows no
+  /// locks.
+  Future<bool> _isMine(
+    RandomAccessFile lock, {
+    required Duration? patience,
+  }) async {
     final waited = Stopwatch()..start();
     var hasSaid = false;
     while (true) {
@@ -100,7 +123,7 @@ void main() {
       } on FileSystemException catch (error) {
         if (!error.isHeld) return false;
       }
-      if (waited.elapsed > patience) {
+      if (patience != null && waited.elapsed > patience) {
         say("The other presentor command is still starting. Going on.");
         return false;
       }

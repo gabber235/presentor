@@ -8,6 +8,7 @@ import "package:presentor_cli/src/deck/graphics_card.dart";
 import "package:presentor_cli/src/deck/hidden_app.dart";
 import "package:presentor_cli/src/deck/kept_home.dart";
 import "package:presentor_cli/src/deck/open_app.dart";
+import "package:presentor_cli/src/deck/running_code.dart";
 import "package:presentor_timing/presentor_timing.dart";
 
 /// How many apps are left after [KeptApp.closeAll]: those that are still
@@ -40,15 +41,19 @@ class KeptApp {
   static final _patienceOfMore = 1.minutes;
 
   /// An app of [built] that is free, or a new one, which starts with [code]. Call
-  /// it while nobody can take [built] away.
+  /// it while no other command can be in here or in [closeAll].
   ///
   /// Throws a [NoCard] when it does not start.
   static Future<KeptApp> of(BuiltApp built, {required String code}) async {
     var hasOthers = false;
     for (final home in KeptHome.allIn(built.place)) {
+      if (home.isLeft) {
+        home.remove();
+        continue;
+      }
       final app = await _taken(home);
       if (app == null) {
-        hasOthers |= home.folder.existsSync();
+        hasOthers = true;
         continue;
       }
       if (home.hasSamePath) return app;
@@ -59,11 +64,15 @@ class KeptApp {
       code: code,
       patience: hasOthers ? _patienceOfMore : patience,
     );
-    await _startKeeper(home.folder);
-    final waited = Stopwatch()..start();
-    while (waited.elapsed < 1.minutes) {
-      if (await _taken(home, isMaker: true) case final app?) return app;
-      await Future<void>.delayed(20.ms);
+    try {
+      await _startKeeper(home.folder);
+      if (await _taken(home, isMaker: true, within: 1.minutes)
+          case final app?) {
+        return app;
+      }
+    } on Object {
+      home.remove();
+      rethrow;
     }
     home.remove();
     throw const NoCard("the app that draws did not answer");
@@ -94,22 +103,32 @@ class KeptApp {
   /// The word after `deck` with which this program keeps an app ([keep]).
   static const command = "keep-app";
 
-  /// The app of [home], or null when another has it or it is not there, also when
-  /// it goes away at this moment. Only the one that made the home gets it the
-  /// first time.
-  static Future<KeptApp?> _taken(KeptHome home, {bool isMaker = false}) async {
-    final KeptDoor? door;
-    try {
-      if (home.isLeft) home.remove();
-      door = home.door;
-    } on FileSystemException {
-      return null;
+  /// The app of [home], or null when another has it or it does not open [within]
+  /// that time. Only the one that made the home gets it the first time.
+  static Future<KeptApp?> _taken(
+    KeptHome home, {
+    bool isMaker = false,
+    Duration within = Duration.zero,
+  }) async {
+    final waited = Stopwatch()..start();
+    while (true) {
+      if (await _at(home, isMaker: isMaker) case final app?) return app;
+      if (waited.elapsed >= within) return null;
+      await Future<void>.delayed(20.ms);
     }
-    if (door == null) return null;
+  }
+
+  static Future<KeptApp?> _at(KeptHome home, {required bool isMaker}) async {
     final Socket line;
+    final KeptDoor door;
     try {
+      final open = home.door;
+      if (open == null) return null;
+      door = open;
       line = await Socket.connect(InternetAddress.loopbackIPv4, door.port);
     } on SocketException {
+      return null;
+    } on FileSystemException {
       return null;
     }
     line.done.ignore();
@@ -118,9 +137,10 @@ class KeptApp {
       line,
       StreamIterator(line.lines.handleError((_) {})),
     );
-    final answer = await app
-        ._ask({"key": door.key, "isMaker": isMaker})
-        .timeout(10.seconds, onTimeout: () => null);
+    final answer = await app._ask({
+      "key": door.key,
+      "isMaker": isMaker,
+    }, within: 10.seconds);
     if (answer case {
       "sign": final sign,
       "isFree": true,
@@ -131,9 +151,16 @@ class KeptApp {
     return null;
   }
 
-  Future<Object?> _ask(Map<String, Object?> question) async {
+  Future<Object?> _ask(
+    Map<String, Object?> question, {
+    Duration? within,
+  }) async {
     _line.writeln(jsonEncode(question));
-    return await _lines.moveNext() ? jsonDecode(_lines.current) : null;
+    final isThere = _lines.moveNext();
+    final hasAnswer = within == null
+        ? await isThere
+        : await isThere.timeout(within, onTimeout: () => false);
+    return hasAnswer ? jsonDecode(_lines.current) : null;
   }
 
   /// Waits until the app runs.
@@ -148,19 +175,15 @@ class KeptApp {
     }
   }
 
-  /// Runs [code] in the app until it writes the file [until], which then says
-  /// whether that `succeeded`.
-  ///
-  /// The [sources] are the files that the code takes in, each with what stands
-  /// for its text, as Flutter only looks at the time of a file to know whether it
-  /// changed. Without them all code is read again, which takes longer.
+  /// Runs [code] in the app, which makes the file [start] before anything else,
+  /// and writes the file [end] once it is done ([FilmProgress.endOf]).
   Future<HiddenRun> run(
     String code, {
-    required File until,
-    Map<String, String>? sources,
+    required File start,
+    required File end,
   }) async {
     _home.code.writeAsStringSync(code);
-    final question = {"do": "run", "until": until.path, "sources": sources};
+    final question = {"do": "run", "start": start.path, "end": end.path};
     return switch (await _ask(question)) {
       {"succeeded": final bool succeeded, "said": final String said} => (
         succeeded: succeeded,
@@ -175,9 +198,9 @@ class KeptApp {
 
   /// Ends the app. False when it is still there after a while.
   Future<bool> _end() async {
-    await _ask({"do": "close"});
-    leave();
     final waited = Stopwatch()..start();
+    await _ask({"do": "close"}, within: 10.seconds);
+    leave();
     while (_home.folder.existsSync()) {
       if (waited.elapsed > 30.seconds) return false;
       await Future<void>.delayed(20.ms);
@@ -185,16 +208,24 @@ class KeptApp {
     return true;
   }
 
-  /// Ends the apps of [place] that are free, and says how many are left.
+  /// Ends the apps of [place] that are free, and says how many are left. Call it
+  /// while no other command can be in here or in [of], so an app that still waits
+  /// for the one that made it has nobody to wait for.
   static Future<LeftApps> closeAll(Directory place) async {
     var (drawing, stuck) = (0, 0);
     for (final home in KeptHome.allIn(place)) {
-      final app = await _taken(home);
-      if (app == null) {
-        if (home.folder.existsSync()) drawing++;
-        continue;
+      final app =
+          await _taken(home) ??
+          await _taken(home, isMaker: true, within: 2.seconds);
+      if (app != null) {
+        if (!await app._end()) stuck++;
+      } else if (home.isLeft) {
+        home.remove();
+      } else if (home.door == null) {
+        stuck++;
+      } else {
+        drawing++;
       }
-      if (!await app._end()) stuck++;
     }
     return (drawing: drawing, stuck: stuck);
   }
@@ -203,18 +234,23 @@ class KeptApp {
   /// end: what the process does that [of] starts.
   static Future<void> keep(
     Directory folder, {
-    Future<GraphicsCard> Function() find = GraphicsCard.find,
-  }) => _Keeper(KeptHome(folder), find).work();
+    FindCard find = GraphicsCard.find,
+    Duration? patience,
+  }) => _Keeper(KeptHome(folder), find, patience ?? 1.minutes).work();
 }
 
 /// The other side of a [KeptApp].
 class _Keeper {
-  _Keeper(this._home, this._find);
+  _Keeper(this._home, this._find, this._patience);
 
   final KeptHome _home;
-  final Future<GraphicsCard> Function() _find;
+  final FindCard _find;
+
+  /// How long the code of a run may take to start. What it does after that takes
+  /// as long as it takes.
+  final Duration _patience;
   final _isOver = Completer<void>();
-  late final _keys = _home.keys;
+  late final _keys = _home.keys!;
   late Future<void> _starting;
 
   GraphicsCard? _card;
@@ -229,9 +265,9 @@ class _Keeper {
   /// as time that passed.
   var _freeSince = DateTime.now();
 
-  /// The files of the code that the app has, each with what stood for its text,
-  /// and when Flutter read them last. Null when it has none yet.
-  ({Map<String, String> files, DateTime at})? _read;
+  /// The code that the app has, which is null when it does not say. There is none
+  /// until its first run.
+  Future<RunningCode?>? _code;
 
   bool get _isForgotten =>
       _guest == null &&
@@ -270,20 +306,32 @@ class _Keeper {
     if (!_isOver.isCompleted) _isOver.complete();
   }
 
+  /// Starts the app. When it does not start on the desktop, which can refuse it,
+  /// it gets a screen of its own once.
   Future<void> _start() async {
+    _noCard = null;
     try {
-      final card = _card = await _find();
-      final app = _app = await _home.app.open(_home.code, card: card);
-      app.ended.then((_) {
-        if (_guest == null && !_isPromised) _end();
-      }).ignore();
-      if (await app.started || DeckFailure.isInCode(app.said)) return;
-      _noCard = "the app did not start, see ${_home.app.log(app.said).path}";
+      if (await _opensOn(await _find())) return;
+      _noCard = "the app did not start, see ${_home.app.log(_app!.said).path}";
+      if (!_card!.isOfDesktop) return;
+      await _letGo();
+      if (await _opensOn(await _find(onDesktop: false))) _noCard = null;
     } on NoCard catch (error) {
-      _noCard = error.reason;
+      _noCard ??= error.reason;
     } on Object catch (error) {
       _noCard = "the app did not start: $error";
     }
+  }
+
+  /// Whether the app starts on [card]. It counts as started when only its code is
+  /// wrong, as another card would not help.
+  Future<bool> _opensOn(GraphicsCard card) async {
+    _card = card;
+    final app = _app = await _home.app.open(_home.code, card: card);
+    app.ended.then((_) {
+      if (_guest == null && !_isPromised) _end();
+    }).ignore();
+    return await app.started || DeckFailure.isInCode(app.said);
   }
 
   /// Ends the app and gives the card back.
@@ -299,7 +347,7 @@ class _Keeper {
   Future<void> _startAgain() => _starting = () async {
     if (_isOver.isCompleted) return;
     await _letGo();
-    _read = null;
+    _code = null;
     await _start();
   }();
 
@@ -366,10 +414,10 @@ class _Keeper {
           return {"noCard": ?_noCard};
         case {
           "do": "run",
-          "until": final String until,
-          "sources": final Map<String, Object?>? sources,
+          "start": final String start,
+          "end": final String end,
         }:
-          final run = await _run(File(until), sources?.cast<String, String>());
+          final run = await _run(start: File(start), end: File(end));
           return {"succeeded": run.succeeded, "said": run.said};
         case {"do": "close"}:
           _end();
@@ -384,39 +432,73 @@ class _Keeper {
     }
   }
 
-  Future<HiddenRun> _run(File until, Map<String, String>? sources) async {
-    if (_overlooks(sources)) await _startAgain();
-    var isNew = await _app!.restart();
-    if (!isNew && _app!.hasEnded && _read != null) {
+  Future<HiddenRun> _run({required File start, required File end}) async {
+    if (_code case final code? when !((await code)?.isFollowed ?? false)) {
       await _startAgain();
-      isNew = await _app!.restart();
+    }
+    final isFirst = _code == null;
+    var begun = await _begins(start);
+    if (!isFirst && begun == _Begun.not) {
+      await _startAgain();
+      begun = await _begins(start);
     }
     if (_noCard case final reason?) {
       return (succeeded: false, said: "Error: There is no app: $reason.");
     }
-    if (!isNew) return (succeeded: false, said: _app!.said);
-    _read = (files: {...?_read?.files, ...?sources}, at: DateTime.now());
+    if (begun == _Begun.isWrong) return (succeeded: false, said: _app!.said);
+    if (begun == _Begun.not) {
+      final reason = _app!.hasEnded
+          ? ""
+          : "\nError: The app did not start the code.";
+      _end();
+      return (succeeded: false, said: "${_app!.said}$reason");
+    }
     return _app!.done(
-      () => switch (until.existsSync() ? until.readAsStringSync() : "") {
+      () => switch (end.existsSync() ? end.readAsStringSync() : "") {
         "" => null,
-        final end => end == "succeeded",
+        final said => said,
       },
     );
   }
 
-  /// Whether Flutter would go on with old code for one of [sources]. It reads a
-  /// file again when that was written since the last time, and not when an older
-  /// file took its place.
-  bool _overlooks(Map<String, String>? sources) {
-    final read = _read;
-    if (read == null) return false;
-    if (sources == null) return true;
-    return sources.entries.any((source) {
-      final known = read.files[source.key];
-      if (known == null || known == source.value) return false;
-      return !File(source.key).statSync().modified.isAfter(read.at);
-    });
+  /// Starts the code of the home in the app, which makes the file [start] then.
+  Future<_Begun> _begins(File start) async {
+    final app = _app!;
+    final since = DateTime.now();
+    if (!await app.restart()) {
+      return app.hasEnded ? _Begun.not : _Begun.isWrong;
+    }
+    _code = Future.value();
+    final waited = Stopwatch()..start();
+    while (!start.existsSync()) {
+      if (app.hasEnded || waited.elapsed > _patience) return _Begun.not;
+      await Future<void>.delayed(20.ms);
+    }
+    _code = _codeOf(app, since: since);
+    return _Begun.runs;
   }
+}
+
+Future<RunningCode?> _codeOf(OpenApp app, {required DateTime since}) async {
+  final service = app.service;
+  if (service == null) return null;
+  try {
+    return await RunningCode.of(service, since: since);
+  } on Object {
+    return null;
+  }
+}
+
+/// What came of starting the code of a run.
+enum _Begun {
+  /// It runs.
+  runs,
+
+  /// It does not compile.
+  isWrong,
+
+  /// Nothing is known to run: the app ended or did not say that it started.
+  not,
 }
 
 extension on Stream<List<int>> {
