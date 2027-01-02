@@ -172,10 +172,8 @@ class HiddenApp {
   }
 
   /// The folder of the app as it is built from [files].
-  Directory _placeFor(List<String> files) {
-    final hash = sha1.convert(utf8.encode(files.join("\n")));
-    return Directory(p.join(_home.path, "$hash".substring(0, 12)));
-  }
+  Directory _placeFor(List<String> files) =>
+      Directory(p.join(_home.path, _hash(files).substring(0, 12)));
 
   /// What the last app was built from.
   File get _builtFrom => File(p.join(_home.path, "built_from.txt"));
@@ -223,6 +221,17 @@ class HiddenApp {
             p.isWithin(p.join(package, "hook"), file.path))
           file._line,
   ];
+
+  /// What the Dart code of the packages on this computer is now. It is another
+  /// text once a file of it changed.
+  String get codeVersion => _hash([
+    for (final package in _packages)
+      for (final file in packageSources(package))
+        if (file.path.endsWith(".dart")) file._line,
+  ]);
+
+  static String _hash(List<String> lines) =>
+      "${sha1.convert(utf8.encode(lines.join("\n")))}";
 
   /// What goes into the app and is written anew by a build: the list of the
   /// packages, and files of the platform.

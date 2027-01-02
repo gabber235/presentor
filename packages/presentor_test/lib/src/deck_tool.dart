@@ -1,7 +1,11 @@
+import "dart:async";
 import "dart:convert";
+import "dart:developer";
 import "dart:io";
 
+import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_studio/presentor_studio.dart";
@@ -33,24 +37,26 @@ void runDeckTool(
   Map<String, Deck> decks, {
   required String request,
   int worker = 0,
-}) => _declare(decks, request, worker);
+}) => _declare((tester) => _runAsked(tester, decks, request, worker));
 
-void _declare(
+void _declare(WidgetTesterCallback body) {
+  setUpAll(loadAppFonts);
+  testWidgets("deck tool", timeout: Timeout.none, body);
+}
+
+/// Does the part of [worker] in the request in the file at [request].
+Future<void> _runAsked(
+  WidgetTester tester,
   Map<String, Deck> decks,
   String request,
-  int worker, {
-  void Function()? onDone,
-}) {
-  setUpAll(loadAppFonts);
-  testWidgets("deck tool", timeout: Timeout.none, (tester) async {
-    final asked = DeckRequest.fromJson(
-      jsonDecode(File(request).readAsStringSync()) as Map<String, Object?>,
-    );
-    final shared = Directory("${asked.out}/${FilmProgress.shared}");
-    final work = SharedWork(shared, worker)..reach(FilmProgress.began);
-    await _runShared(tester, decks, asked, work);
-    onDone?.call();
-  });
+  int worker,
+) async {
+  final asked = DeckRequest.fromJson(
+    jsonDecode(File(request).readAsStringSync()) as Map<String, Object?>,
+  );
+  final shared = Directory("${asked.out}/${FilmProgress.shared}");
+  final work = SharedWork(shared, worker)..reach(FilmProgress.began);
+  await _runShared(tester, decks, asked, work);
 }
 
 /// Runs one [request] of the deck tool ([runDeckTool]) on its deck of
@@ -192,6 +198,9 @@ extension on DeckSession {
 /// [worker] is done it says in the folder of the run how it ended
 /// ([FilmProgress.endOf]).
 ///
+/// When nothing went wrong it stays, and does the runs that it gets after this
+/// one ([FilmProgress.next]), so they need no time to load the code.
+///
 /// Call it from the `main` of an app.
 void runDeckToolOnCard(
   Map<String, Deck> decks, {
@@ -199,17 +208,55 @@ void runDeckToolOnCard(
   int worker = 0,
 }) {
   CardBinding();
+  var (now, me) = (request, worker);
+  final runs = StreamController<(String, int)>();
+  final next = StreamIterator(runs.stream);
+  registerExtension(FilmProgress.next, (_, asked) async {
+    if (runs.isClosed) {
+      return ServiceExtensionResponse.error(
+        ServiceExtensionResponse.extensionError,
+        "This app draws no more",
+      );
+    }
+    runs.add((asked["request"]!, int.parse(asked["worker"]!)));
+    return ServiceExtensionResponse.result("{}");
+  });
+  void end({required bool succeeded}) {
+    final end = p.join(
+      File(now).parent.path,
+      FilmProgress.shared,
+      FilmProgress.endOf(me),
+    );
+    File(end).replaceWithString(succeeded ? "succeeded" : "failed");
+  }
+
   var succeeded = false;
   final report = reportTestException;
   reportTestException = (details, description) {
     succeeded = false;
     report(details, description);
   };
-  _declare(decks, request, worker, onDone: () => succeeded = true);
-  tearDownAll(() {
-    final folder = File(request).parent.path;
-    File(
-      "$folder/${FilmProgress.shared}/${FilmProgress.endOf(worker)}",
-    ).replaceWithString(succeeded ? "succeeded" : "failed");
+  _declare((tester) async {
+    final tell = FlutterError.onError;
+    var isClean = true;
+    FlutterError.onError = (details) {
+      isClean = false;
+      tell?.call(details);
+    };
+    try {
+      while (true) {
+        await _runAsked(tester, decks, now, me);
+        await tester.pumpWidget(const SizedBox());
+        if (!isClean) break;
+        end(succeeded: true);
+        await tester.runAsync(next.moveNext);
+        (now, me) = next.current;
+      }
+    } finally {
+      FlutterError.onError = tell;
+      runs.close().ignore();
+    }
+    succeeded = true;
   });
+  tearDownAll(() => end(succeeded: succeeded));
 }

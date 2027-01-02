@@ -358,6 +358,9 @@ Future<HiddenRun> _inTest(
 
 /// Runs [request] in an app on the graphics card when it draws 3D, or returns
 /// null when it does not or there is no card, which it says.
+///
+/// The app loads the code only when that changed since its last run. That of a
+/// sketch can name any other file, so it always counts as new.
 Future<HiddenRun?> _onCard(
   DeckRequest request,
   DeckWork work, {
@@ -393,7 +396,11 @@ void main() => runDeckToolOnCard(
 """;
   final apps = <KeptApp>[];
   try {
-    final built = await HiddenApp(launcher).built();
+    final hidden = HiddenApp(launcher);
+    final built = await hidden.built();
+    final version = request.sketch == null
+        ? "${parts.imports} ${parts.decks} ${hidden.codeVersion}"
+        : null;
     times.did("to build the app");
     for (var worker = 0; worker < cardWorkers(request); worker++) {
       apps.add(await KeptApp.of(built, code: codeOf(worker)));
@@ -406,6 +413,8 @@ void main() => runDeckToolOnCard(
         app.run(
           codeOf(worker),
           until: File(p.join(shared, FilmProgress.endOf(worker))),
+          version: version,
+          next: {"request": work.request.path, "worker": "$worker"},
         ),
     ].wait;
     return (

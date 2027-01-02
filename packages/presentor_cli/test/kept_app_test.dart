@@ -28,6 +28,12 @@ void main(List<String> arguments) async {
   await for (final line in stdin.transform(utf8.decoder).transform(const LineSplitter())) {
     final asked = (jsonDecode(line) as List).single as Map;
     if (asked["method"] == "app.stop") break;
+    if (asked["method"] == "app.callServiceExtension") {
+      note("goes on");
+      tell({"id": asked["id"], "result": {}});
+      File(asked["params"]["params"]["until"]).writeAsStringSync("succeeded");
+      continue;
+    }
     final text = code.readAsStringSync();
     final isRight = text != "is wrong";
     if (!isRight) print("main.dart:1:1: Error: wrong");
@@ -94,20 +100,27 @@ void main() {
   Future<String> saidBy(Process process) async =>
       (await process.stdout.transform(utf8.decoder).join()).trim();
 
-  Future<Process> started(String code, {String? until}) => start([
-    "run",
-    jsonEncode({
-      "place": p.join(folder.path, "place"),
-      "launcher": folder.path,
-      ...{"program": "app", "assets": "assets", "name": "launcher"},
-    }),
-    code,
-    until ?? p.join(folder.path, "never"),
-  ]);
+  Future<Process> started(String code, {String? until, String version = ""}) =>
+      start([
+        "run",
+        jsonEncode({
+          "place": p.join(folder.path, "place"),
+          "launcher": folder.path,
+          ...{"program": "app", "assets": "assets", "name": "launcher"},
+        }),
+        code,
+        until ?? p.join(folder.path, "never"),
+        version,
+      ]);
 
-  Future<String> run([String? code]) async {
+  Future<String> run([String? code, String version = ""]) async {
     final until = p.join(folder.path, "until${runs++}");
-    return saidBy(await started(code ?? "writes $until", until: until));
+    final process = await started(
+      code ?? "writes $until",
+      until: until,
+      version: version,
+    );
+    return saidBy(process);
   }
 
   Future<String> close() async =>
@@ -134,6 +147,31 @@ void main() {
     expect(await run(), startsWith("true"), reason: "The first should draw");
     expect(await run(), startsWith("true"), reason: "So should the second");
     expect(log(), ["started"], reason: "One app should have drawn both");
+  });
+
+  test("the app loads its code again only when that changed", () async {
+    for (final version in ["one", "one", "two"]) {
+      expect(
+        await run(null, version),
+        startsWith("true"),
+        reason: "Every run should draw",
+      );
+    }
+    expect(log(), ["started", "goes on"], reason: "Only the second had it");
+    expect(
+      await run("is wrong", "three"),
+      startsWith("false"),
+      reason: "Wrong code should not draw",
+    );
+    expect(
+      await run(null, "two"),
+      startsWith("true"),
+      reason: "The code is right again",
+    );
+    expect(log(), [
+      "started",
+      "goes on",
+    ], reason: "An app with wrong code should never go on with it");
   });
 
   test("runs at once each have an app", () async {

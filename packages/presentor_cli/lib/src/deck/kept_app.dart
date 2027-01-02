@@ -155,9 +155,24 @@ class KeptApp {
 
   /// Runs [code] in the app until it writes the file [until], which then says
   /// whether that `succeeded`.
-  Future<HiddenRun> run(String code, {required File until}) async {
+  ///
+  /// When the app runs a [version] already and the last run of it went well, it
+  /// gets only what is [next] for it, as the code would say the same. Without a
+  /// version the code is always new.
+  Future<HiddenRun> run(
+    String code, {
+    required File until,
+    String? version,
+    Map<String, Object?> next = const {},
+  }) async {
     File(p.join(_folder.path, _code)).writeAsStringSync(code);
-    return switch (await _ask({"do": "run", "until": until.path})) {
+    final question = {
+      "do": "run",
+      "until": until.path,
+      "version": version,
+      "next": next,
+    };
+    return switch (await _ask(question)) {
       {"succeeded": final bool succeeded, "said": final String said} => (
         succeeded: succeeded,
         said: said,
@@ -222,6 +237,7 @@ class _Keeper {
   GraphicsCard? _card;
   OpenApp? _app;
   String? _noCard;
+  String? _version;
   Socket? _guest;
 
   Future<void> work() async {
@@ -294,16 +310,25 @@ class _Keeper {
       case {"do": "start"}:
         await starting;
         return {"noCard": ?_noCard};
-      case {"do": "run", "until": final String path}:
+      case {
+        "do": "run",
+        "until": final String path,
+        "version": final String? version,
+        "next": final Map<String, Object?> next,
+      }:
         final app = _app!;
         if (app.hasEnded) return {"succeeded": false, "said": app.said};
         final until = File(path);
+        final isSame = version != null && version == _version;
+        _version = null;
         final run = await app.run(
           () => switch (until.existsSync() ? until.readAsStringSync() : "") {
             "" => null,
             final end => end == "succeeded",
           },
+          next: isSame ? next : null,
         );
+        if (run.succeeded) _version = version;
         return {"succeeded": run.succeeded, "said": run.said};
       case {"do": "close"}:
         _end();
