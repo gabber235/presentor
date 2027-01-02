@@ -134,7 +134,7 @@ Future<void> main(List<String> arguments) async {
     problems.add("The second check did not see that nothing changed.");
   }
 
-  const talk = ["relay", "1", "--at", "0.5s"];
+  const talk = ["relay", "box", "--at", "0.5s"];
   final ofSketch = [sketch.path, "--at", "0.5s"];
   for (final (of, asked, names) in [
     ("sketch", ofSketch, ("first", "second")),
@@ -250,7 +250,7 @@ Future<Directory> _talksIn(Directory out, String root) async {
     'import "package:presentor/presentor.dart";\n',
     'import "package:relay/box.dart";\n',
   );
-  change("talks/relay/lib/relay.dart", "slides: [", "const Box(), ");
+  change("talks/relay/lib/relay.dart", "_Goal(), _Closing()", ", const Box()");
   for (final asked in const [
     ["upgrade"],
     ["sounds", "starter"],
