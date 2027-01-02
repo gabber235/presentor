@@ -44,22 +44,23 @@ extension DeckShoot on DeckSession {
     for (final theme in themes) {
       final columns = <Map<Moment, SheetCell>>[];
       try {
-        Take? take;
+        late List<ScriptStep> script;
         for (final value in values) {
-          take = await tester.take(
+          final playthrough = vary == null
+              ? play
+              : playWith({...request.knobs, vary.knob: value});
+          script = scriptOf(slide, playthrough);
+          final asked = moments(script);
+          final take = await tester.take(
             deck,
             slide,
             brightness: theme,
-            playthrough: vary == null
-                ? play
-                : playWith({...request.knobs, vary.knob: value}),
+            playthrough: playthrough,
             scale: request.scale,
-            atOnce: false,
+            first: asked.firstOrNull ?? const Moment(0),
           );
           final cells = <Moment, SheetCell>{};
           columns.add(cells);
-          final asked = moments(take);
-          if (asked.isEmpty) await take.seek(stage: 0);
           for (final moment in asked) {
             final row = sampled ? moment : Moment(moment.stage);
             if (cells.containsKey(row)) continue;
@@ -77,7 +78,7 @@ extension DeckShoot on DeckSession {
         }
         final shown = SplayTreeSet.of(columns.expand((cells) => cells.keys));
         if (shown.isEmpty) {
-          lines.add(noStages(slide, take!));
+          lines.add(noStages(slide, script));
           continue;
         }
         final only = [...columns.first.values];
@@ -150,7 +151,7 @@ extension DeckShoot on DeckSession {
         );
         final dir = _frames(slide, theme);
         final stages = <int, List<(int, Moment)>>{};
-        for (final frame in moments(take, film: true).indexed) {
+        for (final frame in moments(take.script, film: true).indexed) {
           (stages[frame.$2.stage] ??= []).add(frame);
         }
         for (final MapEntry(key: stage, value: frames) in stages.entries) {
@@ -158,7 +159,9 @@ extension DeckShoot on DeckSession {
           items.add(item);
           if (!work.claim(item)) continue;
           dir.createSync(recursive: true);
-          final shown = request.hasDepth ? await _alone(slide, theme) : take;
+          final shown = request.hasDepth
+              ? await _alone(slide, theme, frames.first.$2)
+              : take;
           for (final (count, moment) in frames) {
             work.check();
             await _drawFrame(shown, moment, dir, count);
@@ -173,10 +176,10 @@ extension DeckShoot on DeckSession {
     }
   }
 
-  /// A take of [slide] that shows the frames of one stage as those of a film
-  /// and knows nothing of what was drawn before, so that its light is the same
+  /// A take of [slide] that shows the frames of one stage as those of a film,
+  /// from [first] on, and knows nothing of what was drawn before, so that its light is the same
   /// whoever draws the stage.
-  Future<Take> _alone(int slide, Brightness theme) async {
+  Future<Take> _alone(int slide, Brightness theme, Moment first) async {
     await tester.pumpWidget(const SizedBox());
     return tester.take(
       deck,
@@ -185,7 +188,7 @@ extension DeckShoot on DeckSession {
       playthrough: play,
       use: DrawnFor.film,
       scale: request.scale,
-      atOnce: false,
+      first: first,
     );
   }
 

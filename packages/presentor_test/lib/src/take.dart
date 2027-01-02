@@ -7,6 +7,7 @@ import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/view_size.dart";
 
 /// One slide of a deck, shown on its own at any moment of its animation:
@@ -354,8 +355,8 @@ extension DeckTakes on WidgetTester {
   /// [playthrough] given here replaces that play and [overrides]. With [use]
   /// the moments are drawn as the frames of a film. Give the largest [scale] of
   /// its pictures ([Take.png]) with it, so that they are as sharp from the first
-  /// one on. Without [atOnce] nothing shows until the first [Take.seek], which
-  /// saves drawing the start of a slide that nobody looks at.
+  /// one on. With [first] it shows that moment at once, without drawing the
+  /// start of the slide for nothing.
   Future<Take> take(
     Deck deck,
     int slide, {
@@ -364,7 +365,7 @@ extension DeckTakes on WidgetTester {
     Playthrough? playthrough,
     DrawnFor use = DrawnFor.still,
     double scale = 1,
-    bool atOnce = true,
+    Moment first = const Moment(0),
   }) async {
     sizeView(deck.canvasSize);
     final take = Take._(
@@ -380,7 +381,7 @@ extension DeckTakes on WidgetTester {
       use,
       scale,
     );
-    if (atOnce) await take.seek(stage: 0);
+    await take.seek(stage: first.stage, time: first.time);
     return take;
   }
 }
