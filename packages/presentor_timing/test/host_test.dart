@@ -1,3 +1,4 @@
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
@@ -209,6 +210,29 @@ void main(List<String> arguments) async {
       reason: "It had no time left",
     );
     expect(clock.elapsed, lessThan(30.seconds), reason: "Nobody waits for it");
+  });
+
+  test("a program is stopped at a line that says it failed", () async {
+    final folder = Directory.systemTemp.createTempSync("host");
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final program = File(p.join(folder.path, "fails.dart"))
+      ..writeAsStringSync("""
+void main() async {
+  print("starts");
+  print("it failed");
+  await Future<void>.delayed(const Duration(minutes: 1));
+}
+""");
+    final clock = Stopwatch()..start();
+    final result = await HostProgram.dart().run([
+      program.path,
+    ], until: (line) => line.contains("failed"));
+    expect(clock.elapsed, lessThan(30.seconds), reason: "Nobody waits for it");
+    expect(result.exitCode, isNot(0), reason: "It did not do its work");
+    expect(const LineSplitter().convert(result.stdout as String), [
+      "starts",
+      "it failed",
+    ], reason: "What it said tells why");
   });
 
   test(

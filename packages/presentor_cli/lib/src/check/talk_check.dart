@@ -62,6 +62,7 @@ class TalkCheck {
         name: talk.id,
         asked: asked,
         memory: memory,
+        isSame: true,
         json: report,
         settled: [
           for (final finding in report["settled"]! as List)
@@ -194,6 +195,7 @@ class _Look {
     required this.memory,
     required this.json,
     required this.settled,
+    this.isSame = false,
     this.unkept,
   });
 
@@ -204,6 +206,9 @@ class _Look {
 
   /// What was found on the talk as a whole.
   final List<CheckFinding> settled;
+
+  /// Whether all that the talk is made of is as it was in [memory].
+  final bool isSame;
 
   /// Why nothing of this look is remembered, or null when it is.
   final String? unkept;
@@ -275,8 +280,11 @@ class _Look {
     final end = hasProblems ? "." : ": no problems.";
     if (names.isEmpty) return "It has no slides to look at$end";
     if (seen.isEmpty) {
-      return "Nothing changed since ${memory!.at!.short}, so none of "
-          "${names.length.stages} was looked at, in $seconds s$end";
+      final why = isSame
+          ? "Nothing changed since ${memory!.at!.short}"
+          : "No stage shows what changed since ${memory!.at!.short}";
+      return "$why, so none of ${names.length.stages} was looked at, "
+          "in $seconds s$end";
     }
     final what = seen.length == names.length
         ? names.length == 1

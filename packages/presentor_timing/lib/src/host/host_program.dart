@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
@@ -73,8 +74,6 @@ class HostProgram {
     return HostProgram._(name, program);
   }
 
-  static const _toEnd = Duration(seconds: 10);
-
   static const _bundledDart = ["cache", "dart-sdk", "bin", "dart.exe"];
 
   /// The program's name as a person types it.
@@ -92,17 +91,51 @@ class HostProgram {
   /// Whether it only runs in a shell.
   final bool runInShell;
 
-  /// Runs it with [arguments] in [folder] to its end.
+  /// Runs it with [arguments] in [folder] to its end, or until it says a line
+  /// that [until] is true for: then it is stopped and has failed.
   ///
   /// Throws a [ProcessException] when the program is not on the path.
-  Future<ProcessResult> run(List<String> arguments, {String? folder}) =>
-      Process.run(
-        executable,
-        [...leading, ...arguments],
-        workingDirectory: folder,
-        environment: environment,
-        runInShell: runInShell,
-      );
+  Future<ProcessResult> run(
+    List<String> arguments, {
+    String? folder,
+    bool Function(String line)? until,
+  }) async {
+    final process = await Process.start(
+      executable,
+      [...leading, ...arguments],
+      workingDirectory: folder,
+      environment: environment,
+      runInShell: runInShell,
+    );
+    unawaited(process.stdin.close());
+    Timer? stopped;
+    Future<String> read(Stream<List<int>> stream) async {
+      final said = StringBuffer();
+      final lines = stream
+          .transform(systemEncoding.decoder)
+          .transform(const LineSplitter());
+      await for (final line in lines) {
+        said.writeln(line);
+        if (stopped != null || until == null || !until(line)) continue;
+        stopped = process._end();
+      }
+      return "$said";
+    }
+
+    final (said, errors, code) = await (
+      read(process.stdout),
+      read(process.stderr),
+      process.exitCode,
+    ).wait;
+    final wasStopped = stopped != null;
+    stopped?.cancel();
+    return ProcessResult(
+      process.pid,
+      wasStopped && code == 0 ? 1 : code,
+      said,
+      errors,
+    );
+  }
 
   /// Runs it with [arguments] in [folder] to its end, or for [limit] by the
   /// clock: then it is stopped and this gives null. It has a moment to end what
@@ -135,8 +168,7 @@ class HostProgram {
       final [code, ...] = await ends.timeout(limit);
       return ProcessResult(process.pid, code, "${said.first}", "${said.last}");
     } on TimeoutException {
-      process.kill();
-      final timer = Timer(_toEnd, () => process.kill(ProcessSignal.sigkill));
+      final timer = process._end();
       await process.exitCode;
       timer.cancel();
       return null;
@@ -161,6 +193,17 @@ class HostProgram {
       mode: ProcessStartMode.inheritStdio,
     );
     return process.exitCode;
+  }
+}
+
+extension on Process {
+  static const _toEnd = Duration(seconds: 10);
+
+  /// Asks it to end what it started and itself, and ends it when the timer that
+  /// this gives runs out.
+  Timer _end() {
+    kill();
+    return Timer(_toEnd, () => kill(ProcessSignal.sigkill));
   }
 }
 

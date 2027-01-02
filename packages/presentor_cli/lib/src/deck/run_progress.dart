@@ -21,11 +21,14 @@ class RunProgress {
   Duration _told = Duration.zero;
   ({Duration at, int done})? _first;
   var _shown = 0;
+  String? _last;
 
   static final _isLive = stderr.hasTerminal;
 
-  /// How long to stay silent between two lines that cannot change.
+  /// How long to stay silent between two lines that cannot change, and before
+  /// saying the same again.
   static final _between = 15.seconds;
+  static final _beforeSame = 1.minutes;
 
   /// Stops, and clears the line.
   void end() {
@@ -34,9 +37,12 @@ class RunProgress {
   }
 
   void _look() {
-    if (!_isLive && _since.elapsed - _told < _between) return;
-    _told = _since.elapsed;
+    final silent = _since.elapsed - _told;
+    if (!_isLive && silent < _between) return;
     final line = _line;
+    if (!_isLive && line == _last && silent < _beforeSame) return;
+    _told = _since.elapsed;
+    _last = line;
     if (!_isLive) return stderr.writeln(line);
     stderr.write("\r${line.padRight(_shown)}");
     _shown = line.length;

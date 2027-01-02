@@ -40,6 +40,11 @@ class DeckFailure extends CommandException {
 
   static final _error = RegExp(r"\.dart:\d+:\d+: Error: ");
 
+  /// What Flutter puts before an error, which names a file nobody made.
+  static final _ofTest = RegExp(
+    r"^\s*Compilation failed for testPath=.*?_test\.dart: ",
+  );
+
   static String? _compileError(List<String> lines) {
     final errors = [
       for (final (index, line) in lines.indexed)
@@ -49,9 +54,14 @@ class DeckFailure extends CommandException {
     final first = errors.first;
     final next = errors.length > 1 ? errors[1] : lines.length;
     final excerpt = lines.sublist(first, next).take(3);
-    final others = errors.length - 1;
+    final different = {
+      for (final index in errors)
+        lines[index].substring(lines[index].lastIndexOf(_error)),
+    };
+    final others = different.length - 1;
     return [
-      ...excerpt,
+      excerpt.first.replaceFirst(_ofTest, ""),
+      ...excerpt.skip(1),
       if (others > 0) "and $others more ${others == 1 ? "error" : "errors"}",
     ].join("\n");
   }

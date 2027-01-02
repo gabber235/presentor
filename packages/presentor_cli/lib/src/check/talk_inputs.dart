@@ -34,6 +34,7 @@ class TalkInputs {
     final config = _PackageConfig.in_(folder.root);
     if (config == null || !folder.isResolved) return null;
     final shared = <String, String>{"flutter": config.flutter};
+    final audio = <String, String>{};
     final code = <String, CodeFile>{};
     final read = <String, _ReadFile>{};
     final talkPackages = folder.needed([talk.id]);
@@ -67,10 +68,12 @@ class TalkInputs {
                     ? (uri) => _target(uri, of: name, at: inPackage)
                     : null,
               );
-        if (cut == null) {
-          shared["$name/$inPackage"] = digest;
-        } else {
+        if (cut != null) {
           code["$name/${inPackage.substring(4)}"] = cut;
+        } else if (name == talk.id && inPackage.startsWith(_audio)) {
+          audio[inPackage] = digest;
+        } else {
+          shared["$name/$inPackage"] = digest;
         }
       }
     }
@@ -87,6 +90,7 @@ class TalkInputs {
             store.broken.length,
           ],
         ),
+        "audio": audio,
         if (library.existsSync())
           "library": "${md5.convert(library.readAsBytesSync())}",
       }),
@@ -113,6 +117,9 @@ class TalkInputs {
 
   /// The name of the file they are in for the side that knows the slides.
   static const file = "inputs.json";
+
+  /// Where the audio is that the studio file places. No slide shows it.
+  static const _audio = "${StudioSound.folder}/";
 
   /// The packages that do the checking.
   static const _checkedWith = {

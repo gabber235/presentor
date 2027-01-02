@@ -348,14 +348,18 @@ Future<HiddenRun> _inTest(
   try {
     final result = await flutter.found(
       () => start.run(
-        () => flutter.run([
-          "test",
-          if (isPinned) "--no-pub",
-          for (final entry in entries) entry.path,
-          if (request.hasDepth) ...spaceTestFlags,
-          "--concurrency=${entries.length}",
-          "--reporter=expanded",
-        ], folder: package.path),
+        () => flutter.run(
+          [
+            "test",
+            if (isPinned) "--no-pub",
+            for (final entry in entries) entry.path,
+            if (request.hasDepth) ...spaceTestFlags,
+            "--concurrency=${entries.length}",
+            "--reporter=expanded",
+          ],
+          folder: package.path,
+          until: _isLost,
+        ),
       ),
     );
     return (
@@ -368,6 +372,11 @@ Future<HiddenRun> _inTest(
     }
   }
 }
+
+/// Whether a [line] of `flutter test` says that a worker cannot start. Flutter
+/// compiles for each of them in turn, so waiting for the others takes minutes and
+/// gives the same error.
+bool _isLost(String line) => line.trimLeft().startsWith("Failed to load \"");
 
 /// Runs [request] in an app on the graphics card when it draws 3D, or returns
 /// null when it does not or there is no card, which it says.

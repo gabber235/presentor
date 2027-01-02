@@ -140,6 +140,14 @@ void main() {
     expect(read()!.digest, before, reason: "It is as it was");
   });
 
+  test("audio changes the talk and no slide", () {
+    final before = read()!;
+    write("talks/intro/audio/0a.wav", "a voice");
+    final after = read()!;
+    expect(after.digest, isNot(before.digest), reason: "It may be missing");
+    expect(after.shared, before.shared, reason: "No slide draws it");
+  });
+
   test("what no slide shows changes nothing", () {
     final before = read()!.digest;
     write("talks/intro/README.md", "words");
