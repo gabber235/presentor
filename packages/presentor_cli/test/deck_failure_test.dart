@@ -19,4 +19,19 @@ void main() {
       reason: "The other one is counted once",
     );
   });
+
+  test("a slide that fails while it is loaded says why", () {
+    expect(
+      DeckFailure.reasonIn(
+        "00:00 +0 -1: loading /a b/x_test.dart [E]\n"
+        '  Failed to load "/a b/x_test.dart": Bad state: No slide today\n'
+        "  ../../wrong.dart 48:17  sketch\n"
+        "  \n"
+        "unhandled error during finalization of test:\n"
+        "#0      _Directory._deleteSync (dart:io/directory_impl.dart:216:7)",
+      ),
+      "Bad state: No slide today\n  ../../wrong.dart 48:17  sketch",
+      reason: "What Flutter says after it is not about the slide",
+    );
+  });
 }

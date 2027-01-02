@@ -26,6 +26,7 @@ class DeckFailure extends CommandException {
     if (reported != null) return reported.replaceFirst(_prefix, "").trim();
     final lines = log.trimRight().split("\n");
     return _compileError(lines) ??
+        _loading(lines) ??
         _exception(lines) ??
         _said(lines) ??
         lines.skip(lines.length > 20 ? lines.length - 20 : 0).join("\n");
@@ -63,6 +64,18 @@ class DeckFailure extends CommandException {
       excerpt.first.replaceFirst(_ofTest, ""),
       ...excerpt.skip(1),
       if (others > 0) "and $others more ${others == 1 ? "error" : "errors"}",
+    ].join("\n");
+  }
+
+  /// What Flutter puts before what a file threw while it was loaded.
+  static final _notLoaded = RegExp(r'^\s*Failed to load "[^"]*": ');
+
+  static String? _loading(List<String> lines) {
+    final start = lines.indexWhere(_notLoaded.hasMatch);
+    if (start < 0) return null;
+    return [
+      lines[start].replaceFirst(_notLoaded, ""),
+      ...lines.skip(start + 1).takeWhile((line) => line.trim().isNotEmpty),
     ].join("\n");
   }
 

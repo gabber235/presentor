@@ -52,17 +52,17 @@ class TalkCheck {
     final inputs = TalkInputs.of(folder, talk);
     final digest = inputs == null ? null : _digestOf(inputs, talk, asked);
     final isWhole = asked.places.isEmpty && asked.tries.isEmpty;
+    final isSame = digest != null && memory.digest == digest;
     if (memory.report case final report?
         when isWhole &&
             !asked.all &&
-            digest != null &&
-            memory.digest == digest &&
+            isSame &&
             memory.stages.values.every((stage) => stage.undrawn == null)) {
       return _Look(
         name: talk.id,
         asked: asked,
         memory: memory,
-        isSame: true,
+        isSame: isSame,
         json: report,
         settled: [
           for (final finding in report["settled"]! as List)
@@ -90,6 +90,7 @@ class TalkCheck {
       name: talk.id,
       asked: asked,
       memory: memory,
+      isSame: isSame,
       json: json,
       settled: settled,
       unkept: inputs == null
