@@ -190,6 +190,7 @@ extension DeckFilm on DeckSession {
             image.dispose();
           }
         });
+        work.reach(FilmProgress.showed);
         drawn++;
         if (stretches.endsAt(count)) {
           await finish(stretch);

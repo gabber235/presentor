@@ -267,6 +267,10 @@ String deckUsage() {
     ..writeln("presentor deck <command> <talk> [options]")
     ..writeln("presentor deck timeline [options]   (every talk)")
     ..writeln("presentor deck <command> --sketch <file.dart> [options]")
+    ..writeln(
+      "presentor deck close   (the app that stays open for 3D; it also ends "
+      "by itself)",
+    )
     ..writeln()
     ..writeln("Commands");
   for (final command in DeckCommand.values) {

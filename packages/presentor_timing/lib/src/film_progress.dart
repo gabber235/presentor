@@ -49,8 +49,15 @@ class FilmProgress {
   static const shared = "shared";
 
   /// The name of the file in [shared] in which an app that draws without a window
-  /// says that it is done: `succeeded` or `failed`.
-  static const ended = "ended";
+  /// as [worker] says that it is done: `succeeded` or `failed`.
+  static String endOf(int worker) => "$worker.ended";
+
+  /// The name of the file in [shared] that is there once the talk is loaded.
+  static const began = "began";
+
+  /// The name of the file in [shared] that is there once the first picture is
+  /// made.
+  static const showed = "showed";
 
   /// What it is busy with.
   final FilmStep step;

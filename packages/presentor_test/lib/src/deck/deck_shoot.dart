@@ -68,6 +68,7 @@ extension DeckShoot on DeckSession {
               label,
               await take.image(scale: request.scale),
             );
+            work.reach(FilmProgress.showed);
           }
           noteKnobs(take);
         }

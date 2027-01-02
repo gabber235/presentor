@@ -4,16 +4,13 @@ import "dart:io";
 
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
-import "package:presentor_cli/src/deck/deck_failure.dart";
 import "package:presentor_cli/src/deck/graphics_card.dart";
+import "package:presentor_cli/src/deck/kept_app.dart";
+import "package:presentor_cli/src/deck/open_app.dart";
+import "package:presentor_cli/src/doctor/space_checks.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/test_start.dart";
 import "package:presentor_timing/host.dart";
-import "package:presentor_timing/presentor_timing.dart";
-
-/// What came of a run of a [HiddenApp]: whether it [succeeded], and all it and
-/// Flutter [said].
-typedef HiddenRun = ({bool succeeded, String said});
 
 /// The app of a launcher, built once and run without a window, to draw on the
 /// graphics card. `flutter test` cannot do that: its program draws everything
@@ -50,7 +47,12 @@ class HiddenApp {
     }
     final state = _state();
     final place = Directory(p.join(_home.path, state));
-    if (BuiltApp._in(place) case final app?) return app;
+    if (_appIn(place) case final app?) return app;
+    await (await GraphicsCard.find()).close();
+    stderr.writeln(
+      "Building the app that draws 3D on the graphics card. That is needed once, "
+      "and again after a change to more than Dart code.",
+    );
     final main = File(p.join(_home.path, "empty.dart"))
       ..writeAsStringSync("void main() {}\n");
     final result = await HostProgram.flutter().run([
@@ -64,13 +66,80 @@ class HiddenApp {
     }
     final made = _made();
     for (final old in _home.listSync().whereType<Directory>()) {
-      old._deleteIfFree();
+      if (await KeptApp.closeAll(old) == 0) old._deleteIfFree();
     }
     final part = Directory("${place.path}.$pid");
-    made._copyTo(part);
+    final copy = Directory(p.join(part.path, p.basename(made.path)));
+    made._copyTo(copy);
+    if (Platform.isMacOS) await _hide(copy);
     part.renameSync(place.path);
-    return BuiltApp._in(place) ??
-        (throw NoCard("there is no app in ${made.path}"));
+    return _appIn(place) ?? (throw NoCard("there is no app in ${made.path}"));
+  }
+
+  /// Makes the Mac app [bundle] one that only works in the background: it has no
+  /// icon in the Dock and never comes to the front, also not when `flutter run`
+  /// opens it.
+  Future<void> _hide(Directory bundle) async {
+    final about = p.join(bundle.path, "Contents", "Info.plist");
+    for (final (program, arguments) in [
+      ("plutil", ["-replace", "LSBackgroundOnly", "-bool", "YES", about]),
+      (
+        "codesign",
+        [
+          ...["--force", "--sign", "-"],
+          ...["--preserve-metadata=entitlements", bundle.path],
+        ],
+      ),
+    ]) {
+      final result = await Process.run(program, arguments);
+      if (result.exitCode == 0) continue;
+      throw NoCard("$program could not hide the app: ${result.stderr}");
+    }
+  }
+
+  /// Ends the apps of this launcher that wait for a next run ([KeptApp]), and
+  /// returns how many others are still drawing.
+  Future<int> close() async {
+    var busy = 0;
+    for (final place in _home.listSync().whereType<Directory>()) {
+      busy += await KeptApp.closeAll(place);
+    }
+    return busy;
+  }
+
+  BuiltApp? _appIn(Directory place) {
+    if (!place.existsSync()) return null;
+    final app = place
+        .listSync()
+        .whereType<Directory>()
+        .where((folder) => p.basename(folder.path) != KeptApp.open)
+        .firstOrNull;
+    if (app == null) return null;
+    final contents = p.join(app.path, "Contents");
+    final program =
+        Directory(Platform.isMacOS ? p.join(contents, "MacOS") : app.path)
+            .listSync()
+            .whereType<File>()
+            .where(
+              (file) =>
+                  p.extension(file.path) == (Platform.isWindows ? ".exe" : ""),
+            )
+            .firstOrNull;
+    if (program == null) return null;
+    return BuiltApp._(
+      place: place,
+      launcher: launcher.path,
+      program: Platform.isMacOS ? app.path : program.path,
+      assets: p.joinAll([
+        if (Platform.isMacOS) ...[
+          ...[contents, "Frameworks", "App.framework", "Resources"],
+        ] else ...[
+          ...[app.path, "data"],
+        ],
+        "flutter_assets",
+      ]),
+      name: p.basenameWithoutExtension(program.path),
+    );
   }
 
   /// Where Flutter put the app it built.
@@ -150,180 +219,75 @@ class HiddenApp {
 
 /// An app that [HiddenApp.built] made.
 class BuiltApp {
-  BuiltApp._(this._folder, this._program, this._assets, this._name);
+  const BuiltApp._({
+    required this.place,
+    required String launcher,
+    required String program,
+    required String assets,
+    required String name,
+  }) : _launcher = launcher,
+       _program = program,
+       _assets = assets,
+       _name = name;
 
-  static BuiltApp? _in(Directory place) {
-    if (!place.existsSync()) return null;
-    final folder = Platform.isMacOS
-        ? p.join(place.path, "Contents", "MacOS")
-        : place.path;
-    final program = Directory(folder).listSync().whereType<File>().where(
-      (file) => Platform.isWindows
-          ? file.path.endsWith(".exe")
-          : p.extension(file.path).isEmpty,
-    );
-    if (program.isEmpty) return null;
-    return BuiltApp._(
-      place.parent.path,
-      Platform.isMacOS ? place.path : program.first.path,
-      Platform.isMacOS
-          ? p.joinAll([
-              ...[place.path, "Contents", "Frameworks", "App.framework"],
-              ...["Resources", "flutter_assets"],
-            ])
-          : p.join(place.path, "data", "flutter_assets"),
-      p.basenameWithoutExtension(program.first.path),
-    );
-  }
+  /// The app that [toJson] gave.
+  BuiltApp.fromJson(Map<String, Object?> json)
+    : this._(
+        place: Directory(json["place"]! as String),
+        launcher: json["launcher"]! as String,
+        program: json["program"]! as String,
+        assets: json["assets"]! as String,
+        name: json["name"]! as String,
+      );
 
-  final String _folder;
+  /// The folder that it has to itself.
+  final Directory place;
+
+  final String _launcher;
   final String _program;
   final String _assets;
   final String _name;
 
-  /// Runs the Dart file [main] in [launcher] on [card] until [isDone].
+  /// It as JSON, as [BuiltApp.fromJson] reads it.
+  Map<String, Object?> toJson() => {
+    "place": place.path,
+    "launcher": _launcher,
+    "program": _program,
+    "assets": _assets,
+    "name": _name,
+  };
+
+  /// Opens the app on [card] with the Dart file [main] to run.
   ///
   /// The app gets the variables of `flutter test`, by which Flutter and
   /// Presentor show a slide as they do there.
-  ///
-  /// Throws a [NoCard] when the app does not start.
-  Future<HiddenRun> run(
-    File main, {
-    required WorkspacePackage launcher,
-    required GraphicsCard card,
-    required bool? Function() isDone,
-  }) async {
+  Future<OpenApp> open(File main, {required GraphicsCard card}) async {
     final flutter = HostProgram.flutter();
-    final process = await Process.start(
-      flutter.executable,
-      [
-        ...flutter.leading,
-        ...["run", "--machine", "-d", HiddenApp._system, "--no-pub"],
-        ...["--use-test-fonts", "--use-application-binary", _program],
-        ...["--target", main.path],
-      ],
-      workingDirectory: launcher.path,
-      environment: {
-        ...flutter.environment,
-        ...card.environment,
-        "FLUTTER_TEST": "true",
-        "UNIT_TEST_ASSETS": _assets,
-        "APP_NAME": _name,
-      },
-      runInShell: flutter.runInShell,
-    );
-    final talk = _Talk(process);
-    try {
-      final app = await talk.started;
-      if (app == null && !DeckFailure.isInCode(talk.said)) {
-        final log = File(p.join(_folder, "start.log"))
-          ..writeAsStringSync(talk.said);
-        throw NoCard("the app did not start, see ${log.path}");
-      }
-      if (app == null || !await talk.restart(app)) {
-        return (succeeded: false, said: talk.said);
-      }
-      while (true) {
-        if (isDone() case final succeeded?) {
-          return (succeeded: succeeded, said: talk.said);
-        }
-        if (talk.hasEnded) return (succeeded: false, said: talk.said);
-        await Future<void>.delayed(20.ms);
-      }
-    } finally {
-      await talk.end();
-    }
-  }
-}
-
-/// What is said to and by `flutter run --machine`.
-class _Talk {
-  _Talk(this._process) {
-    for (final stream in [_process.stdout, _process.stderr]) {
-      stream
-          .transform(const Utf8Decoder(allowMalformed: true))
-          .transform(const LineSplitter())
-          .listen(_hear);
-    }
-    _process.exitCode.then((_) => _stop()).ignore();
-  }
-
-  final Process _process;
-  final _said = <String>[];
-  final _started = Completer<String?>();
-  final _answer = Completer<bool>();
-  String? _app;
-
-  bool hasEnded = false;
-
-  /// The app, or null when it ended before it started.
-  Future<String?> get started => _started.future;
-
-  String get said => _said.join("\n");
-
-  void _stop() {
-    hasEnded = true;
-    if (!_started.isCompleted) _started.complete(null);
-    if (!_answer.isCompleted) _answer.complete(false);
-  }
-
-  void _hear(String line) {
-    final List<Object?> messages;
-    try {
-      messages = switch (line.startsWith("[{") ? jsonDecode(line) : null) {
-        final List<Object?> read => read,
-        _ => const [],
-      };
-    } on FormatException {
-      _said.add(line);
-      return;
-    }
-    if (messages.isEmpty) _said.add(line);
-    for (final message in messages) {
-      switch (message) {
-        case {"event": "app.started", "params": {"appId": final String app}}:
-          _app = app;
-          if (!_started.isCompleted) _started.complete(app);
-        case {"event": "app.stop", "params": final Map<Object?, Object?> told}:
-          if (told["error"] case final error?) _said.add("$error");
-          _stop();
-        case {"event": _, "params": {"log": final String log}}:
-          _said.add(log);
-        case {"event": _, "params": {"message": final String text}}:
-          _said.add(text);
-        case {"id": 1, "result": {"code": final int code}}:
-          if (!_answer.isCompleted) _answer.complete(code == 0);
-        case {"id": 1, "error": final Object error}:
-          _said.add("$error");
-          if (!_answer.isCompleted) _answer.complete(false);
-      }
-    }
-  }
-
-  void _ask(int id, String method, Map<String, Object?> params) =>
-      _process.stdin.writeln(
-        jsonEncode([
-          {"id": id, "method": method, "params": params},
-        ]),
-      );
-
-  Future<bool> restart(String app) {
-    _ask(1, "app.restart", {"appId": app, "fullRestart": true, "pause": false});
-    return _answer.future;
-  }
-
-  Future<void> end() async {
-    if (_app case final app? when !hasEnded)
-      _ask(2, "app.stop", {"appId": app});
-    await _process.stdin.close().catchError((_) {});
-    await _process.exitCode.timeout(
-      10.seconds,
-      onTimeout: () {
-        _process.kill();
-        return 0;
-      },
+    return OpenApp(
+      await Process.start(
+        flutter.executable,
+        [
+          ...flutter.leading,
+          ...["run", "--machine", "-d", HiddenApp._system, "--no-pub"],
+          ...["--use-test-fonts", "--use-application-binary", _program],
+          ...["--target", main.path, ...spaceTestFlags],
+        ],
+        workingDirectory: _launcher,
+        environment: {
+          ...flutter.environment,
+          ...card.environment,
+          "FLUTTER_TEST": "true",
+          "UNIT_TEST_ASSETS": _assets,
+          "APP_NAME": _name,
+        },
+        runInShell: flutter.runInShell,
+      ),
     );
   }
+
+  /// Keeps what was [said] when it did not start.
+  File log(String said) =>
+      File(p.join(place.parent.path, "start.log"))..writeAsStringSync(said);
 }
 
 extension on Directory {

@@ -15,6 +15,8 @@ import "dart:io";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/deck/deck_run.dart";
+import "package:presentor_cli/src/deck/hidden_app.dart";
+import "package:presentor_cli/src/deck/kept_app.dart";
 import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/talks_folder.dart";
@@ -25,6 +27,12 @@ Future<void> runDeck(List<String> arguments) async {
   if (arguments.isEmpty || arguments.askForHelp) {
     stdout.write(deckUsage());
     return;
+  }
+  switch (arguments) {
+    case [KeptApp.command, final folder]:
+      return KeptApp.keep(Directory(folder));
+    case ["close"]:
+      return _closeApps();
   }
   final DeckRequest asked;
   try {
@@ -52,6 +60,17 @@ Future<void> runDeck(List<String> arguments) async {
   if (asked.frames case final frames?) {
     await writeFilmPictures(report.json["film"]! as String, Directory(frames));
   }
+}
+
+/// Ends the apps that wait for a next run with 3D.
+Future<void> _closeApps() async {
+  final launcher = TalksFolder.find().launcher;
+  final busy = launcher == null ? 0 : await HiddenApp(launcher).close();
+  stdout.writeln(
+    busy == 0
+        ? "No app is open any more."
+        : "Left $busy open that ${busy == 1 ? "is" : "are"} still drawing.",
+  );
 }
 
 /// The most pixels a picture of `deck film --frames` is wide.

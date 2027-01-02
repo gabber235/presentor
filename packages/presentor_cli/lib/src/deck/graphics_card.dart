@@ -21,10 +21,31 @@ class NoCard implements Exception {
 /// for a screen, though nothing shows there: the one of the desktop that runs,
 /// or else one that `weston` makes up for the time of the run.
 class GraphicsCard {
-  GraphicsCard._(this.environment, [this._screen, this._folder]);
+  GraphicsCard._(this._ofScreen, [this._screen, this._folder]);
 
-  /// What the app needs to know of the screen, as environment variables.
-  final Map<String, String> environment;
+  /// What the app needs to know of the screen and the card, as environment
+  /// variables.
+  Map<String, String> get environment => {..._ofScreen, ..._ofCard};
+
+  final Map<String, String> _ofScreen;
+
+  /// Keeps an AMD card on Linux from losing depth, as the runner of a launcher
+  /// that is set up for 3D does by itself. Why, and when it can go, is in
+  /// `amd_lost_depth.h` of that runner.
+  static Map<String, String> get _ofCard {
+    const name = "AMD_DEBUG";
+    if (!Platform.isLinux || Platform.environment.containsKey(name)) {
+      return const {};
+    }
+    final cards = Directory("/sys/class/drm");
+    if (!cards.existsSync()) return const {};
+    final hasAmd = cards
+        .listSync()
+        .map((card) => File(p.join(card.path, "device", "vendor")))
+        .where((file) => file.existsSync())
+        .any((file) => file.readAsStringSync().trim() == "0x1002");
+    return hasAmd ? const {name: "nohyperz"} : const {};
+  }
 
   final Process? _screen;
   final Directory? _folder;

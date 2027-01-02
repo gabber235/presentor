@@ -25,8 +25,9 @@
 // without a missing block. Then these go together: this file, its include and
 // the call of KeepDepthOnAmdCards in my_application.cc, and in Presentor itself
 // also their template in space_runner_files.dart, their line in
-// folder_template.dart, their check in space_checks.dart, the same files of the
-// example of presentor_3d and amd_lost_depth_test.dart.
+// folder_template.dart, their check in space_checks.dart, the variable in
+// graphics_card.dart, the same files of the example of presentor_3d and
+// amd_lost_depth_test.dart.
 
 // Whether a card below the folder drm is made by AMD.
 inline bool HasAmdCard(const std::string& drm) {

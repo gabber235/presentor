@@ -47,7 +47,8 @@ void _declare(
       jsonDecode(File(request).readAsStringSync()) as Map<String, Object?>,
     );
     final shared = Directory("${asked.out}/${FilmProgress.shared}");
-    await _runShared(tester, decks, asked, SharedWork(shared, worker));
+    final work = SharedWork(shared, worker)..reach(FilmProgress.began);
+    await _runShared(tester, decks, asked, work);
     onDone?.call();
   });
 }
@@ -187,11 +188,16 @@ extension on DeckSession {
   }
 }
 
-/// [runDeckTool] in an app, where Flutter draws on the graphics card. Once it is
-/// done it says in the folder of the run how it ended ([FilmProgress.ended]).
+/// [runDeckTool] in an app, where Flutter draws on the graphics card. Once this
+/// [worker] is done it says in the folder of the run how it ended
+/// ([FilmProgress.endOf]).
 ///
 /// Call it from the `main` of an app.
-void runDeckToolOnCard(Map<String, Deck> decks, {required String request}) {
+void runDeckToolOnCard(
+  Map<String, Deck> decks, {
+  required String request,
+  int worker = 0,
+}) {
   CardBinding();
   var succeeded = false;
   final report = reportTestException;
@@ -199,11 +205,11 @@ void runDeckToolOnCard(Map<String, Deck> decks, {required String request}) {
     succeeded = false;
     report(details, description);
   };
-  _declare(decks, request, 0, onDone: () => succeeded = true);
+  _declare(decks, request, worker, onDone: () => succeeded = true);
   tearDownAll(() {
     final folder = File(request).parent.path;
     File(
-      "$folder/${FilmProgress.shared}/${FilmProgress.ended}",
+      "$folder/${FilmProgress.shared}/${FilmProgress.endOf(worker)}",
     ).replaceWithString(succeeded ? "succeeded" : "failed");
   });
 }

@@ -702,7 +702,11 @@ void main() {
       for (final (count, said) in [(0, ""), (1, "$one\n"), (3, "$three\n")]) {
         test("says so once, with $count", () async {
           final result = await film(await open(count), options: ["--json"]);
-          expect(result.stderr, said, reason: "it should be all it says");
+          expect(
+            result.stderr,
+            matches("^${RegExp.escape(said)}Took [^\n]*\n\$"),
+            reason: "it should be all it says besides how long it took",
+          );
           expect(
             jsonDecode(result.stdout as String),
             isA<Map<String, Object?>>(),
@@ -739,9 +743,10 @@ void main() {
 
       test("says nothing where no film is made", () async {
         final result = await shoot(await open(3));
+        expect(result.exitCode, 0, reason: "it should be no failure");
         expect(
-          (result.exitCode, result.stderr),
-          (0, ""),
+          result.stderr,
+          isNot(contains("choice")),
           reason: "the sentence is about a film",
         );
       });

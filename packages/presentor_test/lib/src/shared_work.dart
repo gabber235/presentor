@@ -71,6 +71,13 @@ class SharedWork {
     if (_failure == null) _place("failed", "Worker $worker failed: $error");
   });
 
+  /// Leaves [sign] the first time the run reaches it, so the command line can
+  /// tell when that was.
+  void reach(String sign) {
+    final file = _file(sign);
+    if (!file.existsSync()) file.createSync();
+  }
+
   /// The result of [item], or `null` while its worker is still at it.
   ///
   /// Throws a [StateError] when a worker failed, or when the one that
