@@ -35,6 +35,7 @@ class Take {
   );
 
   final WidgetTester _tester;
+  final _app = GlobalKey();
 
   /// What the moments are shown for: each by itself, or as the frames of a
   /// film one after the other.
@@ -110,14 +111,14 @@ class Take {
   T read<T>(Signal<T> signal) => signals.read(signal);
 
   /// The signals of the slide at the moment shown now.
-  Signals get signals => _tester
-      .widget<PresentationData>(
-        find.descendant(
-          of: find.byKey(stillKey),
-          matching: find.byType(PresentationData),
-        ),
-      )
-      .signals;
+  Signals get signals => _data.signals;
+
+  PresentationData get _data => _tester.widget<PresentationData>(
+    find.descendant(
+      of: find.byKey(stillKey),
+      matching: find.byType(PresentationData),
+    ),
+  );
 
   /// The render object that draws the whole canvas, for tools that walk
   /// what is on screen.
@@ -153,7 +154,7 @@ class Take {
   Future<void> _readyFor(double scale) async {
     if (scale > _scale) {
       _scale = scale;
-      await _repeatable(_show);
+      await _repeatable(_build);
     }
     await _tester.waitUntilReady(canvas);
   }
@@ -162,19 +163,49 @@ class Take {
 
   R _repeatable<R>(R Function() body) => deck.repeatable(slide, body);
 
+  /// Plays on in the slide that is on screen where the moment asked for lets
+  /// it, since building the whole app again costs most of the time of a
+  /// picture. A slide that plays again from its start is built again too, for
+  /// what its widgets do when they come on.
   Future<void> _show() async {
+    final presentor = _shown;
+    if (presentor == null) return _build();
+    final at = PresentationPosition(slide, _stage);
+    final playsOn = presentor.playsOnTo(at, _time);
+    presentor.jumpTo(at, time: _time);
+    signals.tick();
+    if (!playsOn) return _build();
+    await _tester.pump(use == DrawnFor.film ? 1.frames : null);
+    await _settled();
+  }
+
+  Future<void> _build() async {
     await _tester.pumpWidget(
-      deck.still(
-        slide,
-        stage: _stage,
-        time: _time,
-        playthrough: playthrough,
-        brightness: brightness,
-        use: use,
-        scale: _scale,
+      KeyedSubtree(
+        key: _app,
+        child: deck.still(
+          slide,
+          stage: _stage,
+          time: _time,
+          playthrough: playthrough,
+          brightness: brightness,
+          use: use,
+          scale: _scale,
+        ),
       ),
       duration: use == DrawnFor.film ? 1.frames : null,
     );
+    await _settled();
+  }
+
+  /// What shows the slide, or null before this take showed it and once the
+  /// test shows something else, such as another take.
+  Presentor? get _shown {
+    if (_app.currentContext == null) return null;
+    return _data.presentor;
+  }
+
+  Future<void> _settled() async {
     // The slide shows its stage from the first frame.
     _tester.takeOverflow();
     await _tester.loadImages();
