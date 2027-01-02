@@ -274,8 +274,8 @@ jobs:
           path: |
             build/deck_check/*.png
             build/deck_check/*.mp4
-            build/deck_check/talks/build/deck/**/*.log
-            build/deck_check/talks/launcher/build/deck_app/*.log
+            build/deck_check/my talks/build/deck/**/*.log
+            build/deck_check/my talks/launcher/build/deck_app/*.log
           if-no-files-found: ignore
 
   desktop:

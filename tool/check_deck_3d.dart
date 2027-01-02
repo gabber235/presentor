@@ -1,13 +1,17 @@
 /// Makes a talks folder and draws a small slide with 3D there with `presentor
-/// deck`, as an agent does on this computer, and one of its talk, whose code the
-/// app keeps for the next run. It says what is wrong: a picture that is empty or
-/// differs the second time, a second build, a film without sound, an app that
-/// shows a window or comes to the front, or one that stays when it has to end.
+/// deck`, as an agent does on this computer, and the same slide in its talk. It
+/// says what is wrong: a picture that is empty or differs the second time, one
+/// that stays the same after a change, a second build or a second app, a slide
+/// that fails and is waited for, a film without sound that can be heard, an app
+/// that shows a window or comes to the front, or one that stays when it has to
+/// end.
 ///
 ///     dart run tool/check_deck_3d.dart <folder for the pictures> [card]
 ///
-/// It makes the talks folder in `talks` below that folder when it is not there.
-/// With `card` it also fails when the graphics card did not draw.
+/// It makes the talks folder in `my talks` below that folder when it is not
+/// there. With `card` it also fails when it was drawn without an app, which is
+/// the only way to a graphics card. Whether the system has one to give to the app
+/// it cannot tell: the Windows computers of CI have none.
 library;
 
 import "dart:async";
@@ -37,8 +41,8 @@ final _box = Solid(
   space: _room,
 );
 
-class _Box extends Slide {
-  const _Box();
+class Box extends Slide {
+  const Box();
 
   @override
   String get id => "box";
@@ -61,7 +65,19 @@ class _Box extends Slide {
   }
 }
 
-const sketch = _Box();
+""";
+
+const _sketch =
+    """
+$_slide
+const sketch = Box();
+""";
+
+/// A slide that fails as soon as it is made.
+const _wrong =
+    """
+$_slide
+final sketch = [throw StateError("There is no slide today")];
 """;
 
 Future<void> main(List<String> arguments) async {
@@ -69,7 +85,9 @@ Future<void> main(List<String> arguments) async {
   final out = Directory("$root/${arguments.first}")
     ..createSync(recursive: true);
   final talks = await _talksIn(out, root);
-  final sketch = File("${out.path}/sketch.dart")..writeAsStringSync(_slide);
+  final sketch = File("${out.path}/sketch.dart")..writeAsStringSync(_sketch);
+  final wrong = File("${out.path}/wrong.dart")..writeAsStringSync(_wrong);
+  final box = File("${talks.path}/talks/relay/lib/box.dart");
   final watch = _Watch()..start();
   final problems = <String>[];
 
@@ -105,11 +123,14 @@ Future<void> main(List<String> arguments) async {
     return (await file.copy("${out.path}/$name.png")).readAsBytes();
   }
 
+  const talk = ["relay", "--slide", "1", "--at", "0.5"];
+  final ofSketch = ["--sketch", sketch.path, "--at", "0.5"];
   for (final (of, asked, names) in [
-    ("sketch", ["--sketch", sketch.path, "--at", "0.5"], ("first", "second")),
-    ("relay", ["relay", "--slide", "1"], ("third", "fourth")),
+    ("sketch", ofSketch, ("first", "second")),
+    ("relay", talk, ("third", "fourth")),
   ]) {
     final one = await picture(names.$1, asked, of: of);
+    final open = _openIn(talks);
     final other = await picture(names.$2, asked, of: of);
     if (one.length < 20000) problems.add("The ${names.$1} picture is empty.");
     if (base64.encode(one) != base64.encode(other)) {
@@ -117,6 +138,27 @@ Future<void> main(List<String> arguments) async {
         "The ${names.$2} picture is not the same as the one before.",
       );
     }
+    final isSame = open.length == 1 && _openIn(talks).containsAll(open);
+    if (arguments.contains("card") && !isSame) {
+      problems.add("The ${names.$2} picture did not come from the open app.");
+    }
+  }
+  final before = File("${out.path}/fourth.png").readAsBytesSync();
+  box.writeAsStringSync(
+    box.readAsStringSync().replaceFirst("0xff3b82f6", "0xfff97316"),
+  );
+  final changed = await picture("changed", talk, of: "relay");
+  if (base64.encode(changed) == base64.encode(before)) {
+    problems.add("A change in the slide does not show.");
+  }
+
+  final failed = await _presentor(root, [
+    ...["deck", "shoot", "--sketch", wrong.path],
+  ], talks);
+  stdout.writeln("A wrong slide says: ${failed.stderr}");
+  if (failed.exitCode == 0 ||
+      !"${failed.stderr}".contains("There is no slide today")) {
+    problems.add("A slide that fails does not say why.");
   }
 
   final film = "${out.path}/film.mp4";
@@ -129,6 +171,17 @@ Future<void> main(List<String> arguments) async {
   for (final part in ["video", "audio"]) {
     if ("${probe.stdout}".contains(part)) continue;
     problems.add("No $part in the film.");
+  }
+
+  final heard = await Process.run("ffmpeg", [
+    ...["-hide_banner", "-i", film, "-vn", "-af", "volumedetect"],
+    ...["-f", "null", "-"],
+  ]);
+  final loudest = RegExp(
+    r"max_volume: (-?[\d.]+) dB",
+  ).firstMatch("${heard.stderr}")?.group(1);
+  if (loudest == null || double.parse(loudest) < -60) {
+    problems.add("Nothing can be heard in the film: $loudest dB.");
   }
 
   await deck(["close"]);
@@ -147,7 +200,7 @@ Future<void> main(List<String> arguments) async {
 /// A new talks folder below [out] that uses the Presentor at [root], with a talk
 /// that needs 3D.
 Future<Directory> _talksIn(Directory out, String root) async {
-  final folder = Directory("${out.path}/talks");
+  final folder = Directory("${out.path}/my talks");
   if (folder.existsSync()) return folder;
   final made = await _presentor(root, [
     ...["create", folder.path, "--talk", "relay", "--framework", root],
@@ -172,9 +225,28 @@ Future<Directory> _talksIn(Directory out, String root) async {
     "\ndependencies:\n",
     "  presentor_3d: any\n",
   );
+  File("${folder.path}/talks/relay/lib/box.dart").writeAsStringSync(_slide);
+  change(
+    "talks/relay/lib/relay.dart",
+    'import "package:presentor/presentor.dart";\n',
+    'import "package:relay/box.dart";\n',
+  );
+  change("talks/relay/lib/relay.dart", "slides: [", "const Box(), ");
   final sounds = await _presentor(root, ["sounds", "starter"], folder);
   stdout.writeln("${sounds.stdout}${sounds.stderr}");
   return folder;
+}
+
+/// The apps of [talks] that wait for a next run, each by the name of its home.
+Set<String> _openIn(Directory talks) {
+  final apps = Directory("${talks.path}/launcher/build/deck_app");
+  if (!apps.existsSync()) return const {};
+  return {
+    for (final place in apps.listSync().whereType<Directory>())
+      if (Directory("${place.path}/open") case final open
+          when open.existsSync())
+        for (final home in open.listSync()) home.path,
+  };
 }
 
 Future<ProcessResult> _presentor(
@@ -191,7 +263,9 @@ class _Watch {
   final _seen = <String>{};
   var _isOver = false;
 
-  void start() => _look().ignore();
+  void start() => _look().catchError((Object error) {
+    _seen.add("Could not look whether the app shows itself: $error");
+  }).ignore();
 
   Set<String> stop() {
     _isOver = true;
