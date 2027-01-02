@@ -5,6 +5,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_cli/presentor_cli.dart";
 import "package:presentor_studio/presentor_studio.dart";
+import "package:presentor_test/src/card_binding.dart";
 import "package:presentor_test/src/deck/deck_check.dart";
 import "package:presentor_test/src/deck/deck_film.dart";
 import "package:presentor_test/src/deck/deck_handout.dart";
@@ -14,6 +15,7 @@ import "package:presentor_test/src/deck/deck_session.dart";
 import "package:presentor_test/src/deck/deck_shoot.dart";
 import "package:presentor_test/src/fonts.dart";
 import "package:presentor_test/src/shared_work.dart";
+import "package:presentor_timing/host.dart";
 
 /// The Flutter side of the `deck` command: renders and inspects the slides
 /// of [decks] headless, as one request asks, and writes what it found into
@@ -31,6 +33,13 @@ void runDeckTool(
   Map<String, Deck> decks, {
   required String request,
   int worker = 0,
+}) => _declare(decks, request, worker);
+
+void _declare(
+  Map<String, Deck> decks,
+  String request,
+  int worker, {
+  void Function()? onDone,
 }) {
   setUpAll(loadAppFonts);
   testWidgets("deck tool", timeout: Timeout.none, (tester) async {
@@ -39,6 +48,7 @@ void runDeckTool(
     );
     final shared = Directory("${asked.out}/${FilmProgress.shared}");
     await _runShared(tester, decks, asked, SharedWork(shared, worker));
+    onDone?.call();
   });
 }
 
@@ -175,4 +185,25 @@ extension on DeckSession {
     };
     return report == null ? null : withUnreached(report);
   }
+}
+
+/// [runDeckTool] in an app, where Flutter draws on the graphics card. Once it is
+/// done it says in the folder of the run how it ended ([FilmProgress.ended]).
+///
+/// Call it from the `main` of an app.
+void runDeckToolOnCard(Map<String, Deck> decks, {required String request}) {
+  CardBinding();
+  var succeeded = false;
+  final report = reportTestException;
+  reportTestException = (details, description) {
+    succeeded = false;
+    report(details, description);
+  };
+  _declare(decks, request, 0, onDone: () => succeeded = true);
+  tearDownAll(() {
+    final folder = File(request).parent.path;
+    File(
+      "$folder/${FilmProgress.shared}/${FilmProgress.ended}",
+    ).replaceWithString(succeeded ? "succeeded" : "failed");
+  });
 }

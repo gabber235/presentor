@@ -48,6 +48,10 @@ class FilmProgress {
   /// film share their work, which is gone once the film is made.
   static const shared = "shared";
 
+  /// The name of the file in [shared] in which an app that draws without a window
+  /// says that it is done: `succeeded` or `failed`.
+  static const ended = "ended";
+
   /// What it is busy with.
   final FilmStep step;
 

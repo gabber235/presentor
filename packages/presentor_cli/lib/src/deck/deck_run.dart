@@ -7,6 +7,8 @@ import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/deck/deck_failure.dart";
 import "package:presentor_cli/src/deck/deck_output.dart";
 import "package:presentor_cli/src/deck/deck_report.dart";
+import "package:presentor_cli/src/deck/graphics_card.dart";
+import "package:presentor_cli/src/deck/hidden_app.dart";
 import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/deck_request.dart";
 import "package:presentor_cli/src/doctor/space_checks.dart";
@@ -238,47 +240,27 @@ Future<void> _run(
   work.request.writeAsStringSync(jsonEncode(request.toJson()));
   final shared = Directory(p.join(work.folder.path, FilmProgress.shared))
     ..createSync();
-  final own = talk != null && !isPinned && talk._playsAlone(request.command)
-      ? talk.package
-      : null;
-  final package = own ?? launcher;
-  final start = TestStart(package.path);
-  final talks = talk != null && (isPinned || own != null)
-      ? talksSource([talk])
-      : 'import "package:${launcher.name}/talks.g.dart";';
-  final entries = [
-    for (var worker = 0; worker < deckWorkers(request); worker++)
-      _writeEntry(
-        package,
-        work.request,
-        worker,
-        request.sketch,
-        talks: talks,
-        start: start,
-      ),
-  ];
-  final flutter = HostProgram.flutter();
-  final ProcessResult result;
+  final HiddenRun result;
   final String? reported;
   try {
-    result = await flutter.found(
-      () => start.run(
-        () => flutter.run([
-          "test",
-          if (isPinned) "--no-pub",
-          for (final entry in entries) entry.path,
-          if (request.hasDepth) ...spaceTestFlags,
-          "--concurrency=${entries.length}",
-          "--reporter=expanded",
-        ], folder: package.path),
-      ),
-    );
+    result =
+        await _onCard(
+          request,
+          work,
+          launcher: launcher,
+          talk: talk,
+          isPinned: isPinned,
+        ) ??
+        await _inTest(
+          request,
+          work,
+          launcher: launcher,
+          talk: talk,
+          isPinned: isPinned,
+        );
     final failed = File(p.join(shared.path, "failed"));
     reported = failed.existsSync() ? failed.readAsStringSync() : null;
   } finally {
-    for (final entry in entries) {
-      entry.deleteSync();
-    }
     shared.deleteSync(recursive: true);
     if (request.take != null) {
       work.request.writeAsStringSync(
@@ -290,15 +272,131 @@ Future<void> _run(
       );
     }
   }
-  if (result.exitCode == 0) return;
-  final said = "${result.stdout}\n${result.stderr}";
-  log.replaceWithString(said);
+  if (result.succeeded) return;
+  log.replaceWithString(result.said);
   throw DeckFailure(
     request.command.name,
-    DeckFailure.reasonIn(said, reported: reported),
+    DeckFailure.reasonIn(result.said, reported: reported),
     log: log,
   );
 }
+
+/// Runs [request] with `flutter test`, which draws with the processor.
+Future<HiddenRun> _inTest(
+  DeckRequest request,
+  DeckWork work, {
+  required WorkspacePackage launcher,
+  required Talk? talk,
+  required bool isPinned,
+}) async {
+  final own = talk != null && !isPinned && talk._playsAlone(request.command)
+      ? talk.package
+      : null;
+  final package = own ?? launcher;
+  final start = TestStart(package.path);
+  final entries = [
+    for (var worker = 0; worker < deckWorkers(request); worker++)
+      _writeEntry(
+        package,
+        request.sketch,
+        name: "deck_tool_${pid}_${worker}_test",
+        talks: _talksFor(launcher, talk, isAlone: isPinned || own != null),
+        write: (file, {required imports, required decks}) => start.writeTest(
+          file,
+          command: "deck",
+          imports: imports,
+          body:
+              "runDeckTool($decks, request: ${work.request.path.asDartString}, "
+              "worker: $worker);",
+        ),
+      ),
+  ];
+  final flutter = HostProgram.flutter();
+  try {
+    final result = await flutter.found(
+      () => start.run(
+        () => flutter.run([
+          "test",
+          if (isPinned) "--no-pub",
+          for (final entry in entries) entry.path,
+          if (request.hasDepth) ...spaceTestFlags,
+          "--concurrency=${entries.length}",
+          "--reporter=expanded",
+        ], folder: package.path),
+      ),
+    );
+    return (
+      succeeded: result.exitCode == 0,
+      said: "${result.stdout}\n${result.stderr}",
+    );
+  } finally {
+    for (final entry in entries) {
+      entry.deleteSync();
+    }
+  }
+}
+
+/// Runs [request] in an app on the graphics card when it draws 3D, or returns
+/// null when it does not or there is no card, which it says.
+Future<HiddenRun?> _onCard(
+  DeckRequest request,
+  DeckWork work, {
+  required WorkspacePackage launcher,
+  required Talk? talk,
+  required bool isPinned,
+}) async {
+  if (!request.hasDepth || !request.command.draws || isPinned) return null;
+  GraphicsCard? card;
+  File? entry;
+  try {
+    card = await GraphicsCard.find();
+    final app = await HiddenApp(launcher).built();
+    entry = _writeEntry(
+      launcher,
+      request.sketch,
+      name: "deck_app_$pid",
+      talks: _talksFor(launcher, talk, isAlone: false),
+      write: (file, {required imports, required decks}) =>
+          file.writeAsStringSync("""
+// Generated by `presentor deck` for one run.
+$imports
+
+void main() => runDeckToolOnCard($decks, request: ${work.request.path.asDartString});
+"""),
+    );
+    final ended = File(
+      p.join(work.folder.path, FilmProgress.shared, FilmProgress.ended),
+    );
+    return await app.run(
+      entry,
+      launcher: launcher,
+      card: card,
+      isDone: () =>
+          switch (ended.existsSync() ? ended.readAsStringSync() : "") {
+            "" => null,
+            final end => end == "succeeded",
+          },
+    );
+  } on NoCard catch (error) {
+    stderr.writeln(
+      "Drawing 3D without the graphics card, which is slow: ${error.reason}.",
+    );
+    return null;
+  } finally {
+    entry?.deleteSync();
+    await card?.close();
+  }
+}
+
+/// The import that gives a run its talks: every one that [launcher] knows, or
+/// only [talk].
+String _talksFor(
+  WorkspacePackage launcher,
+  Talk? talk, {
+  required bool isAlone,
+}) => talk != null && isAlone
+    ? talksSource([talk])
+    : 'import "package:${launcher.name}/talks.g.dart";';
 
 extension on Directory {
   /// Turns the film frames in it into an mp4 of its name next to it and
@@ -360,20 +458,24 @@ extension on Talk {
       package.devDependencies.contains("presentor_test");
 }
 
-/// Writes the test file of [worker] inside [package]. It runs [request] with the
-/// [talks] that this source gives, and the sketch when there is one. Each run
-/// gets its own files, so runs side by side do not overwrite each other's.
+/// Writes the Dart file [name] of a run inside [package] with [write]. It gets
+/// the [talks] that this source gives, and the [sketch] when there is one. Each
+/// run gets its own files, so runs side by side do not overwrite each other's.
 ///
 /// The path of the request is in the file and not a `--dart-define`: Flutter
 /// keeps a compiled copy of the talks per set of defines, so a path of its
 /// own per run would compile every talk from nothing each time.
 File _writeEntry(
   WorkspacePackage package,
-  File request,
-  int worker,
   String? sketch, {
+  required String name,
   required String talks,
-  required TestStart start,
+  required void Function(
+    File file, {
+    required String imports,
+    required String decks,
+  })
+  write,
 }) {
   final dir = Directory(p.join(package.path, "build", "deck_tool"))
     ..createSync(recursive: true);
@@ -382,18 +484,14 @@ File _writeEntry(
       : 'import "${Uri.file(sketch)}" as sketch_file;\n';
   final sketchDeck = sketch == null
       ? ""
-      : '    "sketch": sketchDeck(sketch_file.sketch),\n';
-  final entry = File(p.join(dir.path, "deck_tool_${pid}_${worker}_test.dart"));
-  start.writeTest(
+      : ', "sketch": sketchDeck(sketch_file.sketch)';
+  final entry = File(p.join(dir.path, "$name.dart"));
+  write(
     entry,
-    command: "deck",
     imports:
         'import "package:presentor_test/presentor_test.dart";\n'
         "$sketchImport$talks",
-    body: """
-runDeckTool({
-    ...talks,
-$sketchDeck  }, request: ${request.path.asDartString}, worker: $worker);""",
+    decks: "{...talks$sketchDeck}",
   );
   return entry;
 }

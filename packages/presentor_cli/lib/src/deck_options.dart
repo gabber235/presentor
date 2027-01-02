@@ -107,6 +107,12 @@ enum DeckCommand {
   /// sound kinds of every talk.
   bool get playsEveryTalk => this == timeline;
 
+  /// Whether the command shows the slides, where the others only play them.
+  bool get draws => switch (this) {
+    shoot || lint || check || probe || handout || film => true,
+    list || script || timeline => false,
+  };
+
   /// Whether several processes can share a run of the command.
   bool get shares => options.contains(DeckOption.jobs);
 
