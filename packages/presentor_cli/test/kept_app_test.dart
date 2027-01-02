@@ -16,7 +16,9 @@ import "package:test/test.dart";
 /// Stands in for `flutter run --machine`. It notes when it starts and ends, and
 /// does what the first line of the code to run says. Every file that a line
 /// `uses` is noted as it is compiled: like Flutter's compiler it reads one again
-/// only when that is newer than the last time.
+/// only when that is newer than the last time. Like Flutter it leaves the app it
+/// started behind when the code it starts with is wrong. The file `screen` says
+/// what refuses the app: `every` screen or only the `desktop`.
 const _flutter = r"""
 import "dart:convert";
 import "dart:io";
@@ -43,13 +45,17 @@ void main(List<String> arguments) async {
   void note(String text) => log.writeAsStringSync("$text\n", mode: FileMode.append);
   void tell(Object message) => print(jsonEncode([message]));
   note("started");
-  final first = main.readAsLinesSync().first;
-  if (first == "has no screen" ||
-      first.startsWith("is refused ") && Platform.environment["SCREEN"] == "true") {
+  final screen = File("screen");
+  final refuses = screen.existsSync() ? screen.readAsStringSync() : "";
+  if (refuses == "every" ||
+      refuses == "desktop" && Platform.environment["SCREEN"] == "true") {
     print("cannot open display");
     exit(1);
   }
-  if (first == "never compiled") {
+  bool isWrong(String line) => line == "is wrong" ||
+      line.startsWith("uses ") && !File(line.substring(5)).existsSync();
+  if (main.readAsLinesSync().any(isWrong)) {
+    note("left an app");
     print("main.dart:1:1: Error: wrong");
     exit(1);
   }
@@ -91,7 +97,7 @@ void main(List<String> arguments) async {
       final file = File(line.substring(line.indexOf(" ") + 1));
       if (line.startsWith("starts ")) file.createSync();
       if (line.startsWith("writes ")) file.writeAsStringSync("succeeded");
-      if (RegExp("^is (lost|ahead|refused) ").hasMatch(line)) {
+      if (RegExp("^is (lost|ahead) ").hasMatch(line)) {
         File(line.split(" ").last).writeAsStringSync("succeeded");
       }
       if (line.startsWith("fails ")) file.writeAsStringSync("Error: no slide today");
@@ -283,6 +289,12 @@ void main() {
         allOf(startsWith("false"), contains("Error: wrong")),
         reason: "Code that takes in a file that is not there is wrong",
       );
+      expect(log(), [
+        "started",
+        "has new",
+        "ended",
+        "started",
+      ], reason: "No app should be left behind");
     });
   });
 
@@ -329,12 +341,12 @@ void main() {
     expect(log(), ["started"], reason: "Nothing should start over");
   });
 
+  void refuses(String screen) =>
+      File(p.join(folder.path, "screen")).writeAsStringSync(screen);
+
   test("an app that the desktop refuses gets a screen of its own", () async {
-    expect(
-      await run("is refused END"),
-      startsWith("true"),
-      reason: "It should draw there",
-    );
+    refuses("desktop");
+    expect(await run(), startsWith("true"), reason: "It should draw there");
     expect(log(), ["started", "started"], reason: "It should try that once");
   });
 
@@ -393,11 +405,7 @@ void main() {
   });
 
   test("a new app is for the command that made it", () async {
-    final made = KeptHome.make(
-      BuiltApp.fromJson(app()),
-      code: "waits",
-      patience: 1.minutes,
-    );
+    final made = KeptHome.make(BuiltApp.fromJson(app()), patience: 1.minutes);
     await start(["deck", KeptApp.command, made.folder.path]);
     await logs(contains("started"), "Setup: it should be open");
     expect(await run(), startsWith("true"), reason: "Another should draw");
@@ -414,11 +422,8 @@ void main() {
   });
 
   test("an app that nobody took and one that never came are closed", () async {
-    KeptHome make() => KeptHome.make(
-      BuiltApp.fromJson(app()),
-      code: "waits",
-      patience: 1.minutes,
-    );
+    KeptHome make() =>
+        KeptHome.make(BuiltApp.fromJson(app()), patience: 1.minutes);
     make();
     final opened = make();
     await start(["deck", KeptApp.command, opened.folder.path]);
@@ -444,11 +449,8 @@ void main() {
   });
 
   test("a home takes away only what it made", () {
-    KeptHome make() => KeptHome.make(
-      BuiltApp.fromJson(app()),
-      code: "waits",
-      patience: 1.minutes,
-    );
+    KeptHome make() =>
+        KeptHome.make(BuiltApp.fromJson(app()), patience: 1.minutes);
     final work = Directory(p.join(folder.path, "work"))..createSync();
     final lesson = File(p.join(work.path, "lesson.txt"))..createSync();
     final damaged = make();
@@ -545,27 +547,21 @@ void main() {
   });
 
   test("code that does not compile fails, and leaves the app", () async {
-    expect(
-      await run("is wrong"),
-      allOf(startsWith("false"), contains("Error: wrong")),
-      reason: "It should say what is wrong",
-    );
-    expect(await run(), startsWith("true"), reason: "The next should draw");
+    for (final when in ["from the start", "after it drew"]) {
+      expect(
+        await run("is wrong"),
+        allOf(startsWith("false"), contains("Error: wrong")),
+        reason: "It should say what is wrong $when",
+      );
+      expect(await run(), startsWith("true"), reason: "The next should draw");
+    }
     expect(log(), ["started"], reason: "It should be the same app");
   });
 
-  test("code that is wrong from the start says what is wrong", () async {
-    expect(
-      await run("never compiled"),
-      allOf(startsWith("false"), contains("Error: wrong")),
-      reason: "Flutter does not start an app for it, but the card is there",
-    );
-    expect(log(), ["started"], reason: "Trying again would not help");
-  });
-
   test("an app that does not start is no card", () async {
+    refuses("every");
     expect(
-      await run("has no screen"),
+      await run(),
       allOf(startsWith("no card"), contains("start.log")),
       reason: "It should say where to read more",
     );

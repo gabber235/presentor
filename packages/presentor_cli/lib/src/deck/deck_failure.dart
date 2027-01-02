@@ -31,9 +31,6 @@ class DeckFailure extends CommandException {
         lines.skip(lines.length > 20 ? lines.length - 20 : 0).join("\n");
   }
 
-  /// Whether [log] tells of Dart code that does not compile.
-  static bool isInCode(String log) => _error.hasMatch(log);
-
   static final _prefix = RegExp(
     r"^Worker \d+ failed: ((Invalid argument\(s\)|Bad state): )?",
   );

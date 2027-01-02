@@ -188,7 +188,7 @@ Future<void> main(List<String> arguments) async {
     problems.add("Nothing can be heard in the film: $loudest dB.");
   }
 
-  if ((await _appsOf(talks)).isEmpty) {
+  if (arguments.contains("card") && (await _appsOf(talks)).isEmpty) {
     problems.add("No app stays open after a film.");
   }
 

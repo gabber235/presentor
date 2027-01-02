@@ -3,7 +3,6 @@ import "dart:convert";
 import "dart:io";
 
 import "package:path/path.dart" as p;
-import "package:presentor_cli/src/deck/deck_failure.dart";
 import "package:presentor_cli/src/deck/graphics_card.dart";
 import "package:presentor_cli/src/deck/hidden_app.dart";
 import "package:presentor_cli/src/deck/kept_home.dart";
@@ -40,11 +39,11 @@ class KeptApp {
   /// How long one stays that was started as others were busy.
   static final _patienceOfMore = 1.minutes;
 
-  /// An app of [built] that is free, or a new one, which starts with [code]. Call
-  /// it while no other command can be in here or in [closeAll].
+  /// An app of [built] that is free, or a new one. Call it while no other command
+  /// can be in here or in [closeAll].
   ///
   /// Throws a [NoCard] when it does not start.
-  static Future<KeptApp> of(BuiltApp built, {required String code}) async {
+  static Future<KeptApp> of(BuiltApp built) async {
     var hasOthers = false;
     for (final home in KeptHome.allIn(built.place)) {
       if (home.isLeft) {
@@ -61,7 +60,6 @@ class KeptApp {
     }
     final home = KeptHome.make(
       built,
-      code: code,
       patience: hasOthers ? _patienceOfMore : patience,
     );
     try {
@@ -182,8 +180,10 @@ class KeptApp {
     required File start,
     required File end,
   }) async {
-    _home.code.writeAsStringSync(code);
-    final question = {"do": "run", "start": start.path, "end": end.path};
+    final question = {
+      ...{"do": "run", "code": code},
+      ...{"start": start.path, "end": end.path},
+    };
     return switch (await _ask(question)) {
       {"succeeded": final bool succeeded, "said": final String said} => (
         succeeded: succeeded,
@@ -323,15 +323,14 @@ class _Keeper {
     }
   }
 
-  /// Whether the app starts on [card]. It counts as started when only its code is
-  /// wrong, as another card would not help.
+  /// Whether the app starts on [card].
   Future<bool> _opensOn(GraphicsCard card) async {
     _card = card;
     final app = _app = await _home.app.open(_home.code, card: card);
     app.ended.then((_) {
       if (_guest == null && !_isPromised) _end();
     }).ignore();
-    return await app.started || DeckFailure.isInCode(app.said);
+    return app.started;
   }
 
   /// Ends the app and gives the card back.
@@ -414,10 +413,11 @@ class _Keeper {
           return {"noCard": ?_noCard};
         case {
           "do": "run",
+          "code": final String code,
           "start": final String start,
           "end": final String end,
         }:
-          final run = await _run(start: File(start), end: File(end));
+          final run = await _run(code, start: File(start), end: File(end));
           return {"succeeded": run.succeeded, "said": run.said};
         case {"do": "close"}:
           _end();
@@ -432,15 +432,19 @@ class _Keeper {
     }
   }
 
-  Future<HiddenRun> _run({required File start, required File end}) async {
-    if (_code case final code? when !((await code)?.isFollowed ?? false)) {
+  Future<HiddenRun> _run(
+    String code, {
+    required File start,
+    required File end,
+  }) async {
+    if (_code case final known? when !((await known)?.isFollowed ?? false)) {
       await _startAgain();
     }
     final isFirst = _code == null;
-    var begun = await _begins(start);
+    var begun = await _begins(code, start);
     if (!isFirst && begun == _Begun.not) {
       await _startAgain();
-      begun = await _begins(start);
+      begun = await _begins(code, start);
     }
     if (_noCard case final reason?) {
       return (succeeded: false, said: "Error: There is no app: $reason.");
@@ -461,9 +465,10 @@ class _Keeper {
     );
   }
 
-  /// Starts the code of the home in the app, which makes the file [start] then.
-  Future<_Begun> _begins(File start) async {
+  /// Starts [code] in the app, which makes the file [start] then.
+  Future<_Begun> _begins(String code, File start) async {
     final app = _app!;
+    _home.code.writeAsStringSync(code);
     final since = DateTime.now();
     if (!await app.restart()) {
       return app.hasEnded ? _Begun.not : _Begun.isWrong;
