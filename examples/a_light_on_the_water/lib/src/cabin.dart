@@ -1011,6 +1011,11 @@ final _arrow = Path()
     for (final (x, y) in _half.reversed.skip(1)) Offset(-x, -y),
   ], true);
 
+/// How far the needle falls from its ridge to its edge at [y], where it is [x]
+/// wide. The point falls less where it is narrower, which keeps both of its
+/// faces flat, so that they catch the light as one.
+double _falls(double x, double y) => y > 32 ? 2.5 * x / 5.2 : 2.5;
+
 final _needle = Shape.group([
   for (final left in const [-1.0, 0.0])
     Shape.skin(
@@ -1021,7 +1026,7 @@ final _needle = Shape.group([
               (
                 side * x,
                 -max(y, -36 - 2.5 * side.abs()),
-                2.8 - 2.5 * side.abs(),
+                2.8 - _falls(x, y) * side.abs(),
               ),
           ],
       ],
