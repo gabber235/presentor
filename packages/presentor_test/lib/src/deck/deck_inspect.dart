@@ -2,6 +2,7 @@ import "dart:convert";
 
 import "package:presentor_test/src/deck/deck_session.dart";
 import "package:presentor_test/src/lint.dart";
+import "package:presentor_test/src/lint_level.dart";
 import "package:presentor_test/src/probe.dart";
 import "package:presentor_test/src/take.dart";
 

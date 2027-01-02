@@ -2,6 +2,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/src/lint.dart";
+import "package:presentor_test/src/lint_level.dart";
 import "package:presentor_test/src/take.dart";
 
 /// Lint as the gate of a deck's tests.
