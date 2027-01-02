@@ -1,6 +1,6 @@
 # A Light on the Water
 
-One night in December 1978 a pilot in a small crop duster is nearly out of fuel over the South Pacific and sees a light. This is the opening of a talk that tells the true story as one take: about a minute and a half without a cut, drawn live in 3D by `presentor_3d`.
+One night in December 1978 a pilot in a small crop duster is nearly out of fuel over the South Pacific and sees a light. This is the first part of a talk that tells the true story as one take: two minutes without a cut, drawn live in 3D by `presentor_3d`.
 
 ```sh
 presentor run a_light_on_the_water

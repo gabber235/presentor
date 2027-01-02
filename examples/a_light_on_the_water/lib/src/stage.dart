@@ -103,11 +103,42 @@ final _theNeedle = Stretch(
   marks: const {"the needle turns": 91},
 );
 
+final _stillAhead = Stretch(
+  "still ahead",
+  96.9,
+  11.3,
+  "Half an hour after he should have arrived, it was still pointing straight "
+      "ahead, and all he could see was water.",
+  marks: const {"the day passes": 101.9, "only water": 105},
+);
+
+final _otherStations = Stretch(
+  "other stations",
+  108.2,
+  9.2,
+  "He tried a few other stations, then tuned back to Norfolk and got a "
+      "completely different direction.",
+  marks: const {
+    "one station": 108.9,
+    "another": 111.2,
+    "Norfolk again": 113.6,
+  },
+);
+
+final _cameLoose = Stretch(
+  "came loose",
+  117.4,
+  10.6,
+  "They’d find out later that the needle had come loose.",
+  marks: const {"the shaft turns": 121.4, "the needle lets go": 123},
+);
+
 /// Every stretch of the film, by the slide it belongs to.
 final chapters = <String, List<Stretch>>{
   "A point of light": [Stretch("still", 0, 3, ""), _spotted, _aStar],
   "Two aircraft": [_twoAircraft, _alone],
   "On his knee": [_onHisKnee, _theNeedle],
+  "The needle": [_stillAhead, _otherStations, _cameLoose],
 };
 
 final story = Story([for (final chapter in chapters.values) ...chapter]);
@@ -149,7 +180,7 @@ final Space around = Space(
   loads: Stock.read,
   behind: (read) {
     final at = read(moment);
-    final day = Daylight(at.isDay ? read(morning) : Daylight.code.light);
+    final day = at.isDay ? at.daylight(read) : Daylight.code;
     final other = at.isDay ? read(otherPlane) : const Spot(0, 0);
     final dark = at.isDay ? nightLight : read(night);
     return (canvas, view) {
@@ -168,7 +199,7 @@ final Space around = Space(
   },
   front: (read) {
     final at = read(moment);
-    final day = Daylight(at.isOnKnee ? read(morning) : Daylight.code.light);
+    final day = at.isOnKnee ? at.daylight(read) : Daylight.code;
     return (canvas, view) {
       if (!at.isOnKnee) return;
       canvas

@@ -10,6 +10,7 @@ import "dials.dart";
 import "directing.dart";
 import "hull.dart";
 import "knee.dart";
+import "loose.dart";
 import "space.dart";
 import "stage.dart";
 
@@ -69,7 +70,12 @@ const _shade = Surface(
 const _tubes = Surface(Color(0xff687656), rough: .38);
 const _floor = Surface(Color(0xff2e3030), rough: .55);
 const _rubber = Surface(Color(0xff08090a), rough: .8);
-const _brass = Surface(Color(0xffe2b660), rough: .24, metal: 1);
+const _brass = Surface(
+  Color(0xffe2b660),
+  rough: .24,
+  metal: 1,
+  grain: Grain(size: .2, depth: .008, patches: 3, uneven: .07),
+);
 
 /// Where the eyes of the pilot are, more or less, for what is turned to them.
 const _pilot = V3(0, -1.0, .9);
@@ -974,19 +980,29 @@ final _finderPane = Shape.outline(
 final finderPod = Solid("finder pod", plane, (read) => _finder, space: around);
 
 /// How wide the arrow is on either side, from its tip to its tail.
-const _half = [
+final _half = [
   (0.0, 44.5),
   (5.2, 31.5),
   (2.1, 32.0),
-  (1.6, 10.0),
-  (6.2, 4.0),
-  (6.6, 0.0),
-  (6.2, -4.0),
-  (1.7, -10.0),
+  for (var y = 14.0; y >= -14; y -= .5)
+    (1.65 + 4.6 * exp(-pow(max(y.abs() - 4, 0) / 3.6, 2)), y),
   (2.1, -26.0),
   (4.2, -30.0),
   (4.2, -38.5),
   (0.0, -36.0),
+];
+
+/// [_half] in steps so small that light runs evenly over the slopes.
+final _rows = [
+  for (var i = 0; i + 1 < _half.length; i++)
+    if ((_half[i], _half[i + 1]) case ((final x, final y), (final u, final v)))
+      for (final t in steps(
+        0,
+        1,
+        ((v - y).abs() / .5).ceil() + 1,
+      ).take(((v - y).abs() / .5).ceil()))
+        (x + (u - x) * t, y + (v - y) * t),
+  _half.last,
 ];
 
 final _arrow = Path()
@@ -996,28 +1012,85 @@ final _arrow = Path()
   ], true);
 
 final _needle = Shape.group([
-  Shape.skin(
-    [
-      for (final side in const [-1, 0, 1])
-        [
-          for (final (x, y) in _half)
-            (side * x, side == 0 ? -max(y, -36.0) : -y, side == 0 ? 2.8 : .3),
-        ],
+  for (final left in const [-1.0, 0.0])
+    Shape.skin(
+      [
+        for (final side in steps(left, left + 1, 9))
+          [
+            for (final (x, y) in _rows)
+              (
+                side * x,
+                -max(y, -36 - 2.5 * side.abs()),
+                2.8 - 2.5 * side.abs(),
+              ),
+          ],
+      ],
+      surface: _brass,
+      crease: 14,
+    ),
+  Shape.turned(
+    const [
+      (5.0, -4),
+      (7.2, .6),
+      (7.3, 1),
+      (7.3, 2.7),
+      (7.2, 2.95),
+      (6.9, 3.15),
+      (5.8, 3.3),
+      (5.6, 3.05),
+      (5.4, 3.35),
+      (4.25, 3.5),
+      (3.85, 3.25),
+      (3.65, 2.8),
+      (3.65, -3.5),
     ],
     surface: _brass,
-    crease: 10,
+    sides: 128,
+    crease: 20,
   ),
-  Shape.turned(const [
-    (5.0, -4),
-    (7.2, .8),
-    (7.3, 1.8),
-    (7.0, 2.8),
-    (6.0, 3.6),
-    (4.6, 4.0),
-    (3.4, 3.9),
-    (0, 3.2),
-  ], surface: _brass),
+  _dash(4.3, 6.8, 3.42),
 ]);
+
+/// A line of red lacquer across what is screwed together: it breaks where
+/// something has turned.
+Shape _dash(double from, double to, double high) => Shape.outline(
+  Path()..addRRect(
+    RRect.fromLTRBR(-.55, -to, .55, -from, const Radius.circular(.3)),
+  ),
+  .12,
+  surface: const Surface(
+    Color(0xffd0301a),
+    rough: .3,
+    grain: Grain(size: .5, depth: .05, patches: .8, uneven: .12),
+  ),
+).at(Spot(0, 0, z: high));
+
+/// The end of the shaft that the needle sits on, with a slot for a
+/// screwdriver.
+final _shaftEnd = Shape.group([
+  for (final side in const [1.0, -1.0])
+    Shape.outline(
+      Path()..addPolygon([
+        for (var turn = 9.0; turn <= 171; turn += 1.5)
+          Offset(cos(turn * pi / 180), sin(turn * pi / 180) * side) * 3.4,
+      ], true),
+      7.2,
+      surface: _steel,
+    ).at(const Spot(0, 0, z: -3)),
+  Shape.turned(
+    const [(3.3, -3), (3.3, 3.1), (0, 3.1)],
+    surface: _black,
+    sides: 64,
+  ),
+  _dash(.75, 3.25, 4.15),
+]);
+
+const _steel = Surface(
+  Color(0xffb4bac0),
+  rough: .36,
+  metal: 1,
+  grain: Grain(size: .2, depth: .015, patches: 1.5, uneven: .10),
+);
 
 /// The shadow of the needle, painted, for it is finer than the shadows of a
 /// whole cabin are.
@@ -1063,7 +1136,7 @@ final needle = Solid(
       follows: Signal.derived((signals) {
         final at = signals.read(moment);
         if (!at.isOnKnee) return outOfSight;
-        return at.needleShade(Daylight(signals.read(morning)));
+        return at.needleShade(at.daylight(signals.read));
       }, initialValue: outOfSight),
       page: (context) => const CustomPaint(painter: _NeedleShadow()),
     ),
@@ -1072,12 +1145,47 @@ final needle = Solid(
       const Spot(0, 0),
       (read) => _needle,
       follows: Signal.derived(
-        (signals) => Spot(0, 0, turn: signals.read(moment).needleTurn),
+        (signals) {
+          final at = signals.read(moment);
+          final (tilt, roll) = at.rocks;
+          return Spot(0, 0, turn: at.needleTurn, tilt: tilt, roll: roll);
+        },
         initialValue: const Spot(0, 0, turn: 128),
       ),
     ),
+    Solid(
+      "shaft",
+      const Spot(0, 0),
+      (read) => _shaftEnd,
+      follows: Signal.derived((signals) {
+        final at = signals.read(moment);
+        return Spot(0, 0, turn: at.needleTurn - at.dragged + at.shaft);
+      }, initialValue: const Spot(0, 0, turn: 128)),
+    ),
   ],
 );
+
+/// What the shirt and the chart throw back at the needle. From close by it is
+/// the light that shows how the metal is made.
+final thrownBack = Solid(
+  "thrown back",
+  plane,
+  (read) => _thrownBack(read(moment).closeUp),
+  follows: since(closesIn.start, plane),
+  space: around,
+);
+
+Shape _thrownBack(double much) {
+  const from = V3(-.16, -.05, .10);
+  final (x, y, z) = spot(finder + from);
+  return Shape.panel(
+    90,
+    60,
+    color: const Color(0xffffe2b8),
+    strength: 1.5 * much,
+    reach: 420,
+  ).at(Spot.facing(x, y, z, out: spot(-from.unit)));
+}
 
 /// The warmth of the little lamps.
 const _warm = Color(0xffffd1a2);

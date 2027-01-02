@@ -3,7 +3,9 @@ import "dart:math";
 import "package:presentor_3d/presentor_3d.dart";
 
 import "chart.dart";
+import "dials.dart";
 import "flight.dart";
+import "loose.dart";
 import "pace.dart";
 import "paper.dart";
 import "score.dart";
@@ -120,7 +122,45 @@ ShotPath path(double now) {
       name: "The needle",
       id: "needle",
     ),
+    ShotLeg(
+      looksUp.start,
+      looksUp.length,
+      _overPaper(over, const V3(.075, -1.02, .965), .8, -4.2, 42, .6),
+      name: "Only water",
+      id: "onlyWater",
+    ),
+    ShotLeg(
+      looksDown.start,
+      looksDown.length,
+      _ofFinder(over, const V3(-.055, -.335, .175), 30),
+      name: "Other stations",
+      id: "otherStations",
+    ),
+    ShotLeg(
+      closesIn.start,
+      closesIn.length,
+      _ofFinder(over, const V3(.021, -.050, .047), 26),
+      name: "The middle of the needle",
+      id: "needleMiddle",
+    ),
   ], curve: const Settling());
+}
+
+/// What [_overPaper] sees from [away] of the dial over the panel.
+Shot _ofFinder(
+  Shot Function(V3, double, double, double, double) over,
+  V3 away,
+  double lens,
+) {
+  final way = -away.unit;
+  return _overPaper(
+    over,
+    finder + away,
+    atan2(way.x, way.y) / _degrees,
+    asin(way.z) / _degrees,
+    lens,
+    away.length,
+  );
 }
 
 /// What [_inCabin] sees, as a camera over the sea that is on the paper.

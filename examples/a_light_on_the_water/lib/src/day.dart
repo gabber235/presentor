@@ -9,6 +9,7 @@ import "chart.dart";
 import "directing.dart";
 import "flight.dart";
 import "knee.dart";
+import "loose.dart";
 import "ocean.dart";
 import "pace.dart";
 import "score.dart";
@@ -94,6 +95,38 @@ class Daylight {
       turn: atan2(own.x, -own.y) / _degrees,
     );
   }
+
+  /// This daylight when [late] of the day has passed: the sun has gone over
+  /// the plane and stands low ahead of it, to the right.
+  Daylight after(double late) {
+    if (late == 0) return this;
+    final far = acos(sun.dot(_evening).clamp(-1.0, 1.0));
+    final over =
+        (sun * sin((1 - late) * far) + _evening * sin(late * far)) *
+        (1 / sin(far));
+    return Daylight(
+      light.copyWith(
+        tilt: acos(over.z) / _degrees,
+        turn: atan2(over.x, -over.y) / _degrees,
+        sunColor: Color.lerp(light.sunColor, const Color(0xffffcf94), late),
+        sky: Sky.lerp(
+          light.sky,
+          const Sky(
+            zenith: Color(0xff6d86b0),
+            horizon: Color(0xffffe6c8),
+            ground: Color(0xff39505c),
+          ),
+          late,
+        ),
+      ),
+    );
+  }
+
+  static final _evening = V3(
+    sin(262 * _degrees) * cos(25 * _degrees),
+    cos(262 * _degrees) * cos(25 * _degrees),
+    sin(25 * _degrees),
+  );
 
   /// The sky and the sea in it.
   Hour get hour {
@@ -198,6 +231,9 @@ extension Day on Moment {
   /// all there is to see is the wing.
   bool get isDay => dawn > .5;
 
+  /// The sun and the sky of the hour that it is by day.
+  Daylight daylight(SignalReader read) => Daylight(read(morning)).after(late);
+
   /// The way to the sun as the pilot has it, in the light of [day].
   V3 sunInside(Daylight day) => overSea.wayInside(day.sun);
 
@@ -205,10 +241,10 @@ extension Day on Moment {
   /// hour that it is.
   Light light(SignalReader read) {
     Light byDay(double bearing) =>
-        _outside(Daylight(read(morning)).on(_level(bearing)));
+        _outside(daylight(read).on(_level(bearing)));
     if (isOnKnee) {
       final sunny = _indoors(
-        Daylight(read(morning)).on(overSea),
+        daylight(read).on(overSea),
       ).copyWith(soft: 1.6);
       final come = this(_shadowsCome);
       return come == 1 ? sunny : Light.lerp(sunny.veiled, sunny, come);

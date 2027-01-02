@@ -57,6 +57,7 @@ final _first = [
   finderPod,
   needle,
   finderGlass,
+  thrownBack,
   lamps,
   ...seenFromOutside(
     "first",

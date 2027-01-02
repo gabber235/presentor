@@ -1,7 +1,9 @@
 import "dart:ui" as ui;
 
 import "package:a_light_on_the_water/a_light_on_the_water.dart";
+import "package:a_light_on_the_water/src/day.dart";
 import "package:a_light_on_the_water/src/knee.dart";
+import "package:a_light_on_the_water/src/loose.dart";
 import "package:a_light_on_the_water/src/paper.dart";
 import "package:a_light_on_the_water/src/score.dart";
 import "package:a_light_on_the_water/src/space.dart";
@@ -118,6 +120,57 @@ void main() {
       const Moment(96.9, 96.9, 0).needleTurn.abs(),
       lessThan(2),
       reason: "At the end it should point straight ahead",
+    );
+  });
+
+  test("the needle stays where it was while the day passes", () {
+    for (final now in [97.0, 101.0, 105.0, 108.5]) {
+      expect(
+        Moment(now, now, now - 55.2).needleTurn.abs(),
+        lessThan(2),
+        reason: "Nobody should see at $now seconds that anything is wrong",
+      );
+    }
+  });
+
+  test("the sun goes over the plane without a step", () {
+    final all = [
+      for (var late = 0.0; late <= 1; late += .05) Daylight.code.after(late),
+    ];
+    for (var i = 1; i < all.length; i++) {
+      expect(
+        all[i].sun.dot(all[i - 1].sun),
+        greaterThan(.99),
+        reason: "The shadows should move over the cabin and never jump",
+      );
+    }
+    expect(
+      all.last.sun.z,
+      lessThan(all.first.sun.z),
+      reason: "Late in the day the sun should stand lower",
+    );
+  });
+
+  test("Norfolk is somewhere else after the other stations", () {
+    expect(
+      const Moment(117.4, 117.4, 62.2).needleTurn,
+      closeTo(52, 2),
+      reason: "The needle should rest on a completely different direction",
+    );
+  });
+
+  test("the needle goes along with its shaft at first and then lets go", () {
+    const early = Moment(122.4, 122.4, 67.2);
+    expect(
+      early.dragged,
+      closeTo(early.shaft, 2),
+      reason: "As long as it holds, the needle should turn with the shaft",
+    );
+    const late = Moment(128, 128, 72.8);
+    expect(
+      (late.shaft - late.dragged).abs(),
+      greaterThan(90),
+      reason: "Anyone should see that the needle no longer sits on its shaft",
     );
   });
 }

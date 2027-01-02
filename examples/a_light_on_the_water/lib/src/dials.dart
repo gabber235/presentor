@@ -98,7 +98,9 @@ final finderByDay = () {
       Rect.fromCircle(center: Offset.zero, radius: finderReach * 1000),
     ),
     .4,
-    surface: _lit(0),
+    surface: _lit(0).copyWith(
+      grain: const Grain(size: .3, depth: .04, patches: 9, uneven: .08),
+    ),
   );
   return Solid(
     "finder by day",

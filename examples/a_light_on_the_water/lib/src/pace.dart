@@ -118,6 +118,54 @@ class Swing {
   }
 }
 
+/// What sits on something that turns and holds on to it by nothing but
+/// friction: it is dragged along, lets go, and is caught again.
+class Slip {
+  /// Follows from [begins] to [ends] what has [turned] so many degrees at a
+  /// second, and gives way once it is [grips] degrees behind.
+  Slip({
+    required this.begins,
+    required double ends,
+    required double Function(double now) turned,
+    required double Function(double now) grips,
+  }) {
+    var place = 0.0;
+    var speed = 0.0;
+    var wound = 0.0;
+    var before = turned(begins);
+    for (var i = 0; i < (ends - begins) * _rate; i++) {
+      _places.add(place);
+      for (var k = 0; k < _fine; k++) {
+        final now = begins + (i + (k + 1) / _fine) / _rate;
+        final after = turned(now);
+        final slides = after - before - speed / _rate / _fine;
+        before = after;
+        wound += slides * (1 - wound / grips(now) * slides.sign);
+        final push = _stiff * _stiff * wound - 2 * _damping * _stiff * speed;
+        speed += push / _rate / _fine;
+        place += speed / _rate / _fine;
+      }
+    }
+  }
+
+  static const _rate = 120;
+  static const _fine = 8;
+  static const _stiff = 9.0;
+  static const _damping = .22;
+
+  final double begins;
+  final _places = <double>[];
+
+  /// The degrees it has turned at the second [now].
+  double at(double now) {
+    final at = (now - begins) * _rate;
+    if (at <= 0) return _places.first;
+    if (at >= _places.length - 1) return _places.last;
+    final i = at.floor();
+    return _places[i] + (_places[i + 1] - _places[i]) * (at - i);
+  }
+}
+
 /// A stroke of a hand along a line, slower where the line asks for care.
 class Stroke {
   /// From [start] to [end]. A piece takes [slower] times as long as it would

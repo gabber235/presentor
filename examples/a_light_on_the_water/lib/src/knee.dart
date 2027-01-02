@@ -11,6 +11,7 @@ import "dials.dart";
 import "flight.dart";
 import "hands.dart";
 import "hull.dart";
+import "loose.dart";
 import "pace.dart";
 import "paper.dart";
 import "score.dart";
@@ -79,7 +80,10 @@ extension Knee on Moment {
   /// is a little soft.
   void outside(Canvas canvas, Lens lens, Daylight day) {
     if (this(_clears) == 0) return;
-    final soft = 1.1 * this(_sitsDown) + 1.3 * this(_nears);
+    final soft =
+        1.1 * this(_sitsDown) +
+        1.3 * (this(_nears) - this(looksUp) + this(looksDown)) +
+        14 * closeUp;
     canvas.saveLayer(
       null,
       Paint()..imageFilter = ImageFilter.blur(sigmaX: soft, sigmaY: soft),
@@ -212,7 +216,9 @@ extension Knee on Moment {
     if (!isOnKnee) return 128;
     final lost = -1.35 + .16 * sin(clock * .8) + .05 * sin(clock * 2.3);
     final live = .010 * sin(clock * 1.9) + .005 * sin(clock * 4.1);
-    return (lost * _finds.left(now - _found) + live) * 180 / pi;
+    return (lost * _finds.left(now - _found) + live) * 180 / pi +
+        tuned +
+        dragged;
   }
 
   /// Where the shadow of the needle lies, from the needle.
