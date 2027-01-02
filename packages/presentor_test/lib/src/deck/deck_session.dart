@@ -244,19 +244,15 @@ class DeckSession {
     for (final theme in request.themes) Brightness.values.byName(theme),
   ];
 
-  /// The stages of [slide] as [play] plays it ([Take.script]).
-  List<ScriptStep> scriptOf(int slide, Playthrough play) =>
-      deck.repeatable(slide, () => play.steps(slide));
+  /// The selected stages of [take] that it has.
+  List<int> stagesOf(Take take) =>
+      request.stages?.where((stage) => stage < take.script.length).toList() ??
+      List.generate(take.script.length, (stage) => stage);
 
-  /// The selected stages that [script] has.
-  List<int> stagesOf(List<ScriptStep> script) =>
-      request.stages?.where((stage) => stage < script.length).toList() ??
-      List.generate(script.length, (stage) => stage);
-
-  /// The moments to show of each selected stage of [script].
-  List<Moment> moments(List<ScriptStep> script, {bool film = false}) => [
-    for (final stage in stagesOf(script))
-      for (final time in _momentsOf(script[stage].duration, film: film))
+  /// The moments to show of each selected stage of [take].
+  List<Moment> moments(Take take, {bool film = false}) => [
+    for (final stage in stagesOf(take))
+      for (final time in _momentsOf(take.script[stage].duration, film: film))
         Moment(stage, time),
   ];
 
@@ -275,9 +271,9 @@ class DeckSession {
   }
 
   /// The line a slide gets when it has none of the selected stages.
-  String noStages(int slide, List<ScriptStep> script) =>
+  String noStages(int slide, Take take) =>
       "${slideName(slide)}: none of the stages asked for; it has "
-      "${script.length}";
+      "${take.script.length}";
 
   /// The name of the picture of [slide] in [theme], without its extension.
   String stillName(int slide, Brightness theme) =>

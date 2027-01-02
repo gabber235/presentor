@@ -2620,8 +2620,9 @@ itself on macOS, Windows and Linux:
   as a picture, a model or a package.
 - **No window**: the app never shows one and never comes to the front.
 - **Next runs**: the app stays open for five minutes after a run, so the next
-  picture of a changed slide needs no start. It takes a few gigabytes of
-  memory while it is open. `presentor deck close` ends it at once.
+  picture of a changed slide needs no start. Another moment of the same code
+  comes fastest, as the app does not load that again. It takes a few gigabytes
+  of memory while it is open. `presentor deck close` ends it at once.
 - **`--jobs`**: a run with 3D takes one app unless you ask for more. Each
   takes its own memory.
 - **Linux without a desktop**, such as over ssh: install `weston`, which makes

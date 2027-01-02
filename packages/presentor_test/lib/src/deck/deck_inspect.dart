@@ -51,10 +51,8 @@ extension DeckInspect on DeckSession {
         playthrough: play,
       );
       final themed = themes.length > 1 ? " ${theme.name}" : "";
-      if (stagesOf(take.script).isEmpty) {
-        lines.add(
-          "${"${slide + 1}".padLeft(3)}  ${noStages(slide, take.script)}",
-        );
+      if (stagesOf(take).isEmpty) {
+        lines.add("${"${slide + 1}".padLeft(3)}  ${noStages(slide, take)}");
         continue;
       }
       final findings = await take.lint(
@@ -95,13 +93,13 @@ extension DeckInspect on DeckSession {
     final json = <Map<String, Object?>>[];
     final take = await tester.take(deck, slide, playthrough: play);
     lines.add("${slide + 1}  ${slideName(slide)}");
-    if (stagesOf(take.script).isEmpty) {
-      lines.add("  ${noStages(slide, take.script)}");
+    if (stagesOf(take).isEmpty) {
+      lines.add("  ${noStages(slide, take)}");
       return {"lines": lines, "slides": json};
     }
     if (request.at.isNotEmpty) {
       final looked = <Map<String, Object?>>[];
-      for (final moment in moments(take.script)) {
+      for (final moment in moments(take)) {
         await take.seek(stage: moment.stage, time: moment.time);
         final values = {
           for (final MapEntry(:key, :value) in take.values.entries)
