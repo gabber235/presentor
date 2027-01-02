@@ -24,6 +24,7 @@ uniform sampler2D uGrain;
 out vec4 fragColor;
 
 const vec2 kMiddle = vec2(960.0, 540.0);
+const int kTaps = 6;
 
 vec3 slope(vec2 at, float size, float angle, float speed) {
   float c = cos(angle);
@@ -84,6 +85,8 @@ void main() {
     float far = uEye.z / -way.z;
     vec2 at = uEye.xy + way.xy * far;
     float footprint = far / uRight.w * sqrt(1.0 / max(-way.z, 0.02));
+    vec2 stretch = normalize(way.xy) * far / uRight.w / max(-way.z, 0.0005);
+    float blur = max(footprint, length(stretch) / float(kTaps));
     float steep = uHorizon.w;
     vec2 water = at + uDrift.xy;
 
@@ -94,15 +97,30 @@ void main() {
 
     vec4 sizes = vec4(620.0, 171.0, 47.0, 12.6);
     vec4 weight = vec4(0.052, 0.074, 0.082, 0.085) * steep;
-    vec4 clear = vec4(seen(footprint, sizes.x), seen(footprint, sizes.y), seen(footprint, sizes.z), seen(footprint, sizes.w));
-    vec3 swell = slope(water, sizes.x, 0.35, 9.0) * clear.x * weight.x;
-    vec3 sea = slope(water, sizes.y, 0.95, 5.6) * clear.y * weight.y;
-    vec3 chop = slope(water, sizes.z, 0.10, 3.1) * clear.z * weight.z;
-    vec3 ripple = clear.w > 0.0 ? slope(water, sizes.w, 0.70, 1.7) * clear.w * weight.w : vec3(0.0);
+    vec4 clear = vec4(seen(blur, sizes.x), seen(blur, sizes.y), seen(blur, sizes.z), seen(blur, sizes.w));
+    vec3 swell = vec3(0.0);
+    vec3 sea = vec3(0.0);
+    vec3 chop = vec3(0.0);
+    vec3 ripple = vec3(0.0);
+    float uneven = 0.0;
+    for (int tap = 0; tap < kTaps; tap++) {
+      vec2 spot = water + stretch * ((float(tap) + 0.5) / float(kTaps) - 0.5);
+      vec3 swellHere = slope(spot, sizes.x, 0.35, 9.0) * clear.x * weight.x;
+      vec3 seaHere = slope(spot, sizes.y, 0.95, 5.6) * clear.y * weight.y;
+      vec3 chopHere = slope(spot, sizes.z, 0.10, 3.1) * clear.z * weight.z;
+      vec3 rippleHere = clear.w > 0.0 ? slope(spot, sizes.w, 0.70, 1.7) * clear.w * weight.w : vec3(0.0);
+      vec2 lean = swellHere.xy + seaHere.xy + chopHere.xy + rippleHere.xy;
+      swell += swellHere / float(kTaps);
+      sea += seaHere / float(kTaps);
+      chop += chopHere / float(kTaps);
+      ripple += rippleHere / float(kTaps);
+      uneven += dot(lean, lean) / float(kTaps);
+    }
+    vec2 leaning = swell.xy + sea.xy + chop.xy + ripple.xy;
     float dust = fract(sin(dot(floor(pixel), vec2(39.346, 11.135))) * 24634.6345) - 0.5;
-    vec2 tilt = dust * 0.004 * steep + swell.xy + sea.xy + chop.xy + ripple.xy;
+    vec2 tilt = dust * 0.004 * steep + leaning;
     vec4 lost = weight * weight * (1.0 - clear * clear);
-    float rough = 0.0011 + lost.x + lost.y + lost.z + lost.w;
+    float rough = 0.0011 + lost.x + lost.y + lost.z + lost.w + 0.5 * max(uneven - dot(leaning, leaning), 0.0);
 
     vec3 normal = normalize(vec3(-tilt, 1.0));
     vec3 toEye = -way;
