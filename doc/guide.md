@@ -2628,9 +2628,9 @@ itself on macOS, Windows and Linux:
 - **Linux without a desktop**, such as over ssh: install `weston`, which makes
   up a screen that nobody sees.
 
-Without a graphics card it draws on the processor and says so. The light of a
-still is then the same, apart from differences too small to see. Golden tests
-always draw on the processor.
+Without a graphics card it draws on the processor and says so. The light that
+things throw on each other can be darker in places there. Golden tests always
+draw on the processor.
 
 ## Usage
 
