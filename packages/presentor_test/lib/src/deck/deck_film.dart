@@ -68,14 +68,21 @@ extension DeckFilm on DeckSession {
   RenderRepaintBoundary get _boundary =>
       tester.renderObject<RenderRepaintBoundary>(find.byKey(_filmKey));
 
+  /// The first frame that is drawn for a film that starts at frame [skip], a
+  /// second earlier. Light in a drawing with depth goes on from picture to
+  /// picture, so it needs a few before the one that shows. What comes earlier
+  /// is played without drawing it, as the film does not show it.
+  int _drawnFrom(int skip) => max(0, skip - request.fps);
+
   /// Draws the frames from [skip] until [stop] and joins them into a film
   /// without sound in the folder the workers share, or returns `null` when
-  /// another worker leads.
+  /// another worker leads. With [play] it plays on from frame [from].
   Future<({int count, List<Map<String, Object?>> steps, File film})?>
   _drawFilm({
     required int skip,
     required int stop,
     required PresentationPosition? Function(int) positionAt,
+    int from = 0,
     Future<void> Function(int)? play,
     Future<void> Function(int)? draw,
   }) async {
@@ -88,7 +95,7 @@ extension DeckFilm on DeckSession {
     File stretchFile(int stretch) =>
         File("${work.folder.path}/${stretches.name(stretch)}$extension");
     final steps = <Map<String, Object?>>[];
-    var count = play == null ? skip : 0;
+    var count = play == null ? skip : from;
     var drawn = 0;
     FilmEncoder? encoder;
     // An encoder still has a second of frames to work through when its
@@ -262,10 +269,12 @@ extension DeckFilm on DeckSession {
       if (hasDepth) await tester.waitUntilReady(_boundary);
     }
 
-    if (hasDepth) await show(0);
+    final from = _drawnFrom(skip);
+    if (hasDepth) await show(from);
     final drawn = await _drawFilm(
       skip: skip,
       stop: stop,
+      from: from,
       positionAt: (count) => film.positionAt(at(count)),
       play: hasDepth
           ? (count) async {
@@ -314,8 +323,8 @@ extension DeckFilm on DeckSession {
   /// stretches and mixes the sound.
   ///
   /// Light in a drawing with depth goes on from picture to picture, so every
-  /// frame of the talk gets ready before the next one plays, also those that
-  /// are not in the film or that another worker draws.
+  /// frame gets ready before the next one plays, also those that another worker
+  /// draws and the last ones before the film starts ([_drawnFrom]).
   ///
   /// The film starts on the deck's first frame and stops on the frame before
   /// the deck starts over, so a player that loops it makes the same cut the
@@ -374,7 +383,7 @@ extension DeckFilm on DeckSession {
         // frame is still empty; the film starts on the one after it, at the
         // same moment of the deck.
         await tester.pump();
-        await tester.waitUntilReady(_boundary);
+        if (_drawnFrom(skip) == 0) await tester.waitUntilReady(_boundary);
       });
       final presentor = listening!;
       final filmed = tester
@@ -388,9 +397,15 @@ extension DeckFilm on DeckSession {
       // frames it would act later than the timeline says.
       final each = talkFramesPerFilmFrame(request.fps);
       start = presentor.elapsed;
+      final drawnFrom = _drawnFrom(skip) * each;
       Future<void> play(int count) => withClock(Clock.fixed(today), () async {
         for (var talk = count * each; talk < (count + 1) * each; talk++) {
-          await tester.pump((talk + 1).frames - talk.frames);
+          final step = (talk + 1).frames - talk.frames;
+          if (talk + 1 < drawnFrom) {
+            await tester.pump(step, EnginePhase.layout);
+            continue;
+          }
+          await tester.pump(step);
           await tester.waitUntilReady(_boundary);
         }
       });
