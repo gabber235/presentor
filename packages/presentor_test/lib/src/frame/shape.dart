@@ -67,6 +67,7 @@ class Shape {
     this.color,
     this.fontSize,
     this.opacity = 1,
+    this.strength,
     this.regions = const [],
     this.page,
     this.line,
@@ -127,6 +128,14 @@ class Shape {
   /// How opaque it is drawn, from 0 to 1, after the opacity of everything
   /// around it.
   final double opacity;
+
+  /// How opaque its fill is at most in a part of the canvas, before its
+  /// [opacity], or null for one that is as opaque everywhere: a gradient may
+  /// dim the edges of a picture and leave its middle clear.
+  final double Function(Rect area)? strength;
+
+  /// How much of what is below it this hides at most in [area], from 0 to 1.
+  double hides(Rect area) => opacity * (strength?.call(area) ?? 1);
 
   /// The [Inspect] regions it is in, outermost first: the very regions,
   /// so of several regions with one name, such as a card per copy of a

@@ -96,7 +96,9 @@ extension FrameLint on Frame {
   ///
   /// Shapes drawn at less than a third of their opacity are left out of
   /// `overlap`, `touch` and `contrast`, since they are fading or in the
-  /// background. `overlap`, `touch` and `contrast` judge each page of a
+  /// background, and so is a fill in front of a text that lets more than two
+  /// thirds of it through, such as the clear middle of a gradient that dims the
+  /// edges of a picture. `overlap`, `touch` and `contrast` judge each page of a
   /// slide on its own ([Shape.page]) with the actors over it, so while the
   /// deck turns from one slide to the next, the page that leaves is never
   /// judged against the page that comes. Sizes, gaps and ratios are compared as they are printed,
@@ -135,6 +137,7 @@ extension FrameLint on Frame {
         final behind = otherIndex < textIndex;
         if (behind && other.bounds.contains(text.bounds.center)) continue;
         final shared = text.bounds.intersect(other.bounds);
+        if (!behind && other.hides(shared) < _faded) continue;
         if (behind && _hidden(shared, between: (otherIndex, textIndex))) {
           continue;
         }

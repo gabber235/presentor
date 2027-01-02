@@ -2,6 +2,7 @@ import "dart:math";
 
 import "package:flutter/rendering.dart";
 import "package:presentor/presentor.dart";
+import "package:presentor_test/src/frame/gradient_strength.dart";
 import "package:presentor_test/src/frame/ink.dart";
 import "package:presentor_test/src/frame/recording_canvas.dart";
 import "package:presentor_test/src/frame/shape.dart";
@@ -68,6 +69,7 @@ class FrameWalk {
         String? label,
         bool solid = false,
         Color? color,
+        double Function(Rect area)? strength,
         double? fontSize,
         EdgeInsets? overflow,
       }) {
@@ -82,6 +84,7 @@ class FrameWalk {
           color: color,
           fontSize: fontSize,
           opacity: alpha,
+          strength: strength,
           regions: inside,
           page: page,
           overflow: overflow,
@@ -126,6 +129,25 @@ class FrameWalk {
         );
       }
 
+      /// How opaque a fill of [color] and [gradient] over this box is in a part
+      /// of the canvas.
+      double Function(Rect)? strengthOf(
+        Color? color,
+        Gradient? gradient,
+        DecorationImage? image,
+      ) {
+        if (image != null) return null;
+        if (gradient == null) return (_) => color?.a ?? 1;
+        return (area) {
+          final back = Matrix4.tryInvert(transform);
+          if (back == null) return 1;
+          return gradient.strengthIn(
+            MatrixUtils.transformRect(back, area),
+            of: Offset.zero & object.size,
+          );
+        };
+      }
+
       switch (object) {
         case RenderLiveStandIn(:final label):
           add(ShapeKind.image, box, label: label, solid: true);
@@ -151,6 +173,11 @@ class FrameWalk {
               box,
               solid: true,
               color: plain ? decoration.color : null,
+              strength: strengthOf(
+                decoration.color,
+                decoration.gradient,
+                decoration.image,
+              ),
             );
           } else if (decoration.border != null) {
             add(ShapeKind.outline, box);
@@ -164,6 +191,11 @@ class FrameWalk {
               box,
               solid: true,
               color: plain ? decoration.color : null,
+              strength: strengthOf(
+                decoration.color,
+                decoration.gradient,
+                decoration.image,
+              ),
             );
           } else if (decoration.shape case OutlinedBorder(
             :final side,
