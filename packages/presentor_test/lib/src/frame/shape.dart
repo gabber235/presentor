@@ -68,7 +68,10 @@ class Shape {
     this.fontSize,
     this.opacity = 1,
     this.strength,
+    this.outline,
+    this.holds = const [],
     this.regions = const [],
+    this.isBorder = false,
     this.page,
     this.line,
     this.chart,
@@ -137,10 +140,27 @@ class Shape {
   /// How much of what is below it this hides at most in [area], from 0 to 1.
   double hides(Rect area) => opacity * (strength?.call(area) ?? 1);
 
+  /// Whether a point of the canvas is in it before the clips around it, or
+  /// null for one that fills its [bounds]: a circle leaves the corners free,
+  /// and so does a turned text.
+  final bool Function(Offset point)? outline;
+
+  /// Whether [point] of the canvas is in it.
+  bool contains(Offset point) =>
+      bounds.contains(point) && (outline?.call(point) ?? true);
+
+  /// What stands in the line of its text as a piece of it, such as a number
+  /// that a [WidgetSpan] draws.
+  final List<Shape> holds;
+
   /// The [Inspect] regions it is in, outermost first: the very regions,
   /// so of several regions with one name, such as a card per copy of a
   /// message, it is in its own.
   final List<Shape> regions;
+
+  /// Whether it is a region that what is in it has to stay inside
+  /// ([Inspect.isBorder]).
+  final bool isBorder;
 
   /// The names of the [Inspect] regions it is in, outermost first.
   List<String> get within => [for (final region in regions) region.label!];

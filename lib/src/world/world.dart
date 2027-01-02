@@ -161,7 +161,7 @@ class _ActorView extends ParentDataWidget<WorldParentData> {
       );
 
   static Widget _named(String? name, Widget child) =>
-      name == null ? child : Inspect(name: name, child: child);
+      name == null ? child : Inspect(name: name, isBorder: false, child: child);
 
   final Actor actor;
 

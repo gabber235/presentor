@@ -23,20 +23,29 @@ List<MotionFinding> judgePace(
   if (keepsMoving) ..._rests(series, fps),
 ];
 
+/// Stops less than a second apart are one finding, such as of a simulation
+/// whose steps do not fit the frames.
 Iterable<MotionFinding> _stutters(LightSeries series, int fps) sync* {
+  final runs = <List<(int, int)>>[];
   for (final (first, last) in series._stretches((step) => step < 0.02)) {
-    final frames = last - first + 1;
-    if (frames > fps / 5) continue;
+    if (last - first + 1 > fps / 5) continue;
     // The step right after may be as large as all those that were missed.
-    if (!series.movesEvenly(first - 5, first - 1)) continue;
-    if (!series.movesEvenly(last + 2, last + 6)) continue;
+    if (!series.movesEvenly(first - 4, first - 1)) continue;
+    if (!series.movesEvenly(last + 2, last + 5)) continue;
+    if (runs.isEmpty || first - runs.last.last.$2 > fps) runs.add([]);
+    runs.last.add((first, last));
+  }
+  for (final stops in runs) {
+    final (first, last) = (stops.first.$1, stops.last.$2);
+    final frames = stops.first.$2 - first + 1;
+    final length = frames == 1 ? "one frame" : "$frames frames";
     yield MotionFinding(
       rule: MotionRule.frozen,
       level: LintLevel.problem,
-      message:
-          "the picture stands still for "
-          "${frames == 1 ? "one frame" : "$frames frames"} in the middle of a "
-          "move",
+      message: stops.length == 1
+          ? "the picture stands still for $length in the middle of a move"
+          : "the picture stands still ${stops.length} times in the middle of "
+                "a move, first for $length",
       first: first,
       last: last,
     );

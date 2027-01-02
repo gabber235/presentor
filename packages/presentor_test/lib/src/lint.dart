@@ -68,7 +68,13 @@ extension FrameLint on Frame {
   ///   or a packet with its number, is what the text is written on. A shape
   ///   behind that an opaque fill painted after it covers where it meets
   ///   the text, such as an older card under the card a caption is on,
-  ///   cannot be seen there.
+  ///   cannot be seen there. A painted shape is judged by its outline, so a
+  ///   circle leaves its corners free, and one painted with a shader behind a
+  ///   text is left out, since nobody can tell where it fades away. So is a
+  ///   tip over a text that covers less than a tenth of a letter, a text whose lines or
+  ///   letters are set so close that they only touch the next text, the room
+  ///   below the letters of a word that has none reaching there, and what
+  ///   stands in the line of the text itself, such as a [WidgetSpan].
   /// - `cut`: text that the canvas edge or a clip cuts off.
   /// - `small`: text drawn smaller than a sixtieth of the canvas height, too
   ///   small to read from the back of a room, one finding per family of
@@ -87,6 +93,8 @@ extension FrameLint on Frame {
   ///   Text whose colour or backdrop is not known, such as text a painter
   ///   draws or text on a picture, is left out.
   /// - `escape`: a shape that is seen outside the [Inspect] region it is in.
+  ///   An actor names a part too, but moves and draws where it likes, so it
+  ///   is no border ([Inspect.isBorder]).
   ///   What a clip of the region cuts away is not seen, so it does not
   ///   count; `cut` reports text that loses a part that way.
   /// - `overflow`: a box whose content does not fit in it, which Flutter
@@ -129,15 +137,21 @@ extension FrameLint on Frame {
     ];
     for (final (textIndex, text) in visible) {
       if (!text.isText) continue;
+      final isOnFills = _liesOnFills(text, textIndex);
       for (final (otherIndex, other) in visible) {
         if (identical(text, other) || !text.meets(other)) continue;
         if (other.isText && otherIndex < textIndex) continue;
-        if (text.isPieceOf(other)) continue;
+        if (text.isPieceOf(other) || text.holds.contains(other)) continue;
         if (!_overlap(text.bounds, other.bounds)) continue;
         final behind = otherIndex < textIndex;
         if (behind && other.bounds.contains(text.bounds.center)) continue;
+        if (behind && (other.isBlend || isOnFills)) continue;
         final shared = text.bounds.intersect(other.bounds);
+        if (other.isText && text.onlyTouches(other)) continue;
         if (!behind && other.hides(shared) < _faded) continue;
+        final covered = text.sharedArea(other);
+        final tip = behind ? 0.0 : text.letterArea * _tipShare;
+        if (covered <= tip) continue;
         if (behind && _hidden(shared, between: (otherIndex, textIndex))) {
           continue;
         }
@@ -145,8 +159,7 @@ extension FrameLint on Frame {
         // as a dot right next to a label, crowds it but leaves it readable.
         final edge =
             behind &&
-            shared.width * shared.height <
-                _edgeShare * text.bounds.width * text.bounds.height;
+            covered < _edgeShare * text.bounds.width * text.bounds.height;
         yield LintFinding(
           rule: "overlap",
           level: edge ? LintLevel.warning : LintLevel.problem,
@@ -158,6 +171,30 @@ extension FrameLint on Frame {
         );
       }
     }
+  }
+
+  /// Whether fills painted before the text at [index] hold all of it together
+  /// and it can be read on each, such as a title over the folds of a curtain.
+  bool _liesOnFills(Shape text, int index) {
+    final ink = text.color;
+    if (ink == null) return false;
+    final below = [
+      for (final shape in shapes.take(index))
+        if (shape.solid &&
+            !shape.isText &&
+            shape.opacity >= 1 &&
+            shape.color?.a == 1 &&
+            shape.meets(text))
+          shape,
+    ];
+    return text.bounds.grid.where(text.contains).every((point) {
+      final fill = below.reversed
+          .where((shape) => shape.contains(point))
+          .firstOrNull
+          ?.color;
+      return fill != null &&
+          ink.over(fill, text.opacity).contrastWith(fill) >= readableContrast;
+    });
   }
 
   /// Whether an opaque fill painted after the shape at the first index of
@@ -278,6 +315,10 @@ extension FrameLint on Frame {
   /// under its edge.
   static const _edgeShare = 0.1;
 
+  /// The part of a letter's area below which a shape only touches a text with
+  /// a tip.
+  static const _tipShare = 0.1;
+
   Iterable<LintFinding> _contrasts() sync* {
     // Texts of one family make one finding with the worst of them first, so
     // a row of numbered packets on light colours reads as one problem.
@@ -340,6 +381,7 @@ extension FrameLint on Frame {
     for (final shape in shapes) {
       if (shape.kind == ShapeKind.region) continue;
       for (final region in shape.regions) {
+        if (!region.isBorder) continue;
         // A region that is not seen, all of it clipped away, has no room
         // to leave.
         if (region.bounds.isEmpty) continue;
@@ -500,7 +542,45 @@ extension TakeLint on Take {
         found.addAll(now);
       }
     }
-    return [for (final findings in found.values) ...findings];
+    return [for (final findings in found.values) ...findings]._byText;
+  }
+}
+
+extension on List<LintFinding> {
+  /// These findings with everything that covers one text at one moment in one
+  /// of them, so a panel with many parts over a text reads as one problem.
+  List<LintFinding> get _byText {
+    final covers = <(Shape, LintLevel), List<LintFinding>>{};
+    final merged = <List<LintFinding>>[];
+    for (final finding in this) {
+      if (finding.rule != "overlap") {
+        merged.add([finding]);
+        continue;
+      }
+      final key = (finding.shapes.first, finding.level);
+      final known = covers[key];
+      if (known != null) {
+        known.add(finding);
+        continue;
+      }
+      merged.add(covers[key] = [finding]);
+    }
+    return [
+      for (final findings in merged)
+        if (findings.length == 1)
+          findings.single
+        else
+          LintFinding(
+            rule: findings.first.rule,
+            level: findings.first.level,
+            message:
+                "${findings.first.message}, and by ${findings.length - 1} more",
+            shapes: {
+              for (final finding in findings) ...finding.shapes,
+            }.toList(),
+            moment: findings.first.moment,
+          ),
+    ];
   }
 }
 
@@ -671,6 +751,34 @@ extension on Shape {
       !bounds.contains(Offset(other.bounds.center.dx, bounds.center.dy)) &&
       !other.bounds.contains(Offset(bounds.center.dx, other.bounds.center.dy));
 
+  /// Whether a shader paints it, whose colours and clear parts nobody knows,
+  /// such as a glow that fades out to its edge.
+  bool get isBlend =>
+      !isText && color == null && strength == null && outline != null;
+
+  /// About the area of one of its letters, in pixels of the canvas.
+  double get letterArea {
+    final size = min(fontSize ?? double.infinity, bounds.height);
+    return size * size;
+  }
+
+  /// How many pixels of the canvas this shape and [other] both hold.
+  double sharedArea(Shape other) {
+    final shared = bounds.intersect(other.bounds);
+    final points = shared.grid.where(
+      (point) => contains(point) && other.contains(point),
+    );
+    return shared.width * shared.height * points.length / Grid.points;
+  }
+
+  /// Whether this text and [other] only touch, as tight lines and letters
+  /// do: the area of a line holds room that most of its letters leave free.
+  bool onlyTouches(Shape other) {
+    final shared = bounds.intersect(other.bounds);
+    final height = min(bounds.height, other.bounds.height);
+    return shared.height < height * 0.2 || shared.width < height * 0.1;
+  }
+
   /// The shape for a message: its text or name, what it is and where.
   String get describe {
     final where = "at ${bounds.left.round()},${bounds.top.round()}";
@@ -683,6 +791,26 @@ extension on Shape {
       null => kind.name,
     };
     return "$name ($size $where)";
+  }
+}
+
+/// Points spread evenly over an area.
+extension Grid on Rect {
+  static const _side = 24;
+
+  /// How many points [grid] gives.
+  static const points = _side * _side;
+
+  /// The points.
+  Iterable<Offset> get grid sync* {
+    for (var row = 0; row < _side; row++) {
+      for (var column = 0; column < _side; column++) {
+        yield Offset(
+          left + width * (column + 0.5) / _side,
+          top + height * (row + 0.5) / _side,
+        );
+      }
+    }
   }
 }
 

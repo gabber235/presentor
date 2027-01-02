@@ -53,6 +53,7 @@ class RecordingCanvas implements InspectingCanvas {
     Paint paint, {
     bool area = true,
     List<LineEnds>? line,
+    Path Function()? outline,
   }) {
     final (name, chart) = (_nextName, _nextChart);
     _nextName = null;
@@ -84,8 +85,18 @@ class RecordingCanvas implements InspectingCanvas {
         page: page,
         line: line,
         chart: chart,
+        outline: stroked ? null : _within(outline),
       ),
     );
+  }
+
+  /// Whether a point of the canvas is in the path [of] gives, drawn here.
+  bool Function(Offset)? _within(Path Function()? of) {
+    if (of == null) return null;
+    final back = Matrix4.tryInvert(_state.transform);
+    if (back == null) return null;
+    final path = of();
+    return (point) => path.contains(MatrixUtils.transformPoint(back, point));
   }
 
   @override
@@ -226,11 +237,20 @@ class RecordingCanvas implements InspectingCanvas {
   static const _curveStep = 2.0;
 
   @override
-  void drawRect(Rect rect, Paint paint) => _record(ShapeKind.rect, rect, paint);
+  void drawRect(Rect rect, Paint paint) => _record(
+    ShapeKind.rect,
+    rect,
+    paint,
+    outline: () => Path()..addRect(rect),
+  );
 
   @override
-  void drawRRect(RRect rrect, Paint paint) =>
-      _record(ShapeKind.roundedRect, rrect.outerRect, paint);
+  void drawRRect(RRect rrect, Paint paint) => _record(
+    ShapeKind.roundedRect,
+    rrect.outerRect,
+    paint,
+    outline: () => Path()..addRRect(rrect),
+  );
 
   @override
   void drawDRRect(RRect outer, RRect inner, Paint paint) =>
@@ -238,16 +258,27 @@ class RecordingCanvas implements InspectingCanvas {
 
   @override
   void drawRSuperellipse(ui.RSuperellipse rsuperellipse, Paint paint) =>
-      _record(ShapeKind.roundedRect, rsuperellipse.outerRect, paint);
+      _record(
+        ShapeKind.roundedRect,
+        rsuperellipse.outerRect,
+        paint,
+        outline: () => Path()..addRSuperellipse(rsuperellipse),
+      );
 
   @override
-  void drawOval(Rect rect, Paint paint) => _record(ShapeKind.oval, rect, paint);
+  void drawOval(Rect rect, Paint paint) => _record(
+    ShapeKind.oval,
+    rect,
+    paint,
+    outline: () => Path()..addOval(rect),
+  );
 
   @override
   void drawCircle(Offset c, double radius, Paint paint) => _record(
     ShapeKind.circle,
     Rect.fromCircle(center: c, radius: radius),
     paint,
+    outline: () => Path()..addOval(Rect.fromCircle(center: c, radius: radius)),
   );
 
   @override
@@ -262,6 +293,10 @@ class RecordingCanvas implements InspectingCanvas {
     _arcBounds(rect, startAngle, sweepAngle, useCenter),
     paint,
     area: useCenter,
+    outline: () => Path()
+      ..moveTo(rect.center.dx, rect.center.dy)
+      ..arcTo(rect, startAngle, sweepAngle, false)
+      ..close(),
   );
 
   @override
@@ -269,6 +304,7 @@ class RecordingCanvas implements InspectingCanvas {
     ShapeKind.path,
     path.getBounds(),
     paint,
+    outline: () => Path.from(path),
     line: switch (paint.style) {
       PaintingStyle.stroke => switch (_pieces(path, paint)) {
         final pieces when pieces.isNotEmpty => pieces,
@@ -304,12 +340,12 @@ class RecordingCanvas implements InspectingCanvas {
     final lines = [
       for (final line in paragraph.computeLineMetrics())
         if (line.width > 0)
-          inkOf(
-            line.left,
-            line.left + line.width,
-            line.baseline,
+          inkIn(
+            offset.dx + line.left,
+            offset.dx + line.left + line.width,
+            offset.dy + line.baseline,
             line.unscaledAscent,
-          ).shift(offset),
+          ),
     ];
     if (lines.isEmpty) {
       _nextName = null;
@@ -318,8 +354,10 @@ class RecordingCanvas implements InspectingCanvas {
     // The colour of painted text is not known, so it counts as opaque.
     _record(
       ShapeKind.text,
-      lines.reduce((all, line) => all.expandToInclude(line)),
+      lines.around,
       Paint()..color = const Color(0xFF000000),
+      outline: () =>
+          lines.fold(Path(), (path, line) => path..addRect(line.body)),
     );
   }
 

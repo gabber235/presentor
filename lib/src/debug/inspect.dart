@@ -10,17 +10,29 @@ import "package:flutter/widgets.dart";
 /// inside the queue rail".
 class Inspect extends SingleChildRenderObjectWidget {
   /// Names [child] [name] for layout reports.
-  const Inspect({required this.name, super.child, super.key});
+  const Inspect({
+    required this.name,
+    this.isBorder = true,
+    super.child,
+    super.key,
+  });
 
   /// What the part is called in layout reports.
   final String name;
 
+  /// Whether what is in the part has to stay inside it. What leaves it is
+  /// reported.
+  final bool isBorder;
+
   @override
-  RenderInspect createRenderObject(BuildContext context) => RenderInspect(name);
+  RenderInspect createRenderObject(BuildContext context) =>
+      RenderInspect(name, isBorder: isBorder);
 
   @override
   void updateRenderObject(BuildContext context, RenderInspect renderObject) {
-    renderObject.name = name;
+    renderObject
+      ..name = name
+      ..isBorder = isBorder;
   }
 }
 
@@ -28,10 +40,13 @@ class Inspect extends SingleChildRenderObjectWidget {
 /// child, and carries the [name] for layout checks.
 class RenderInspect extends RenderProxyBox {
   /// Creates the render object for the part called [name].
-  RenderInspect(this.name);
+  RenderInspect(this.name, {this.isBorder = true});
 
   /// What the part is called in layout reports.
   String name;
+
+  /// Whether what is in the part has to stay inside it.
+  bool isBorder;
 }
 
 /// A canvas that records what is drawn on it for the tools that check a

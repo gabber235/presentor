@@ -200,6 +200,18 @@ void main() {
       }
     });
 
+    test("tells once of a move that stands still again and again", () {
+      final frozen = _judge(
+        (frame) => _turning(0.3)((frame * 5 / 6).round()),
+      ).where((it) => it.rule == .frozen);
+
+      expect(
+        frozen.single.message,
+        matches("stands still [0-9]+ times"),
+        reason: "Five steps of a simulation are shown in six frames",
+      );
+    });
+
     test("finds a rest only where the picture should keep moving", () {
       _Picture film(int frame) => _turning(0.3)(min(frame, 90));
 

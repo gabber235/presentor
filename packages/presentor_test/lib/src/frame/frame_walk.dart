@@ -52,6 +52,7 @@ class FrameWalk {
     }
     var inside = regions;
     var bounds = clip;
+    final inLine = <Shape>[];
 
     if (object is RenderBox && object.hasSize) {
       final transform = object.getTransformTo(root);
@@ -72,6 +73,9 @@ class FrameWalk {
         double Function(Rect area)? strength,
         double? fontSize,
         EdgeInsets? overflow,
+        bool Function(Offset point)? outline,
+        List<Shape> holds = const [],
+        bool isBorder = false,
       }) {
         final cut = rect.intersect(bounds);
         final shape = Shape(
@@ -85,7 +89,10 @@ class FrameWalk {
           fontSize: fontSize,
           opacity: alpha,
           strength: strength,
+          outline: outline,
+          holds: holds,
           regions: inside,
+          isBorder: isBorder,
           page: page,
           overflow: overflow,
         );
@@ -112,15 +119,24 @@ class FrameWalk {
       }
 
       /// Adds the text of [paragraph], which reads as [text] on the slide.
-      void addText(RenderParagraph paragraph, String text) {
-        final local = paragraph.inkBounds;
-        if (text.trim().isEmpty || local == null) return;
+      void addText(
+        RenderParagraph paragraph,
+        String text, {
+        List<Shape> holds = const [],
+      }) {
+        final lines = paragraph.inkLines;
+        if (text.trim().isEmpty || lines.isEmpty) return;
         final onto = paragraph.getTransformTo(root);
+        final back = Matrix4.tryInvert(onto);
         add(
           _isIcon(text) ? ShapeKind.icon : ShapeKind.text,
-          MatrixUtils.transformRect(onto, local),
+          MatrixUtils.transformRect(onto, lines.around),
           label: text,
           solid: true,
+          outline: back == null
+              ? null
+              : (point) => lines.hold(MatrixUtils.transformPoint(back, point)),
+          holds: holds,
           color: paragraph.text.styled((style) => style.color),
           fontSize: switch (paragraph.fontSize) {
             final size? => size * onto.getMaxScaleOnAxis(),
@@ -160,10 +176,13 @@ class FrameWalk {
             addText(paragraph, words);
           }
           if (standInFills) add(ShapeKind.image, box, solid: true);
-        case RenderInspect(:final name):
-          inside = [...regions, add(ShapeKind.region, box, label: name)];
+        case RenderInspect(:final name, :final isBorder):
+          inside = [
+            ...regions,
+            add(ShapeKind.region, box, label: name, isBorder: isBorder),
+          ];
         case RenderParagraph():
-          addText(object, object.text.toPlainText());
+          addText(object, object.text.toPlainText(), holds: inLine);
         case RenderDecoratedBox(:final BoxDecoration decoration):
           final plain = decoration.gradient == null && decoration.image == null;
           final filled = (decoration.color?.a ?? 0) > invisible || !plain;
@@ -272,6 +291,7 @@ class FrameWalk {
       );
       return;
     }
+    final before = shapes.length;
     // A parent may leave children out, such as an indexed stack that paints
     // only the child it shows, and cut each child to a part of its own, such
     // as a wipe between two pages.
@@ -288,6 +308,7 @@ class FrameWalk {
       if (clip.isEmpty) return;
       visit(child, opacity: alpha, clip: clip, regions: inside, page: page);
     });
+    if (object is RenderParagraph) inLine.addAll(shapes.skip(before));
   }
 
   static double _ownOpacity(RenderObject object) => switch (object) {
@@ -405,28 +426,33 @@ extension on RenderParagraph {
     null => null,
   };
 
-  /// The area the glyphs of its text cover, in its own coordinates: each
-  /// line's width, and from its baseline as high and low as glyphs reach.
+  /// The areas the glyphs of its text cover, in its own coordinates, one per
+  /// word and line: as wide as the word, and from the baseline as high and low
+  /// as glyphs reach.
   ///
   /// White space is left out of the width: the space a line wraps at hangs
   /// past the paragraph, but shows nothing there.
-  Rect? get inkBounds {
-    final boxes = [
-      for (final word in RegExp(r"\S+").allMatches(text.toPlainText()))
-        ...getBoxesForSelection(
+  List<Ink> get inkLines {
+    final plain = text.toPlainText();
+    final pieces = [
+      for (final word in RegExp(r"\S+").allMatches(plain))
+        for (final box in getBoxesForSelection(
           TextSelection(baseOffset: word.start, extentOffset: word.end),
-        ),
-    ].map((box) => box.toRect()).toList();
-    if (boxes.isEmpty) return null;
-    final lines = boxes.reduce((all, box) => all.expandToInclude(box));
+        ))
+          (box: box.toRect(), descends: descends(word.group(0)!)),
+    ];
+    if (pieces.isEmpty) return const [];
     final em = fontSize;
     final baseline = getDryBaseline(constraints, TextBaseline.alphabetic);
-    if (em == null || baseline == null) return lines;
+    if (em == null || baseline == null) {
+      return [for (final (:box, descends: _) in pieces) (area: box, body: box)];
+    }
     // Every line sits as far below the top of its box as the first.
-    final drop = baseline - boxes.first.top;
-    return boxes
-        .map((box) => inkOf(box.left, box.right, box.top + drop, em))
-        .reduce((all, line) => all.expandToInclude(line));
+    final drop = baseline - pieces.first.box.top;
+    return [
+      for (final (:box, :descends) in pieces)
+        inkIn(box.left, box.right, box.top + drop, em, descends: descends),
+    ];
   }
 }
 
