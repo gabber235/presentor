@@ -188,6 +188,10 @@ Future<void> main(List<String> arguments) async {
     problems.add("Nothing can be heard in the film: $loudest dB.");
   }
 
+  if ((await _appsOf(talks)).isEmpty) {
+    problems.add("No app stays open after a film.");
+  }
+
   part.deleteSync();
   final gone = await _presentor(root, ["deck", "shoot", ...ofSketch], talks);
   stdout.writeln("A slide without its part says: ${gone.stderr}");
@@ -196,7 +200,7 @@ Future<void> main(List<String> arguments) async {
   }
 
   await deck(["close"]);
-  final left = await _apps();
+  final left = await _appsOf(talks);
   if (left.isNotEmpty) problems.add("The app is still there: $left");
 
   problems.addAll(watch.stop());
@@ -324,8 +328,8 @@ class _Watch {
   }
 }
 
-/// The programs that run from the folder of the hidden app.
-Future<List<String>> _apps() async {
+/// The programs that run from the folder of the hidden app of [talks].
+Future<List<String>> _appsOf(Directory talks) async {
   final result = Platform.isWindows
       ? await Process.run("powershell", [
           "-NoProfile",
@@ -333,8 +337,10 @@ Future<List<String>> _apps() async {
           r"Get-Process | ForEach-Object { $_.Path }",
         ])
       : await Process.run("ps", ["-eo", "args"]);
+  String plain(String path) => path.replaceAll(r"\", "/");
+  final folder = plain(talks.path);
   return [
     for (final line in const LineSplitter().convert("${result.stdout}"))
-      if (line.contains("deck_app")) line,
+      if (plain(line).contains(folder) && line.contains("deck_app")) line,
   ];
 }
