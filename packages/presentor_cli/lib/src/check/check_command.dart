@@ -66,8 +66,9 @@ Future<void> runCheck(List<String> arguments) async {
   ).tell();
 }
 
-/// The talks folder at [root] with its generated files written, or null when it
-/// cannot be read, which the findings on the folder tell about.
+/// The talks folder at [root] with its generated files written and its packages
+/// fetched, or null when it cannot be read, which the findings on the folder
+/// tell about.
 Future<TalksFolder?> _ready(String root) async {
   final TalksFolder folder;
   try {
@@ -77,6 +78,10 @@ Future<TalksFolder?> _ready(String root) async {
   }
   try {
     await generate(folder);
+    if (!folder.isUpToDate) {
+      stderr.writeln("getting the packages");
+      await HostProgram.flutter().output(["pub", "get"], root);
+    }
   } on CommandException {
     return folder;
   }
@@ -194,7 +199,10 @@ class _Report {
       if (isAlone)
         "Checked the folder ${folder!.root}: "
             "${problems == 0 ? "no problems" : problems.problems}."
-            "${talks.isEmpty && left == 0 ? " No talk of it was looked at." : ""}",
+            "${talks.isEmpty && left == 0 ? " No talk of it was looked at." : ""}"
+      else if (problems > 0)
+        "The folder has ${problems.problems}, which make${problems == 1 ? "s" : ""} "
+            "this check fail.",
     ].join("\n");
   }
 

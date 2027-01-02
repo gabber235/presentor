@@ -132,6 +132,27 @@ class TalksFolder {
   /// Whether pub has written down what every package depends on.
   bool get isResolved => _graph.existsSync();
 
+  /// Whether pub resolved the folder after its packages last asked for others.
+  bool get isUpToDate {
+    final config = File(p.join(root, ".dart_tool", "package_config.json"));
+    if (!isResolved || !config.existsSync()) return false;
+    final resolved = config.lastModifiedSync();
+    return [
+      for (final folder in [root, for (final package in packages) package.path])
+        for (final name in _askedIn) File(p.join(folder, name)),
+    ].every(
+      (file) =>
+          !file.existsSync() || !file.lastModifiedSync().isAfter(resolved),
+    );
+  }
+
+  /// The files that say which packages a folder needs.
+  static const _askedIn = [
+    "pubspec.yaml",
+    "pubspec_overrides.yaml",
+    "pubspec.lock",
+  ];
+
   File get _graph => File(p.join(root, ".dart_tool", "package_graph.json"));
 
   /// What every resolved package depends on, as pub writes it down.

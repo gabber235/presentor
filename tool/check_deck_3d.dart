@@ -251,8 +251,13 @@ Future<Directory> _talksIn(Directory out, String root) async {
     'import "package:relay/box.dart";\n',
   );
   change("talks/relay/lib/relay.dart", "slides: [", "const Box(), ");
-  final sounds = await _presentor(root, ["sounds", "starter"], folder);
-  stdout.writeln("${sounds.stdout}${sounds.stderr}");
+  for (final asked in const [
+    ["upgrade"],
+    ["sounds", "starter"],
+  ]) {
+    final result = await _presentor(root, asked, folder);
+    stdout.writeln("${result.stdout}${result.stderr}");
+  }
   return folder;
 }
 

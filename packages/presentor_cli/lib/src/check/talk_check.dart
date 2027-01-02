@@ -277,7 +277,7 @@ class _Look {
 
   String _checked(Duration took, {required bool hasProblems}) {
     final seconds = (took.inMilliseconds / 1000).ceil();
-    final end = hasProblems ? "." : ": no problems.";
+    final end = hasProblems ? "." : ": no problems in the talk.";
     if (names.isEmpty) return "It has no slides to look at$end";
     if (seen.isEmpty) {
       final why = isSame
