@@ -29,7 +29,7 @@ body:
       multiple: true
       options: [macOS, Windows, Linux, Web, Other]
   - type: textarea
-    id: doctor
+    id: check
     attributes:
       label: presentor check
       description: For a problem in a talks folder, the output of `presentor check`.

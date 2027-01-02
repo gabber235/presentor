@@ -26,7 +26,7 @@ void main() {
   tearDown(() => root.deleteSync(recursive: true));
 
   test(
-    "doctor writes gitattributes and gitignore and checks the git config",
+    "setting up writes gitattributes and gitignore and checks the git config",
     () {
       File(p.join(root.path, ".gitignore")).writeAsStringSync("build/\n");
       File(
@@ -78,7 +78,7 @@ void main() {
       expect(
         studioGitFinding(root.path).level,
         DoctorLevel.ok,
-        reason: "doctor should be content once it is set up",
+        reason: "check should be content once it is set up",
       );
       expect(
         syncStudioGit(root.path),
@@ -209,7 +209,7 @@ void main() {
     expect(
       studioGitFinding(plain.path).level,
       DoctorLevel.ok,
-      reason: "doctor should not fail a folder that is not in git",
+      reason: "check should not fail a folder that is not in git",
     );
   });
 
@@ -231,7 +231,7 @@ void main() {
     ], reason: "a folder without talks yet makes them under talks");
   });
 
-  test("audio files tracked by Git LFS and checked by doctor", () {
+  test("audio files tracked by Git LFS and checked", () {
     final audioAttributes = audioAttributesFor(const []).single;
     final hooks = Directory(p.join(root.path, "hooks"))..createSync();
     File(p.join(hooks.path, "pre-commit"))
@@ -292,7 +292,7 @@ void main() {
     expect(
       audioLfsFinding(root.path).level,
       DoctorLevel.ok,
-      reason: "doctor should be content once audio goes through LFS",
+      reason: "check should be content once audio goes through LFS",
     );
     expect(
       syncAudioLfs(root.path),
@@ -336,7 +336,7 @@ void main() {
       expect(
         "${finding.level} ${finding.message}",
         allOf(startsWith("${DoctorLevel.problem}"), contains("pre-push")),
-        reason: "doctor should still name the push hook that lacks LFS",
+        reason: "check should still name the push hook that lacks LFS",
       );
       expect(
         finding.fix,
@@ -353,7 +353,7 @@ void main() {
       expect(
         audioLfsFinding(root.path).level,
         DoctorLevel.ok,
-        reason: "doctor should be content once the hook runs LFS",
+        reason: "check should be content once the hook runs LFS",
       );
     });
 
@@ -377,7 +377,7 @@ void main() {
       expect(
         audioLfsFinding(root.path).level,
         DoctorLevel.ok,
-        reason: "doctor should be content with the push hook written",
+        reason: "check should be content with the push hook written",
       );
     });
   });
@@ -403,7 +403,7 @@ void main() {
       contains("git config filter.lfs.process: git-lfs filter-process"),
       reason:
           "a filter that runs git-lfs from one store path breaks once that "
-          "path is gone, so doctor should name it",
+          "path is gone, so check should name it",
     );
 
     syncAudioLfs(root.path);
@@ -416,74 +416,71 @@ void main() {
     expect(
       audioLfsFinding(root.path).level,
       DoctorLevel.ok,
-      reason: "doctor should be content with plain git-lfs commands",
+      reason: "check should be content with plain git-lfs commands",
     );
   });
 
-  test(
-    "doctor names a worktree whose own hooks folder lacks the push hook",
-    () {
-      void git(List<String> arguments, {String? at}) {
-        final result = Process.runSync(
-          "git",
-          arguments,
-          workingDirectory: at ?? root.path,
-        );
-        if (result.exitCode != 0) fail("git $arguments: ${result.stderr}");
+  test("check names a worktree whose own hooks folder lacks the push hook", () {
+    void git(List<String> arguments, {String? at}) {
+      final result = Process.runSync(
+        "git",
+        arguments,
+        workingDirectory: at ?? root.path,
+      );
+      if (result.exitCode != 0) fail("git $arguments: ${result.stderr}");
+    }
+
+    syncAudioLfs(root.path);
+    git(["add", "-A"]);
+    git([
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "base",
+    ]);
+    final worktree = "${root.path}_wt";
+    addTearDown(() {
+      if (Directory(worktree).existsSync()) {
+        Directory(worktree).deleteSync(recursive: true);
       }
+    });
+    git(["worktree", "add", "-q", worktree]);
+    final hooks = Directory(p.join(worktree, "hooks"))..createSync();
+    git(["config", "extensions.worktreeConfig", "true"]);
+    git(["config", "--worktree", "core.hooksPath", hooks.path], at: worktree);
 
-      syncAudioLfs(root.path);
-      git(["add", "-A"]);
-      git([
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@example.com",
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "base",
-      ]);
-      final worktree = "${root.path}_wt";
-      addTearDown(() {
-        if (Directory(worktree).existsSync()) {
-          Directory(worktree).deleteSync(recursive: true);
-        }
-      });
-      git(["worktree", "add", "-q", worktree]);
-      final hooks = Directory(p.join(worktree, "hooks"))..createSync();
-      git(["config", "extensions.worktreeConfig", "true"]);
-      git(["config", "--worktree", "core.hooksPath", hooks.path], at: worktree);
+    expect(
+      audioLfsFinding(root.path).level,
+      DoctorLevel.ok,
+      reason: "the main checkout has its push hook",
+    );
+    expect(
+      [for (final requirement in missingAudioLfs(worktree)) requirement.line],
+      ["pre-push hook: git lfs pre-push"],
+      reason: "the worktree's own hooks folder has no push hook",
+    );
+    expect(
+      audioLfsFinding(worktree).level,
+      DoctorLevel.problem,
+      reason: "check should report the missing hook in the worktree",
+    );
 
-      expect(
-        audioLfsFinding(root.path).level,
-        DoctorLevel.ok,
-        reason: "the main checkout has its push hook",
-      );
-      expect(
-        [for (final requirement in missingAudioLfs(worktree)) requirement.line],
-        ["pre-push hook: git lfs pre-push"],
-        reason: "the worktree's own hooks folder has no push hook",
-      );
-      expect(
-        audioLfsFinding(worktree).level,
-        DoctorLevel.problem,
-        reason: "doctor should report the missing hook in the worktree",
-      );
+    syncAudioLfs(worktree);
 
-      syncAudioLfs(worktree);
-
-      expect(
-        File(p.join(hooks.path, "pre-push")).readAsStringSync(),
-        contains("git lfs pre-push"),
-        reason: "the sync should write the hook into the worktree's folder",
-      );
-      expect(
-        audioLfsFinding(worktree).level,
-        DoctorLevel.ok,
-        reason: "doctor should be content once the worktree has its hook",
-      );
-    },
-  );
+    expect(
+      File(p.join(hooks.path, "pre-push")).readAsStringSync(),
+      contains("git lfs pre-push"),
+      reason: "the sync should write the hook into the worktree's folder",
+    );
+    expect(
+      audioLfsFinding(worktree).level,
+      DoctorLevel.ok,
+      reason: "check should be content once the worktree has its hook",
+    );
+  });
 }

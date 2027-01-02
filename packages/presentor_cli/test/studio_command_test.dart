@@ -1371,7 +1371,7 @@ void main() {
       db.lengthSync(),
       0,
       reason:
-          "doctor, generate and deck should never write a schema into a "
+          "check, generate and film should never write a schema into a "
           "file git may still be writing",
     );
   });

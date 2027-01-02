@@ -471,7 +471,7 @@ void main() {
         "Clash/intro/b": {"name": "whoosh", "importance": "high"},
       },
       reason:
-          "the timeline should carry both importances, which doctor compares "
+          "the timeline should carry both importances, which check compares "
           "across the folder",
     );
     expect(
