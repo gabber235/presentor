@@ -5,7 +5,9 @@ import "package:presentor/presentor.dart";
 class LiveSounds {
   LiveSounds._(this.beds, this.effects, this._hits, this._recurring);
 
-  /// Plays every step with the settings used to build [play].
+  /// Plays every step with the settings used to build [play], one after the
+  /// other as next is pressed. Only a step that next does not reach is jumped
+  /// to, which takes far longer.
   factory LiveSounds.of(
     Deck deck,
     Playthrough play, {
@@ -31,6 +33,7 @@ class LiveSounds {
     }
     var frame = 0;
     var where = "";
+    PresentationPosition? before;
     presentor.listen((told) {
       if (told is! PresentationScriptEvent) return;
       final PresentationScriptEvent(:player, :event) = told;
@@ -52,10 +55,15 @@ class LiveSounds {
       for (final (chapter, slide) in deck.slides.indexed) {
         where = slide.id;
         for (final (stage, step) in play.expectedSteps(chapter).indexed) {
-          presentor
-            ..jumpTo(PresentationPosition(chapter, stage), time: Duration.zero)
-            ..restartStage()
-            ..tick((frame++).frames);
+          final here = PresentationPosition(chapter, stage);
+          if (presentor.position.value == before) presentor.nextStage();
+          if (before == null || presentor.position.value != here) {
+            presentor
+              ..jumpTo(here, time: Duration.zero)
+              ..restartStage();
+          }
+          before = here;
+          presentor.tick((frame++).frames);
           look();
           for (var left = step.endFrame - step.startFrame; left > 0; left--) {
             presentor.tick((frame++).frames);
