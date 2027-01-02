@@ -19,4 +19,5 @@ export "src/motion/motion_watch.dart";
 export "src/picture_name.dart";
 export "src/probe.dart" hide jsonValueOf;
 export "src/take.dart";
+export "src/take_motion.dart";
 export "src/talk_page.dart";

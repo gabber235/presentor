@@ -2610,6 +2610,39 @@ the same result as one would; `--jobs 1` takes the least memory. Tests get the s
 from `package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`.
 The `presentor` skill describes the loop.
 
+### Finding flicker and jumps
+
+A still picture does not show light that flickers, and a film is easy to call
+fine. A take looks at every frame for you and says what is wrong, on which
+slide, in which stage and at which second:
+
+```dart
+testWidgets("the opening moves well", (tester) async {
+  final take = await tester.take(deck, 0, use: DrawnFor.film);
+  final findings = await take.motion();
+  expect(findings, isEmpty, reason: "Nothing flickers, jumps or hangs");
+});
+```
+
+```
+problem flicker at slide 1 (Opening) stage 2 +1.20s to 2.50s: the light goes up
+and down with every frame, at the top left, over 6% of the picture
+```
+
+| It finds | Such as |
+| --- | --- |
+| `flicker` | light that goes up and down with every frame or several times a second, noise over a picture that stays in place |
+| `jump` | something that is there or gone for three frames or less, frames that are left out of a move |
+| `frozen` | a move that stands still for a few frames; with `keepsMoving: true` also a rest of a second or more |
+| `uneven` | a camera that moves in jerks, or moves at full speed and stops dead |
+
+Cuts, waves, stars that twinkle, things that fly by and moves that ease are
+fine. It rather misses a small fault than calls a good slide wrong, so a slide
+without findings still deserves a look: a part that changes for one frame while
+the camera turns, and sparkle in a part that moves, often go unnoticed. It draws
+sixty frames for every second, so give it the `stages` you changed. For frames
+from elsewhere, such as a film, there is `MotionWatch`.
+
 ## Usage
 
 Everything that moves is a `Script`: a tween, an entrance, a beat, a pause or

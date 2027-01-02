@@ -1,0 +1,123 @@
+import "dart:ui" as ui;
+
+import "package:flutter_test/flutter_test.dart";
+import "package:presentor/presentor.dart";
+import "package:presentor_test/src/moment.dart";
+import "package:presentor_test/src/motion/light_grid.dart";
+import "package:presentor_test/src/motion/motion_finding.dart";
+import "package:presentor_test/src/motion/motion_watch.dart";
+import "package:presentor_test/src/take.dart";
+
+/// One thing that is wrong with how a slide moves, and when.
+class SlideMotionFinding {
+  /// Places [finding] on the slide with the index [slide] and the id
+  /// [slideId], from the moment [from] to the moment [to].
+  const SlideMotionFinding(
+    this.finding, {
+    required this.slide,
+    required this.slideId,
+    required this.from,
+    required this.to,
+  });
+
+  /// What is wrong.
+  final MotionFinding finding;
+
+  /// The index of the slide in its deck, counting from 0.
+  final int slide;
+
+  /// The id of the slide.
+  final String slideId;
+
+  /// The moment of the first frame that shows it.
+  final Moment from;
+
+  /// The moment of the last frame that shows it.
+  final Moment to;
+
+  /// The finding with the slide and the stage counting from 1.
+  Map<String, Object?> toJson() => {
+    "rule": finding.rule.name,
+    "level": finding.level.name,
+    "message": finding.message,
+    "slide": slide + 1,
+    "id": slideId,
+    ...from.toJson(),
+    "untilMs": to.time.inMilliseconds,
+  };
+
+  /// Such as `problem flicker at slide 7 (TcpSlide) stage 2 +1.20s to 2.50s:
+  /// the light goes up and down with every frame`.
+  @override
+  String toString() {
+    final until = to == from ? "" : " to ${to.seconds}";
+    return "${finding.level.name} ${finding.rule.name} at slide ${slide + 1} "
+        "($slideId) $from$until: ${finding.message}";
+  }
+}
+
+/// Checks how a slide moves.
+extension TakeMotion on Take {
+  /// How wide the pictures are that the check looks at: wide enough for a mean
+  /// of every cell, and quick to draw.
+  static const _width = 320;
+
+  /// What is wrong with the motion of the slide in every stage, or in
+  /// [stages]: light that flickers, jumps, a picture that stands still where it
+  /// should move and uneven motion ([MotionWatch]).
+  ///
+  /// Draws every frame of a stage, sixty a second, until [after] past its end,
+  /// so it takes longer than a look at the slide at rest. The take has to be
+  /// one for a film ([DrawnFor.film]). Stages are judged one by one: what
+  /// changes as the next one starts is no jump. With [keepsMoving] the stages
+  /// should never rest, as in a film, so it is told when they do.
+  ///
+  /// Leaves the take at the end of the last stage it looked at.
+  Future<List<SlideMotionFinding>> motion({
+    Iterable<int>? stages,
+    Duration after = const Duration(seconds: 1),
+    bool keepsMoving = false,
+  }) async {
+    if (use != DrawnFor.film) {
+      throw StateError("Only a take for a film has every frame to judge");
+    }
+    final shown = deck.slides[slide];
+    final findings = <SlideMotionFinding>[];
+    for (final (stage, step) in script.indexed) {
+      if (stages != null && !stages.contains(stage)) continue;
+      final watch = MotionWatch(fps: framesPerSecond, keepsMoving: keepsMoving);
+      final end = step.duration + after;
+      while (watch.frames.frames <= end) {
+        await seek(stage: stage, time: watch.frames.frames);
+        watch.add(await _light());
+      }
+      findings.addAll([
+        for (final finding in watch.finish())
+          SlideMotionFinding(
+            finding,
+            slide: slide,
+            slideId: shown.id,
+            from: Moment(stage, finding.first.frames),
+            to: Moment(stage, finding.last.frames),
+          ),
+      ]);
+    }
+    return findings;
+  }
+
+  Future<LightGrid> _light() async {
+    final picture = await image(scale: _width / deck.canvasSize.width);
+    try {
+      final data = await TestWidgetsFlutterBinding.instance.runAsync(
+        () => picture.toByteData(format: ui.ImageByteFormat.rawRgba),
+      );
+      return LightGrid.ofRgba(
+        data!.buffer.asUint8List(),
+        width: picture.width,
+        height: picture.height,
+      );
+    } finally {
+      picture.dispose();
+    }
+  }
+}
