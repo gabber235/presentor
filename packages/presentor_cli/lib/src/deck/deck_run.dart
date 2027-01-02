@@ -359,8 +359,8 @@ Future<HiddenRun> _inTest(
 /// Runs [request] in an app on the graphics card when it draws 3D, or returns
 /// null when it does not or there is no card, which it says.
 ///
-/// The app loads the code only when that changed since its last run. That of a
-/// sketch can name any other file, so it always counts as new.
+/// The app starts its code anew for every run, so that a run is the same as in
+/// an app of its own.
 Future<HiddenRun?> _onCard(
   DeckRequest request,
   DeckWork work, {
@@ -389,22 +389,22 @@ Future<HiddenRun?> _onCard(
 ${parts.imports}
 
 void main() => runDeckToolOnCard(
-  ${parts.decks},
+  () => ${parts.decks},
   request: ${work.request.path.asDartString},
   worker: $worker,
 );
 """;
-  final apps = <KeptApp>[];
+  var apps = const <KeptApp>[];
   try {
     final hidden = HiddenApp(launcher);
-    final built = await hidden.built();
-    final version = request.sketch == null
-        ? "${parts.imports} ${parts.decks} ${hidden.codeVersion}"
-        : null;
+    final sources = hidden.codeWith(
+      sketch: request.sketch == null ? null : File(request.sketch!),
+    );
+    apps = await hidden.open([
+      for (var worker = 0; worker < cardWorkers(request); worker++)
+        codeOf(worker),
+    ]);
     times.did("to build the app");
-    for (var worker = 0; worker < cardWorkers(request); worker++) {
-      apps.add(await KeptApp.of(built, code: codeOf(worker)));
-    }
     await [for (final app in apps) app.ready()].wait;
     times.did("to start the app");
     final shared = p.join(work.folder.path, FilmProgress.shared);
@@ -413,8 +413,7 @@ void main() => runDeckToolOnCard(
         app.run(
           codeOf(worker),
           until: File(p.join(shared, FilmProgress.endOf(worker))),
-          version: version,
-          next: {"request": work.request.path, "worker": "$worker"},
+          sources: sources,
         ),
     ].wait;
     return (

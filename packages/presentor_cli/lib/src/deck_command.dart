@@ -65,12 +65,20 @@ Future<void> runDeck(List<String> arguments) async {
 /// Ends the apps that wait for a next run with 3D.
 Future<void> _closeApps() async {
   final launcher = TalksFolder.find().launcher;
-  final busy = launcher == null ? 0 : await HiddenApp(launcher).close();
-  stdout.writeln(
-    busy == 0
-        ? "No app is open any more."
-        : "Left $busy open that ${busy == 1 ? "is" : "are"} still drawing.",
-  );
+  final (:drawing, :stuck) = launcher == null
+      ? (drawing: 0, stuck: 0)
+      : await HiddenApp(launcher).close();
+  if (drawing > 0) {
+    stdout.writeln(
+      "Left $drawing open that ${drawing == 1 ? "is" : "are"} still drawing.",
+    );
+  }
+  if (stuck > 0) {
+    throw CommandException(
+      "$stuck ${stuck == 1 ? "app did" : "apps did"} not end when told to.",
+    );
+  }
+  if (drawing == 0) stdout.writeln("No app is open any more.");
 }
 
 /// The most pixels a picture of `deck film --frames` is wide.

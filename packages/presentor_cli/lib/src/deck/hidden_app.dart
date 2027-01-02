@@ -1,17 +1,21 @@
 import "dart:async";
 import "dart:convert";
 import "dart:io";
+import "dart:math";
 
 import "package:crypto/crypto.dart";
 import "package:path/path.dart" as p;
 import "package:presentor_cli/src/deck/graphics_card.dart";
 import "package:presentor_cli/src/deck/kept_app.dart";
+import "package:presentor_cli/src/deck/kept_home.dart";
 import "package:presentor_cli/src/deck/open_app.dart";
 import "package:presentor_cli/src/doctor/space_checks.dart";
+import "package:presentor_cli/src/run_tool.dart";
 import "package:presentor_cli/src/talks_folder.dart";
 import "package:presentor_cli/src/test_start.dart";
 import "package:presentor_studio/presentor_studio.dart";
 import "package:presentor_timing/host.dart";
+import "package:presentor_timing/presentor_timing.dart";
 
 /// The app of a launcher, built once and run without a window, to draw on the
 /// graphics card. `flutter test` cannot do that: its program draws everything
@@ -35,10 +39,27 @@ class HiddenApp {
       Directory(p.join(launcher.path, "build", "deck_app"))
         ..createSync(recursive: true);
 
-  /// The app, built when it has to be.
+  /// An open app for each of [codes], the Dart code that it is to run. The app
+  /// is built when it has to be. No other command builds meanwhile, so none takes
+  /// away the one that these are about to run from.
   ///
-  /// Throws a [NoCard] when it cannot be built.
-  Future<BuiltApp> built() => TestStart(launcher.path).run(_built);
+  /// Throws a [NoCard] when there is none.
+  Future<List<KeptApp>> open(List<String> codes) =>
+      TestStart(launcher.path).run(() async {
+        final built = await _built();
+        final apps = <KeptApp>[];
+        try {
+          for (final code in codes) {
+            apps.add(await KeptApp.of(built, code: code));
+          }
+        } on Object {
+          for (final app in apps) {
+            app.leave();
+          }
+          rethrow;
+        }
+        return apps;
+      });
 
   Future<BuiltApp> _built() async {
     if (!Directory(p.join(launcher.path, _system)).existsSync()) {
@@ -54,9 +75,12 @@ class HiddenApp {
     );
     final main = File(p.join(_home.path, "empty.dart"))
       ..writeAsStringSync("void main() {}\n");
-    final result = await HostProgram.flutter().run([
-      ...["build", _system, "--debug", "--target", main.path],
-    ], folder: launcher.path);
+    final flutter = HostProgram.flutter();
+    final result = await flutter.found(
+      () => flutter.run([
+        ...["build", _system, "--debug", "--target", main.path],
+      ], folder: launcher.path),
+    );
     if (result.exitCode != 0) {
       final log = File(p.join(_home.path, "build.log"))
         ..writeAsStringSync("${result.stdout}\n${result.stderr}");
@@ -64,7 +88,8 @@ class HiddenApp {
     }
     final made = _made();
     for (final old in _home.listSync().whereType<Directory>()) {
-      if (await KeptApp.closeAll(old) == 0) old._deleteIfFree();
+      final left = await KeptApp.closeAll(old);
+      if (left.drawing + left.stuck == 0) old._deleteIfFree();
     }
     final after = [...sources, ..._ofBuild()];
     final place = _placeFor(after);
@@ -93,20 +118,27 @@ class HiddenApp {
         ],
       ),
     ]) {
-      final result = await Process.run(program, arguments);
+      final ProcessResult result;
+      try {
+        result = await Process.run(program, arguments);
+      } on ProcessException {
+        throw NoCard("hiding the app takes $program, which is not there");
+      }
       if (result.exitCode == 0) continue;
       throw NoCard("$program could not hide the app: ${result.stderr}");
     }
   }
 
   /// Ends the apps of this launcher that wait for a next run ([KeptApp]), and
-  /// returns how many others are still drawing.
-  Future<int> close() async {
-    var busy = 0;
+  /// says how many are left.
+  Future<LeftApps> close() async {
+    var (drawing, stuck) = (0, 0);
     for (final place in _home.listSync().whereType<Directory>()) {
-      busy += await KeptApp.closeAll(place);
+      final left = await KeptApp.closeAll(place);
+      drawing += left.drawing;
+      stuck += left.stuck;
     }
-    return busy;
+    return (drawing: drawing, stuck: stuck);
   }
 
   BuiltApp? _appIn(Directory place) {
@@ -114,7 +146,7 @@ class HiddenApp {
     final app = place
         .listSync()
         .whereType<Directory>()
-        .where((folder) => p.basename(folder.path) != KeptApp.open)
+        .where((folder) => !KeptHome.isAll(folder))
         .firstOrNull;
     if (app == null) return null;
     final contents = p.join(app.path, "Contents");
@@ -188,47 +220,46 @@ class HiddenApp {
         now.difference(earlier).firstOrNull ??
         earlier.difference(now).firstOrNull;
     if (changed == null) return once;
-    final path = changed
-        .split(" ")
-        .reversed
-        .skip(2)
-        .toList()
-        .reversed
-        .join(" ");
-    return path.isEmpty
+    final path = changed.substring(0, max(0, changed.lastIndexOf(" ")));
+    return path == _packages
         ? "as the packages changed"
         : "as ${p.relative(path, from: launcher.path)} changed";
   }
 
-  /// The packages on this computer, whose files can change.
-  Iterable<String> get _packages sync* {
-    final config = _packageConfig;
-    final read = jsonDecode(config.readAsStringSync()) as Map<String, Object?>;
-    final packages = read["packages"] as List? ?? const [];
-    for (final package in packages.cast<Map>()) {
-      final root = package["rootUri"]! as String;
-      if (root.startsWith("file:")) continue;
-      yield p.normalize(config.parent.uri.resolve(root).toFilePath());
-    }
-  }
+  /// The name of the list of packages between the files that an app is built
+  /// from.
+  static const _packages = "packages";
+
+  /// The folders of the packages whose files can change.
+  late final List<String> _local = [
+    ...localPackages(_packageConfig.parent.parent.path),
+  ];
 
   /// A line for every file that goes into the app, besides the Dart code that a
   /// restart brings and what a build writes ([_ofBuild]).
   List<String> _sources() => [
-    for (final package in _packages)
+    for (final package in _local)
       for (final file in packageSources(package))
         if (!file.path.endsWith(".dart") ||
             p.isWithin(p.join(package, "hook"), file.path))
           file._line,
   ];
 
-  /// What the Dart code of the packages on this computer is now. It is another
-  /// text once a file of it changed.
-  String get codeVersion => _hash([
-    for (final package in _packages)
-      for (final file in packageSources(package))
-        if (file.path.endsWith(".dart")) file._line,
-  ]);
+  /// The Dart files that a run can take in, each with what stands for its text:
+  /// those of the packages whose files can change, and those of [sketch]. Null
+  /// when it cannot be told what a sketch takes in.
+  Map<String, String>? codeWith({File? sketch}) {
+    final ofSketch = sketch == null
+        ? const <File>[]
+        : sketchSources(sketch)?.files;
+    if (ofSketch == null) return null;
+    return {
+      for (final package in _local)
+        for (final file in packageSources(package))
+          if (file.path.endsWith(".dart")) file.path: file._digest,
+      for (final file in ofSketch) file.path: file._digest,
+    };
+  }
 
   static String _hash(List<String> lines) =>
       "${sha1.convert(utf8.encode(lines.join("\n")))}";
@@ -236,8 +267,8 @@ class HiddenApp {
   /// What goes into the app and is written anew by a build: the list of the
   /// packages, and files of the platform.
   List<String> _ofBuild() => [
-    "packages ${sha1.convert(_packageConfig.readAsBytesSync())}",
-    for (final package in _packages)
+    "$_packages ${_packageConfig._digest}",
+    for (final package in _local)
       if (Directory(p.join(package, _system)) case final folder
           when folder.existsSync())
         ...folder._files.map((file) => file._line),
@@ -257,11 +288,12 @@ class HiddenApp {
 }
 
 extension on File {
+  /// What stands for what is in it. Its time and size do not, as another file
+  /// that is put in its place can have the same.
+  String get _digest => "${sha1.convert(readAsBytesSync())}";
+
   /// What tells whether it changed.
-  String get _line {
-    final stat = statSync();
-    return "$path ${stat.size} ${stat.modified.microsecondsSinceEpoch}";
-  }
+  String get _line => "$path $_digest";
 }
 
 /// An app that [HiddenApp.built] made.
@@ -323,6 +355,7 @@ class BuiltApp {
         environment: {
           ...flutter.environment,
           ...card.environment,
+          FilmProgress.home: main.parent.path,
           "FLUTTER_TEST": "true",
           "UNIT_TEST_ASSETS": _assets,
           "APP_NAME": _name,

@@ -128,6 +128,17 @@ Iterable<File> packageSources(String root) => _LocalPackage(
   place: ".",
 )._sources.values.where((file) => !p.split(file.path).contains(_built));
 
+/// The folders of the packages of [workspace] whose files can change: those
+/// inside it and those that pub resolved from a path outside it.
+Iterable<String> localPackages(String workspace) {
+  final root = p.canonicalize(workspace);
+  final config = _Sources._resolved(root, _config);
+  return _Sources._localPackages(
+    root,
+    (config["packages"]! as List).cast<Map<String, Object?>>(),
+  ).values.map((package) => package.root);
+}
+
 const _manifest = "snapshot.json";
 const _config = ".dart_tool/package_config.json";
 const _graph = ".dart_tool/package_graph.json";
@@ -215,7 +226,7 @@ class _Sources {
       final name = package["name"]! as String;
       final path = p.normalize(File.fromUri(uri).path);
       final _LocalPackage found;
-      if (path == root || p.isWithin(root, path)) {
+      if (p.equals(path, root) || p.isWithin(root, path)) {
         found = _LocalPackage(path, base: root, place: ".");
       } else if (fromPath.contains(name)) {
         found = _LocalPackage(path, base: path, place: "$_outside/$name");

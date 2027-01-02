@@ -52,10 +52,9 @@ class FilmProgress {
   /// as [worker] says that it is done: `succeeded` or `failed`.
   static String endOf(int worker) => "$worker.ended";
 
-  /// The service extension that gives an app that draws without a window its next
-  /// run, when its code is still right: the file of the `request` and the
-  /// `worker` that it is.
-  static const next = "ext.presentor.next";
+  /// The environment variable that names the folder of an app that draws without
+  /// a window. The app ends when that folder is gone, as nobody can reach it then.
+  static const home = "PRESENTOR_APP_HOME";
 
   /// The name of the file in [shared] that is there once the talk is loaded.
   static const began = "began";

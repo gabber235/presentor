@@ -1,9 +1,7 @@
 import "dart:async";
 import "dart:convert";
-import "dart:developer";
 import "dart:io";
 
-import "package:flutter/widgets.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:path/path.dart" as p;
 import "package:presentor/presentor.dart";
@@ -196,40 +194,21 @@ extension on DeckSession {
 
 /// [runDeckTool] in an app, where Flutter draws on the graphics card. Once this
 /// [worker] is done it says in the folder of the run how it ended
-/// ([FilmProgress.endOf]).
-///
-/// When nothing went wrong it stays, and does the runs that it gets after this
-/// one ([FilmProgress.next]), so they need no time to load the code.
+/// ([FilmProgress.endOf]), also when the code of the [decks] fails. When it
+/// cannot even say that, the app ends.
 ///
 /// Call it from the `main` of an app.
 void runDeckToolOnCard(
-  Map<String, Deck> decks, {
+  Map<String, Deck> Function() decks, {
   required String request,
   int worker = 0,
 }) {
-  CardBinding();
-  var (now, me) = (request, worker);
-  final runs = StreamController<(String, int)>();
-  final next = StreamIterator(runs.stream);
-  registerExtension(FilmProgress.next, (_, asked) async {
-    if (runs.isClosed) {
-      return ServiceExtensionResponse.error(
-        ServiceExtensionResponse.extensionError,
-        "This app draws no more",
-      );
-    }
-    runs.add((asked["request"]!, int.parse(asked["worker"]!)));
-    return ServiceExtensionResponse.result("{}");
-  });
-  void end({required bool succeeded}) {
-    final end = p.join(
-      File(now).parent.path,
-      FilmProgress.shared,
-      FilmProgress.endOf(me),
-    );
-    File(end).replaceWithString(succeeded ? "succeeded" : "failed");
+  if (Platform.environment[FilmProgress.home] case final home?) {
+    Timer.periodic(2.seconds, (_) {
+      if (!Directory(home).existsSync()) exit(0);
+    });
   }
-
+  CardBinding();
   var succeeded = false;
   final report = reportTestException;
   reportTestException = (details, description) {
@@ -237,26 +216,22 @@ void runDeckToolOnCard(
     report(details, description);
   };
   _declare((tester) async {
-    final tell = FlutterError.onError;
-    var isClean = true;
-    FlutterError.onError = (details) {
-      isClean = false;
-      tell?.call(details);
-    };
-    try {
-      while (true) {
-        await _runAsked(tester, decks, now, me);
-        await tester.pumpWidget(const SizedBox());
-        if (!isClean) break;
-        end(succeeded: true);
-        await tester.runAsync(next.moveNext);
-        (now, me) = next.current;
-      }
-    } finally {
-      FlutterError.onError = tell;
-      runs.close().ignore();
-    }
+    await _runAsked(tester, decks(), request, worker);
     succeeded = true;
   });
-  tearDownAll(() => end(succeeded: succeeded));
+  tearDownAll(() {
+    final end = p.join(
+      File(request).parent.path,
+      FilmProgress.shared,
+      FilmProgress.endOf(worker),
+    );
+    try {
+      File(end).replaceWithString(succeeded ? "succeeded" : "failed");
+    } on FileSystemException catch (error) {
+      stderr.writeln(
+        "Error: The app that draws could not say it is done: $error",
+      );
+      exit(1);
+    }
+  });
 }
