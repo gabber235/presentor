@@ -460,7 +460,7 @@ extension DeckCheck on DeckSession {
     final take = await _filmTake(
       slide,
       theme,
-      first: Moment(index, isFirst ? step.duration : from.frames),
+      first: Moment(index, step.duration),
     );
     await tester.waitUntilReady(take.canvas);
     final isDeep = take.canvas.holdsWhatGetsReady;
@@ -476,6 +476,9 @@ extension DeckCheck on DeckSession {
         undrawn = needed;
       } else {
         final light = <LightGrid>[];
+        for (var frame = 0; frame < from; frame++) {
+          await take.seek(stage: index, time: frame.frames);
+        }
         for (var frame = from; frame < until; frame++) {
           light.add(await take.lightAt(Moment(index, frame.frames)));
           onFrame();
@@ -517,6 +520,7 @@ extension DeckCheck on DeckSession {
   ) async {
     final index = stage.asked.stage;
     final theme = take.brightness.name;
+    await take.seek(stage: index);
     final layout = await take.lint(during: true, stages: [index]);
     noteKnobs(take);
     final look = take.canvas.holdsWhatGetsReady
