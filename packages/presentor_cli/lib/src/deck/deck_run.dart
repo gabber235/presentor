@@ -366,7 +366,15 @@ Future<HiddenRun?> _onCard(
   required bool isPinned,
   required RunTimes times,
 }) async {
-  if (!request.hasDepth || !request.command.draws || isPinned) return null;
+  if (!request.hasDepth || !request.command.draws) return null;
+  if (isPinned) {
+    return _withoutCard(
+      const NoCard(
+        "this recording is filmed with the code it was made with, of which "
+        "there is no app",
+      ),
+    );
+  }
   times.did("to prepare");
   final parts = _codeFor(
     _talksFor(launcher, talk, isAlone: false),

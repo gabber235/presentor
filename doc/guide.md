@@ -2606,9 +2606,30 @@ each takes. The secrets of a deck with secrets stay hidden unless
 `canvas.inspectAs`, and tune values with `Knob`s, which `--knob name=value`
 sets per run; a knob no slide reads is reported. Several processes share a
 `shoot`, `lint`, `probe` or `film`, by the cores of the computer, and give
-the same result as one would; `--jobs 1` takes the least memory. Tests get the same tools
+the same result as one would; `--jobs 1` takes the least memory. Each run
+ends with how long its steps took. Tests get the same tools
 from `package:presentor_test/presentor_test.dart`: `tester.take(deck, slide)`.
 The `presentor` skill describes the loop.
+
+A talk with 3D is drawn on the computer's graphics card, which
+takes seconds where the processor takes minutes. `presentor deck` does so by
+itself on macOS, Windows and Linux:
+
+- **First run**: it builds an app from your launcher, which takes a few
+  minutes. It builds it again only after a change to more than Dart code, such
+  as a picture, a model or a package.
+- **No window**: the app never shows one and never comes to the front.
+- **Next runs**: the app stays open for five minutes after a run, so the next
+  picture of a changed slide needs no start. It takes a few gigabytes of
+  memory while it is open. `presentor deck close` ends it at once.
+- **`--jobs`**: a run with 3D takes one app unless you ask for more. Each
+  takes its own memory.
+- **Linux without a desktop**, such as over ssh: install `weston`, which makes
+  up a screen that nobody sees.
+
+Without a graphics card it draws on the processor and says so. The light of a
+still is then the same, apart from differences too small to see. Golden tests
+always draw on the processor.
 
 ## Usage
 
