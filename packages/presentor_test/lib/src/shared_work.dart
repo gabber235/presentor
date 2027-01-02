@@ -144,6 +144,8 @@ class SharedWork {
     }
   }
 
-  /// Writes a file no other worker reads half of.
-  void _place(String name, String text) => _file(name).replaceWithString(text);
+  /// Writes a file no other worker reads half of. It does not wait for the disk,
+  /// which every worker would wait for.
+  void _place(String name, String text) =>
+      _file(name).replaceWith((part) => part.writeAsStringSync(text));
 }
