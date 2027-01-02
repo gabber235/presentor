@@ -25,12 +25,12 @@ const _filmKey = ValueKey("film");
 /// `presentor deck film`.
 extension DeckFilm on DeckSession {
   /// Writes how far the film is for whoever waits for it. The film goes on
-  /// when that fails.
+  /// when that fails, and does not wait until the disk has it.
   void _tell(FilmProgress progress) {
     try {
-      File(
-        "${out.path}/${FilmProgress.file}",
-      ).replaceWithString(jsonEncode(progress.toJson()));
+      File("${out.path}/${FilmProgress.file}").replaceWith(
+        (part) => part.writeAsStringSync(jsonEncode(progress.toJson())),
+      );
     } on FileSystemException {
       return;
     }
