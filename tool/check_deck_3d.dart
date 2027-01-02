@@ -1,8 +1,9 @@
 /// Makes a talks folder, checks its talk and draws a small slide with 3D there
-/// with `presentor`, as an agent does on this computer. It says what is wrong:
-/// a new talk with a problem, a picture that is empty or differs the second
-/// time, a second build, a film without sound, an app that shows a window or
-/// comes to the front, or one that stays when it has to end.
+/// with `presentor`, as an agent does on this computer, and one of its talk,
+/// whose code the app keeps for the next run. It says what is wrong: a new talk
+/// with a problem, a picture that is empty or differs the second time, a second
+/// build, a film without sound, an app that shows a window or comes to the front,
+/// or one that stays when it has to end.
 ///
 ///     dart run tool/check_deck_3d.dart <folder for the pictures> [card]
 ///
@@ -85,12 +86,16 @@ Future<void> main(List<String> arguments) async {
     return said;
   }
 
-  Future<List<int>> picture(String name) async {
-    final said = await run(["shoot", sketch.path, "--at", "0.5s"]);
-    if (name == "second" && said.contains("Building the app")) {
-      problems.add("The second picture built the app again.");
+  Future<List<int>> picture(
+    String name,
+    List<String> asked, {
+    required String of,
+  }) async {
+    final said = await run(["shoot", ...asked]);
+    if (name != "first" && said.contains("Building the app")) {
+      problems.add("The $name picture built the app again.");
     }
-    final made = Directory("${talks.path}/build/shoot/sketch");
+    final made = Directory("${talks.path}/build/shoot/$of");
     if (!made.existsSync()) return const [];
     final file = made
         .listSync()
@@ -107,11 +112,18 @@ Future<void> main(List<String> arguments) async {
     problems.add("The second check did not see that nothing changed.");
   }
 
-  final first = await picture("first");
-  final second = await picture("second");
-  if (first.length < 20000) problems.add("The picture is empty.");
-  if (base64.encode(first) != base64.encode(second)) {
-    problems.add("The second picture is not the same as the first.");
+  for (final (of, asked, names) in [
+    ("sketch", [sketch.path, "--at", "0.5s"], ("first", "second")),
+    ("relay", ["relay", "1"], ("third", "fourth")),
+  ]) {
+    final one = await picture(names.$1, asked, of: of);
+    final other = await picture(names.$2, asked, of: of);
+    if (one.length < 20000) problems.add("The ${names.$1} picture is empty.");
+    if (base64.encode(one) != base64.encode(other)) {
+      problems.add(
+        "The ${names.$2} picture is not the same as the one before.",
+      );
+    }
   }
 
   final film = "${out.path}/film.mp4";

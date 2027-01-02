@@ -66,8 +66,11 @@ class Engine {
     return _loaded = Engine._(parts.$2!, parts.$3);
   }
 
-  /// The measured settings under which live light stays calm and cheap.
+  /// The measured settings under which live light stays calm and cheap. The
+  /// engine's check of every mesh in a debug build only warns, and takes a fifth
+  /// of the time in which a space opens, so that is off.
   static void _tune() {
+    MeshGeometry.debugCheckWinding = false;
     LightTuning.changeSigmas = 0;
     LightTuning.turns = 1;
     LightTuning.nearestLight = .05;
