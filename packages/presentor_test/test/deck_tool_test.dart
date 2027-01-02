@@ -82,6 +82,79 @@ class _Calendar extends Slide {
   }
 }
 
+const _red = Color(0xFFFF0000);
+const _blue = Color(0xFF0000FF);
+
+class _Watching extends ConsumerWidget {
+  const _Watching(this.look);
+
+  final Widget Function(WidgetRef ref) look;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => look(ref);
+}
+
+final _late = Signal.constant(_red, debugLabel: "late");
+
+/// Turns blue after ninety frames that it asks for one by one.
+class _Counting extends Slide {
+  const _Counting();
+
+  @override
+  String get id => "counting";
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Widget build(BuildContext context) => _Watching(
+    (ref) =>
+        ColoredBox(color: ref.watch(_late), child: const SizedBox.expand()),
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("count", (ref) sync* {
+      for (var frame = 0; frame < 90; frame++) {
+        yield nextFrame;
+      }
+      yield _late(_blue, 1.ms);
+      yield wait(3.seconds);
+    });
+  }
+}
+
+final _turned = Signal.constant(false, debugLabel: "turned");
+
+/// Turns blue in a time that Flutter's own widget keeps.
+class _Gliding extends Slide {
+  const _Gliding();
+
+  @override
+  String get id => "gliding";
+
+  @override
+  bool get hasFooter => false;
+
+  @override
+  Widget build(BuildContext context) => _Watching(
+    (ref) => AnimatedContainer(
+      duration: 1500.ms,
+      color: ref.watch(_turned) ? _blue : _red,
+      child: const SizedBox.expand(),
+    ),
+  );
+
+  @override
+  Iterable<Script> script(AnimationRef ref) sync* {
+    yield ref.stage("glide", (ref) sync* {
+      yield wait(1.seconds);
+      yield _turned(true, 1.ms);
+      yield wait(3.seconds);
+    });
+  }
+}
+
 final _time = Knob.duration("time", 1.seconds);
 
 /// Waits as long as its knob says.
@@ -401,6 +474,44 @@ void main() {
     );
   }, timeout: const Timeout(Duration(minutes: 1)));
 
+  for (final slide in const [_Counting(), _Gliding()]) {
+    testWidgets(
+      "a film of a part shows a ${slide.id} slide as the whole does",
+      (tester) async {
+        final talk = Deck(
+          title: "My talk",
+          designSize: const Size(160, 90),
+          slides: [slide],
+        );
+        Future<List<List<int>>> film(String name, [String? range]) async {
+          final file = File("${folder.path}/$name.mkv");
+          await runDeckRequest(
+            tester,
+            {"my_talk": talk},
+            DeckRequest.parse([
+              ...["film", "my_talk", "--fps", "2", "--output", file.path],
+              if (range != null) ...["--range", range],
+            ]).forRun(deck: "my_talk", out: "${folder.path}/$name"),
+          );
+          await tester.pumpWidget(const SizedBox());
+          return file._colors;
+        }
+
+        final whole = await film("whole");
+        expect(
+          whole.first,
+          isNot(whole[6]),
+          reason: "Setup: the slide should change before the part",
+        );
+        expect(
+          await film("part", "3000ms..4000ms"),
+          whole.sublist(6, 8),
+          reason: "What came before should count, though nobody sees it",
+        );
+      },
+    );
+  }
+
   testWidgets("a film shows the day it is made", (tester) async {
     final film = File("${folder.path}/day.mp4");
     final talk = Deck(
@@ -493,4 +604,18 @@ void main() {
       reason: "The table should have a column for it",
     );
   });
+}
+
+extension on File {
+  /// The color in the middle of every frame of this film.
+  List<List<int>> get _colors {
+    final result = Process.runSync("ffmpeg", [
+      ...["-v", "error", "-i", path, "-vf", "crop=2:2,scale=1:1"],
+      ...["-pix_fmt", "rgb24", "-f", "rawvideo", "-"],
+    ], stdoutEncoding: null);
+    final bytes = result.stdout as List<int>;
+    return [
+      for (var at = 0; at < bytes.length; at += 3) bytes.sublist(at, at + 3),
+    ];
+  }
 }

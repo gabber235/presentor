@@ -325,9 +325,10 @@ extension DeckFilm on DeckSession {
   ///
   /// Light in a drawing with depth goes on from picture to picture, so every
   /// frame gets ready before the next one plays, also those that another worker
-  /// draws and the last ones before the film starts ([_drawnFrom]). The talk
-  /// gets there with one frame for each stage before it: the presentation plays
-  /// every moment of the stage in it, and only its widgets skip them.
+  /// draws and the last ones before the film starts ([_drawnFrom]). What comes
+  /// before those is not drawn, but every moment of it plays: a script that
+  /// counts frames and a widget that moves by itself are then as far as in the
+  /// whole film.
   ///
   /// The film starts on the deck's first frame and stops on the frame before
   /// the deck starts over, so a player that loops it makes the same cut the
@@ -400,22 +401,15 @@ extension DeckFilm on DeckSession {
       // frames it would act later than the timeline says.
       final each = talkFramesPerFilmFrame(request.fps);
       start = presentor.elapsed;
-      final from = _drawnFrom(skip);
-      final stages = [
-        for (final stage in timeline.stages) stage.start.inFrames,
-      ];
-      await withClock(Clock.fixed(today), () async {
-        var talk = 0;
-        for (final next in [...stages, from * each]) {
-          if (next <= talk || next > from * each) continue;
-          await tester.pump(next.frames - talk.frames);
-          talk = next;
-        }
-        if (from > 0) await tester.waitUntilReady(_boundary);
-      });
+      final drawnFrom = _drawnFrom(skip) * each;
       Future<void> play(int count) => withClock(Clock.fixed(today), () async {
         for (var talk = count * each; talk < (count + 1) * each; talk++) {
-          await tester.pump((talk + 1).frames - talk.frames);
+          final step = (talk + 1).frames - talk.frames;
+          if (talk + 1 < drawnFrom) {
+            await tester.pump(step, EnginePhase.layout);
+            continue;
+          }
+          await tester.pump(step);
           await tester.waitUntilReady(_boundary);
         }
       });
@@ -425,7 +419,6 @@ extension DeckFilm on DeckSession {
       final drawn = await _drawFilm(
         skip: skip,
         stop: stop,
-        from: from,
         positionAt: (_) {
           final position = presentor.position.value;
           if (position != opening) left = true;
