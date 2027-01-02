@@ -480,12 +480,15 @@ class SpaceScene {
 
   /// Draws the solids for [presenter] with [ratio] dots per pixel. Of one that
   /// [isUnseen] only the light and the mirrors are worked out, which the
-  /// pictures after it go on from.
+  /// pictures after it go on from. It comes [seconds] after the last one, or null
+  /// for the time that passed.
   void present(
     ViewPresenter presenter,
     double ratio, {
     required bool isUnseen,
+    required double? seconds,
   }) {
+    if (seconds != null) _scene.update(seconds);
     _scene
       ..isUnseen = isUnseen
       ..presentView(

@@ -806,6 +806,16 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     return mayBeOld ? scene.isThere : scene.isReady;
   }
 
+  /// How long ago the bounced light takes the last picture to be, or null for as
+  /// long as it was. An export cannot go by the clock, or its light would depend
+  /// on how fast the computer is: a film goes on by a frame of the talk, and a
+  /// still by the longest step the light knows, as it only has to come to rest.
+  double? get _seconds => switch (_screen.use) {
+    DrawnFor.audience => null,
+    DrawnFor.film => 1 / 60,
+    DrawnFor.still || DrawnFor.glance => .1,
+  };
+
   /// Whether the picture shows everything as it stands now, with its light at
   /// rest.
   @override
@@ -1180,7 +1190,7 @@ class RenderSpace extends RenderBox implements ViewPresenter, GettingReady {
     if (!_canShow && error == null) return;
     _asDrawn = now;
     _isUnseen = !_screen.isLive && !isWatched && _settlesOn(scene);
-    scene.present(this, ratio, isUnseen: _isUnseen);
+    scene.present(this, ratio, isUnseen: _isUnseen, seconds: _seconds);
     if (tellPace != null) {
       _card.look();
       whenCardIsDone(tellPace);
