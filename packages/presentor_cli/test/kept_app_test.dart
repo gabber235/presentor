@@ -339,7 +339,7 @@ void main() {
   test("an app ends with its keeper", () async {
     await run();
     final killed = await Process.run("pkill", [
-      ...["-9", "-f", "deck ${KeptApp.command} ${home().folder.path}"],
+      ...["-9", "-f", "app ${KeptApp.command} ${home().folder.path}"],
     ]);
     expect(killed.exitCode, 0, reason: "Setup: the keeper should be stopped");
     await logs(contains("ended"), "Nobody can reach it any more");

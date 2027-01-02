@@ -8,7 +8,6 @@ import "package:presentor_cli/src/add_command.dart";
 import "package:presentor_cli/src/check/check_command.dart";
 import "package:presentor_cli/src/command_exception.dart";
 import "package:presentor_cli/src/create_command.dart";
-import "package:presentor_cli/src/deck/kept_app.dart";
 import "package:presentor_cli/src/deck_command.dart";
 import "package:presentor_cli/src/deck_options.dart";
 import "package:presentor_cli/src/native_install.dart";
