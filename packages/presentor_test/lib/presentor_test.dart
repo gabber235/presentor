@@ -10,6 +10,7 @@ export "src/first_picture.dart";
 export "src/fonts.dart";
 export "src/frame/frame.dart";
 export "src/lint.dart";
+export "src/lint_level.dart";
 export "src/linux_goldens.dart";
 export "src/moment.dart";
 export "src/picture_name.dart";

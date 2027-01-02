@@ -4,17 +4,9 @@ import "package:flutter/foundation.dart";
 import "package:flutter/widgets.dart";
 import "package:presentor/presentor.dart";
 import "package:presentor_test/src/frame/frame.dart";
+import "package:presentor_test/src/lint_level.dart";
 import "package:presentor_test/src/moment.dart";
 import "package:presentor_test/src/take.dart";
-
-/// How bad a [LintFinding] is.
-enum LintLevel {
-  /// The audience sees something broken, such as covered or cut off text.
-  problem,
-
-  /// Probably unintended, worth a look.
-  warning,
-}
 
 /// One layout problem a [Frame] shows, such as text that a box covers.
 class LintFinding {
